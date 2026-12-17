@@ -3,6 +3,7 @@ import { JwtAuthGuard } from '../../common/guards/jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { SupabaseJwksVerifierAdapter } from './adapters/supabase-jwks-verifier.adapter';
 import { AuthController } from './auth.controller';
+import { ChurchesController } from './churches.controller';
 import { HealthController } from './health.controller';
 import { IdentityService } from './identity.service';
 import {
@@ -11,7 +12,7 @@ import {
 } from './ports/auth-token-verifier.port';
 
 @Module({
-  controllers: [HealthController, AuthController],
+  controllers: [HealthController, AuthController, ChurchesController],
   providers: [
     SupabaseJwksVerifierAdapter,
     IdentityService,

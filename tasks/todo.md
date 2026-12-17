@@ -130,7 +130,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Verification:**
 - [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="identity.service|auth.controller"`
 - [x] Coverage check: `pnpm --filter @comuniva/api test:cov` confirms ≥ 80% coverage on `identity`
-- [ ] Manual check: Verify Swagger schema for `GET /api/v1/auth/me` *(a confirmar junto com `/churches/current` na Task 6)*.
+- [x] Manual check: Verify Swagger schema for `GET /api/v1/auth/me` *(validado na suíte E2E junto com `/churches/current`)*.
 
 **Dependencies:** Task 4
 
@@ -148,14 +148,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Implement `ChurchesController` (`GET /api/v1/churches/current` for any authenticated member; `PATCH /api/v1/churches/current` restricted to `ADMIN`/`LEADER` with Zod validation) and write the `identity` Supertest E2E test suite (`apps/api/test/identity.e2e-spec.ts`) using a deterministic `AuthTokenVerifier` stub.
 
 **Acceptance criteria:**
-- [ ] `GET /api/v1/churches/current` returns `{ id, name, slug, timezone }` scoped to `actor.churchId`.
-- [ ] `PATCH /api/v1/churches/current` updates `name`/`timezone` for `ADMIN`/`LEADER` and returns `403 FORBIDDEN` for `MEMBER` and `422 VALIDATION_ERROR` on invalid input.
-- [ ] `apps/api/test/identity.e2e-spec.ts` verifies `/health`, `/auth/me` (auto-provision `MEMBER`, pre-registered link, concurrency, `USER_INACTIVE`, `EMAIL_NOT_VERIFIED`), and `/churches/current` end-to-end.
+- [x] `GET /api/v1/churches/current` returns `{ id, name, slug, timezone }` scoped to `actor.churchId`.
+- [x] `PATCH /api/v1/churches/current` updates `name`/`timezone` for `ADMIN`/`LEADER` and returns `403 FORBIDDEN` for `MEMBER` and `422 VALIDATION_ERROR` on invalid input.
+- [x] `apps/api/test/identity.e2e-spec.ts` verifies `/health`, `/auth/me` (auto-provision `MEMBER`, pre-registered link, concurrency, `USER_INACTIVE`, `EMAIL_NOT_VERIFIED`), and `/churches/current` end-to-end.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:e2e`
-- [ ] Build & lint succeed: `pnpm --filter @comuniva/api build && pnpm lint && pnpm typecheck`
-- [ ] Manual check: Verify `/api/docs` lists `health`, `auth/me`, and `churches/current`.
+- [x] Tests pass: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:e2e`
+- [x] Build & lint succeed: `pnpm --filter @comuniva/api build && pnpm lint && pnpm typecheck`
+- [x] Manual check: Verify `/api/docs` lists `health`, `auth/me`, and `churches/current`.
 
 **Dependencies:** Task 5
 
@@ -169,10 +169,10 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 ---
 
 ### Checkpoint: Auth & API Contracts (After Tasks 4–6)
-- [ ] All unit and Supertest E2E tests pass with ≥ 80% coverage on `identity`
-- [ ] All `APIError` and RBAC edge cases verified deterministically
-- [ ] `/api/v1` endpoints documented in Swagger `/api/docs`
-- [ ] Review with human before proceeding to Phase 3
+- [x] All unit and Supertest E2E tests pass with ≥ 80% coverage on `identity`
+- [x] All `APIError` and RBAC edge cases verified deterministically
+- [x] `/api/v1` endpoints documented in Swagger `/api/docs`
+- [x] Review with human before proceeding to Phase 3
 
 ---
 

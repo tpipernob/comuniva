@@ -45,10 +45,10 @@ Task 1 (Monorepo + @comuniva/shared)
 ### Phase 2: Auth, RBAC & Identity Endpoints
 - [x] Task 4: Implement `AuthTokenVerifier` (JWKS), `JwtAuthGuard`, `RolesGuard`, and context decorators
 - [x] Task 5: Implement `IdentityService` and `GET /api/v1/auth/me` (link + idempotent auto-provision `MEMBER`)
-- [ ] Task 6: Implement `ChurchesController` (`GET`/`PATCH /api/v1/churches/current`) and Supertest E2E suite
+- [x] Task 6: Implement `ChurchesController` (`GET`/`PATCH /api/v1/churches/current`) and Supertest E2E suite
 
 ### Checkpoint: Auth & API Contracts (After Tasks 4–6)
-- [ ] All unit and Supertest E2E tests pass (100% of auth edge cases covered); Swagger `/api/docs` exposes all `identity` endpoints with consistent `APIError` semantics.
+- [x] All unit and Supertest E2E tests pass (100% of auth edge cases covered); Swagger `/api/docs` exposes all `identity` endpoints with consistent `APIError` semantics.
 
 ### Phase 3: Mobile-First Web Auth & VPS Packaging
 - [ ] Task 7: Scaffold `apps/web` (React 19, Vite, Tailwind v4, shadcn/ui, Supabase client, typed API client)

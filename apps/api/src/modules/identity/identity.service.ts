@@ -6,6 +6,7 @@ import {
   normalizeEmail,
   type AuthSessionDto,
   type ChurchDto,
+  type UpdateChurchInput,
 } from '@comuniva/shared';
 import { ChurchRole as PrismaChurchRole, Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
@@ -104,6 +105,36 @@ export class IdentityService implements IdentityContextResolver {
       church: this.toChurchDto(membership.church),
       role: this.toSharedRole(membership.role),
     };
+  }
+
+  async getCurrentChurch(churchId: string): Promise<ChurchDto> {
+    const church = await this.prisma.church.findUnique({
+      where: { id: churchId },
+    });
+
+    if (!church) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Igreja não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    return this.toChurchDto(church);
+  }
+
+  async updateCurrentChurch(churchId: string, input: UpdateChurchInput): Promise<ChurchDto> {
+    try {
+      const updated = await this.prisma.church.update({
+        where: { id: churchId },
+        data: {
+          ...(input.name !== undefined ? { name: input.name } : {}),
+          ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
+        },
+      });
+      return this.toChurchDto(updated);
+    } catch (error) {
+      if (this.isRecordNotFoundError(error)) {
+        throw new AppException(ErrorCode.NOT_FOUND, 'Igreja não encontrada.', HttpStatus.NOT_FOUND);
+      }
+      throw error;
+    }
   }
 
   private async findOrProvisionUser(token: VerifiedAuthToken, email: string): Promise<User> {
@@ -227,6 +258,10 @@ export class IdentityService implements IdentityContextResolver {
 
   private isUniqueConstraintError(error: unknown): boolean {
     return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+  }
+
+  private isRecordNotFoundError(error: unknown): boolean {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025';
   }
 
   private toSharedRole(role: PrismaChurchRole): ChurchRole {

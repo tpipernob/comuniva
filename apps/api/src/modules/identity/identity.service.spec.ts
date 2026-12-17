@@ -23,6 +23,7 @@ function createMockDependencies() {
   const prisma = {
     church: {
       findUnique: jest.fn().mockResolvedValue(CHURCH),
+      update: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
@@ -375,6 +376,42 @@ describe('IdentityService', () => {
       await expect(service.getSession(actor)).rejects.toMatchObject({
         code: ErrorCode.FORBIDDEN,
       });
+    });
+  });
+
+  describe('getCurrentChurch & updateCurrentChurch', () => {
+    it('returns ChurchDto for current church and throws 404 NOT_FOUND when missing', async () => {
+      const { prisma, service } = createMockDependencies();
+      await expect(service.getCurrentChurch(CHURCH.id)).resolves.toEqual(CHURCH);
+
+      prisma.church.findUnique.mockResolvedValueOnce(null);
+      await expect(service.getCurrentChurch('missing-id')).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+    });
+
+    it('updates only provided fields on current church and throws 404 NOT_FOUND on P2025', async () => {
+      const { prisma, service } = createMockDependencies();
+      const updated = { ...CHURCH, name: 'Igreja Missionária' };
+      prisma.church.update.mockResolvedValueOnce(updated);
+
+      await expect(
+        service.updateCurrentChurch(CHURCH.id, { name: 'Igreja Missionária' }),
+      ).resolves.toEqual(updated);
+      expect(prisma.church.update).toHaveBeenCalledWith({
+        where: { id: CHURCH.id },
+        data: { name: 'Igreja Missionária' },
+      });
+
+      prisma.church.update.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Record not found', {
+          code: 'P2025',
+          clientVersion: '6.19.3',
+        }),
+      );
+      await expect(
+        service.updateCurrentChurch('missing-id', { timezone: 'America/Fortaleza' }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
     });
   });
 });
