@@ -35,7 +35,7 @@ Task 1 (Monorepo + @comuniva/shared)
 
 ### Phase 1: Foundation & Database
 - [x] Task 1: Scaffold monorepo root and `@comuniva/shared` contracts
-- [ ] Task 2: Bootstrap NestJS API core (`/api/v1/health`, Zod env, `APIError` filter, Swagger)
+- [x] Task 2: Bootstrap NestJS API core (`/api/v1/health`, Zod env, `APIError` filter, Swagger)
 - [ ] Task 3: Create Prisma `identity` schema, RLS migration, and idempotent seed
 
 ### Checkpoint: Foundation (After Tasks 1–3)

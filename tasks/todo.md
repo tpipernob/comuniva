@@ -35,13 +35,13 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Scaffold `apps/api` with NestJS 11, Zod environment validation at boot (`env.schema.ts`), `PrismaModule`/`PrismaService`, `GlobalExceptionFilter` (returning standard `APIError`), `ZodValidationPipe`, Swagger (`/api/docs` gated by `ENABLE_SWAGGER`), `helmet`, `/api/v1` global prefix, and `GET /api/v1/health`.
 
 **Acceptance criteria:**
-- [ ] Boot fails fast with a clear Zod error when required environment variables are missing or invalid.
-- [ ] `GlobalExceptionFilter` formats all `4xx`/`5xx` errors (including `ZodValidationPipe` `422` errors) into `{ error: { code, message, details? } }` without leaking stack traces.
-- [ ] `GET /api/v1/health` checks Postgres connectivity and returns `200` when healthy or `503` when database is unreachable; `/api/docs` serves Swagger when `ENABLE_SWAGGER=true`.
+- [x] Boot fails fast with a clear Zod error when required environment variables are missing or invalid.
+- [x] `GlobalExceptionFilter` formats all `4xx`/`5xx` errors (including `ZodValidationPipe` `422` errors) into `{ error: { code, message, details? } }` without leaking stack traces.
+- [x] `GET /api/v1/health` checks Postgres connectivity and returns `200` when healthy or `503` when database is unreachable; `/api/docs` serves Swagger when `ENABLE_SWAGGER=true`.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/api test` (covering `GlobalExceptionFilter`, `ZodValidationPipe`, and `HealthController`)
-- [ ] Build succeeds: `pnpm --filter @comuniva/api build && pnpm typecheck`
+- [x] Tests pass: `pnpm --filter @comuniva/api test` (covering `GlobalExceptionFilter`, `ZodValidationPipe`, and `HealthController`)
+- [x] Build succeeds: `pnpm --filter @comuniva/api build && pnpm typecheck`
 - [ ] Manual check: Hit `GET /api/v1/health` and open `/api/docs` locally.
 
 **Dependencies:** Task 1
