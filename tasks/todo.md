@@ -207,14 +207,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Build `AuthContext`, `LoginPage` (mobile-first 390px layout with **Entrar com Google** primary button + **Magic Link/OTP por e-mail** form in `pt-BR`), `AuthCallbackPage`, `ProtectedRoute`, and an authenticated home shell showing current user name, church, role badge, and sign-out action, with Vitest + React Testing Library tests.
 
 **Acceptance criteria:**
-- [ ] `LoginPage` renders cleanly at 390px mobile width in `pt-BR` with Google OAuth trigger and Magic Link/OTP email flow.
-- [ ] After Supabase session establishment, `AuthContext` fetches `GET /api/v1/auth/me` and exposes `{ user, church, role }`.
-- [ ] `403 USER_INACTIVE` and `403 EMAIL_NOT_VERIFIED` display clear `pt-BR` feedback and allow signing out/switching account.
+- [x] `LoginPage` renders cleanly at 390px mobile width in `pt-BR` with Google OAuth trigger and Magic Link/OTP email flow.
+- [x] After Supabase session establishment, `AuthContext` fetches `GET /api/v1/auth/me` and exposes `{ user, church, role }`.
+- [x] `403 USER_INACTIVE` and `403 EMAIL_NOT_VERIFIED` display clear `pt-BR` feedback and allow signing out/switching account.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/web test` (React Testing Library tests for Google login, Magic Link/OTP submission, `403` error handling, and protected route redirect)
-- [ ] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
-- [ ] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API.
+- [x] Tests pass: `pnpm --filter @comuniva/web test` (React Testing Library tests for Google login, Magic Link/OTP submission, `403` error handling, and protected route redirect)
+- [x] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
+- [ ] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API *(pendente de verificação manual ao vivo pelo usuário)*.
 
 **Dependencies:** Task 6, Task 7
 
