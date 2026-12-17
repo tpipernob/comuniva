@@ -61,30 +61,32 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Define `ChurchRole`, `Church`, `User`, and `ChurchMembership` in `apps/api/prisma/schema.prisma` (with `DATABASE_URL` + `DIRECT_URL`), generate the initial SQL migration with explicit `ENABLE ROW LEVEL SECURITY` on every `public` table, and create an idempotent `prisma/seed.ts` for the initial church and first `ADMIN`.
 
 **Acceptance criteria:**
-- [ ] `schema.prisma` matches `spec/SPEC-identity.md` (`churches`, `users`, `church_memberships`, normalized `uuid`, `timestamptz`, indexes, and unique constraints).
-- [ ] Initial migration SQL enables RLS (`ALTER TABLE public.<table_name> ENABLE ROW LEVEL SECURITY;`) on all three tables with zero permissive `anon`/`authenticated` policies.
-- [ ] `pnpm --filter @comuniva/api prisma:seed` creates the default church (`DEFAULT_CHURCH_SLUG`) and initial `ADMIN` user idempotently across repeated runs.
+- [x] `schema.prisma` matches `spec/SPEC-identity.md` (`churches`, `users`, `church_memberships`, normalized `uuid`, `timestamptz`, indexes, and unique constraints).
+- [x] Initial migration SQL enables RLS (`ALTER TABLE public.<table_name> ENABLE ROW LEVEL SECURITY;`) on all three tables with zero permissive `anon`/`authenticated` policies.
+- [x] `pnpm --filter @comuniva/api prisma:seed` creates the default church (`DEFAULT_CHURCH_SLUG`) and initial `ADMIN` user idempotently across repeated runs *(lógica implementada e testada unitariamente; execução ao vivo pendente criação do projeto Supabase)*.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/api test` (seed helper / normalization unit test)
-- [ ] Build & DB checks succeed: `pnpm --filter @comuniva/api prisma:generate && pnpm --filter @comuniva/api prisma:migrate:deploy && pnpm --filter @comuniva/api prisma:seed`
-- [ ] Manual check: Verify RLS is enabled on `churches`, `users`, and `church_memberships` in Supabase/Postgres.
+- [x] Tests pass: `pnpm --filter @comuniva/api test` (seed helper / normalization unit test)
+- [x] Build & offline generation succeed: `pnpm --filter @comuniva/api prisma:generate && pnpm build && pnpm lint && pnpm typecheck`
+- [ ] Live DB deploy: `pnpm --filter @comuniva/api prisma:migrate:deploy && pnpm --filter @comuniva/api prisma:seed` *(pendente criação do projeto Supabase)*
+- [ ] Manual check: Verify RLS is enabled on `churches`, `users`, and `church_memberships` in Supabase/Postgres *(pendente criação do projeto Supabase)*.
 
 **Dependencies:** Task 2
 
 **Files likely touched:**
 - `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/<timestamp>_init_identity/migration.sql`
+- `apps/api/prisma/migrations/20261217131500_init_identity/migration.sql`
+- `apps/api/src/modules/identity/identity-seed.ts`, `apps/api/src/modules/identity/identity-seed.spec.ts`
 - `apps/api/prisma/seed.ts`
 
-**Estimated scope:** Small–Medium (3 files)
+**Estimated scope:** Small–Medium (3–5 files)
 
 ---
 
 ### Checkpoint: Foundation (After Tasks 1–3)
-- [ ] All tests pass (`pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/api test`)
-- [ ] Application builds cleanly (`pnpm build && pnpm lint && pnpm typecheck`)
-- [ ] Prisma migration and idempotent seed applied; `GET /api/v1/health` returns `200` with database `up`
+- [x] All local tests pass (`pnpm test`)
+- [x] Application builds cleanly (`pnpm build && pnpm lint && pnpm typecheck`)
+- [ ] Prisma migration and idempotent seed applied; `GET /api/v1/health` returns `200` with database `up` *(pendente criação do projeto Supabase)*
 - [ ] Review with human before proceeding to Phase 2
 
 ---
