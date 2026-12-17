@@ -1,0 +1,380 @@
+import { ConfigService } from '@nestjs/config';
+import { ChurchRole, ErrorCode } from '@comuniva/shared';
+import { ChurchRole as PrismaChurchRole, Prisma } from '@prisma/client';
+import type { PrismaService } from '../../common/database/prisma.service';
+import type { EnvConfig } from '../../config/env.schema';
+import { IdentityService } from './identity.service';
+
+const CHURCH = {
+  id: '550e8400-e29b-41d4-a716-446655440000',
+  name: 'Igreja Local',
+  slug: 'igreja-local',
+  timezone: 'America/Sao_Paulo',
+};
+
+function createUniqueConstraintError(): Prisma.PrismaClientKnownRequestError {
+  return new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+    code: 'P2002',
+    clientVersion: '6.19.3',
+  });
+}
+
+function createMockDependencies() {
+  const prisma = {
+    church: {
+      findUnique: jest.fn().mockResolvedValue(CHURCH),
+    },
+    user: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    churchMembership: {
+      upsert: jest.fn(),
+      findUnique: jest.fn(),
+    },
+  };
+
+  const configService = {
+    get: jest.fn((key: keyof EnvConfig) => {
+      if (key === 'DEFAULT_CHURCH_SLUG') return '  Igreja-Local  ';
+      return undefined;
+    }),
+  } as unknown as ConfigService<EnvConfig, true>;
+
+  const service = new IdentityService(prisma as unknown as PrismaService, configService);
+  return { prisma, configService, service };
+}
+
+describe('IdentityService', () => {
+  describe('resolveFromVerifiedToken', () => {
+    it('resolves existing user matched by authUserId preserving DB role', async () => {
+      const { prisma, service } = createMockDependencies();
+      const existingUser = {
+        id: '550e8400-e29b-41d4-a716-446655440001',
+        authUserId: 'sub-1',
+        email: 'leader@gmail.com',
+        name: 'Maria',
+        avatarUrl: null,
+        isActive: true,
+      };
+      prisma.user.findUnique.mockResolvedValueOnce(existingUser);
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm1',
+        churchId: CHURCH.id,
+        userId: existingUser.id,
+        role: PrismaChurchRole.LEADER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-1',
+        email: 'leader@gmail.com',
+        emailVerified: true,
+        name: 'Maria',
+      });
+
+      expect(context).toEqual({
+        userId: existingUser.id,
+        authUserId: 'sub-1',
+        email: 'leader@gmail.com',
+        churchId: CHURCH.id,
+        role: ChurchRole.LEADER,
+      });
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { authUserId: 'sub-1' },
+      });
+    });
+
+    it('links pre-registered user matched by normalized email and preserves pre-assigned role', async () => {
+      const { prisma, service } = createMockDependencies();
+      const preRegistered = {
+        id: '550e8400-e29b-41d4-a716-446655440002',
+        authUserId: null,
+        email: 'admin@gmail.com',
+        name: 'Admin Pré-Cadastrado',
+        avatarUrl: null,
+        isActive: true,
+      };
+      const linked = {
+        ...preRegistered,
+        authUserId: 'sub-admin',
+        avatarUrl: 'https://example.com/pic.png',
+      };
+
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null) // by authUserId
+        .mockResolvedValueOnce(preRegistered); // by normalized email
+      prisma.user.update.mockResolvedValueOnce(linked);
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm2',
+        churchId: CHURCH.id,
+        userId: preRegistered.id,
+        role: PrismaChurchRole.ADMIN,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-admin',
+        email: '  ADMIN@Gmail.COM ',
+        emailVerified: true,
+        avatarUrl: 'https://example.com/pic.png',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: preRegistered.id },
+        data: {
+          authUserId: 'sub-admin',
+          avatarUrl: 'https://example.com/pic.png',
+        },
+      });
+      expect(context.role).toBe(ChurchRole.ADMIN);
+      expect(context.authUserId).toBe('sub-admin');
+    });
+
+    it('rejects with 409 CONFLICT when email is already linked to a different authUserId', async () => {
+      const { prisma, service } = createMockDependencies();
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'u-conflict',
+          authUserId: 'another-sub',
+          email: 'user@gmail.com',
+          name: 'User',
+          avatarUrl: null,
+          isActive: true,
+        });
+
+      await expect(
+        service.resolveFromVerifiedToken({
+          subject: 'new-sub',
+          email: 'user@gmail.com',
+          emailVerified: true,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+    });
+
+    it('auto-provisions a new verified user as MEMBER using email prefix when name is absent', async () => {
+      const { prisma, service } = createMockDependencies();
+      const createdUser = {
+        id: '550e8400-e29b-41d4-a716-446655440003',
+        authUserId: 'sub-new',
+        email: 'joao.silva@gmail.com',
+        name: 'joao.silva',
+        avatarUrl: null,
+        isActive: true,
+      };
+      prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      prisma.user.create.mockResolvedValueOnce(createdUser);
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm3',
+        churchId: CHURCH.id,
+        userId: createdUser.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-new',
+        email: 'joao.silva@gmail.com',
+        emailVerified: true,
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: {
+          authUserId: 'sub-new',
+          email: 'joao.silva@gmail.com',
+          name: 'joao.silva',
+          avatarUrl: null,
+          isActive: true,
+        },
+      });
+      expect(prisma.churchMembership.upsert).toHaveBeenCalledWith({
+        where: {
+          churchId_userId: { churchId: CHURCH.id, userId: createdUser.id },
+        },
+        update: {},
+        create: {
+          churchId: CHURCH.id,
+          userId: createdUser.id,
+          role: PrismaChurchRole.MEMBER,
+        },
+      });
+      expect(context.role).toBe(ChurchRole.MEMBER);
+    });
+
+    it('recovers idempotently from P2002 race condition on concurrent user.create', async () => {
+      const { prisma, service } = createMockDependencies();
+      const racedUser = {
+        id: '550e8400-e29b-41d4-a716-446655440004',
+        authUserId: 'sub-race',
+        email: 'race@gmail.com',
+        name: 'Race User',
+        avatarUrl: null,
+        isActive: true,
+      };
+
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null) // initial authUserId lookup
+        .mockResolvedValueOnce(null) // initial email lookup
+        .mockResolvedValueOnce(racedUser); // recovery lookup after P2002
+      prisma.user.create.mockRejectedValueOnce(createUniqueConstraintError());
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm4',
+        churchId: CHURCH.id,
+        userId: racedUser.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-race',
+        email: 'race@gmail.com',
+        emailVerified: true,
+        name: 'Race User',
+      });
+
+      expect(context.userId).toBe(racedUser.id);
+      expect(context.role).toBe(ChurchRole.MEMBER);
+    });
+
+    it('recovers idempotently from P2002 race condition on concurrent membership upsert', async () => {
+      const { prisma, service } = createMockDependencies();
+      const existingUser = {
+        id: '550e8400-e29b-41d4-a716-446655440005',
+        authUserId: 'sub-m-race',
+        email: 'm-race@gmail.com',
+        name: 'Member Race',
+        avatarUrl: null,
+        isActive: true,
+      };
+
+      prisma.user.findUnique.mockResolvedValueOnce(existingUser);
+      prisma.churchMembership.upsert.mockRejectedValueOnce(createUniqueConstraintError());
+      prisma.churchMembership.findUnique.mockResolvedValueOnce({
+        id: 'm5',
+        churchId: CHURCH.id,
+        userId: existingUser.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-m-race',
+        email: 'm-race@gmail.com',
+        emailVerified: true,
+      });
+
+      expect(context.role).toBe(ChurchRole.MEMBER);
+    });
+
+    it('rejects inactive user matched by authUserId or email with 403 USER_INACTIVE', async () => {
+      const { prisma, service } = createMockDependencies();
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'u-inactive-1',
+        authUserId: 'sub-inactive',
+        email: 'inactive1@gmail.com',
+        name: 'Inactive 1',
+        avatarUrl: null,
+        isActive: false,
+      });
+
+      await expect(
+        service.resolveFromVerifiedToken({
+          subject: 'sub-inactive',
+          email: 'inactive1@gmail.com',
+          emailVerified: true,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.USER_INACTIVE });
+
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({
+          id: 'u-inactive-2',
+          authUserId: null,
+          email: 'inactive2@gmail.com',
+          name: 'Inactive 2',
+          avatarUrl: null,
+          isActive: false,
+        });
+
+      await expect(
+        service.resolveFromVerifiedToken({
+          subject: 'sub-inactive-2',
+          email: 'inactive2@gmail.com',
+          emailVerified: true,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.USER_INACTIVE });
+    });
+
+    it('throws 500 INTERNAL_ERROR when default church has not been seeded', async () => {
+      const { prisma, service } = createMockDependencies();
+      prisma.church.findUnique.mockResolvedValueOnce(null);
+
+      await expect(
+        service.resolveFromVerifiedToken({
+          subject: 'sub-1',
+          email: 'user@gmail.com',
+          emailVerified: true,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.INTERNAL_ERROR });
+    });
+  });
+
+  describe('getSession', () => {
+    it('returns AuthSessionDto for an active membership', async () => {
+      const { prisma, service } = createMockDependencies();
+      const userId = '550e8400-e29b-41d4-a716-446655440010';
+      prisma.churchMembership.findUnique.mockResolvedValueOnce({
+        role: PrismaChurchRole.LEADER,
+        user: {
+          id: userId,
+          email: 'leader@gmail.com',
+          name: 'Líder',
+          avatarUrl: 'https://example.com/avatar.png',
+          isActive: true,
+        },
+        church: CHURCH,
+      });
+
+      const session = await service.getSession({
+        userId,
+        authUserId: 'sub-1',
+        email: 'leader@gmail.com',
+        churchId: CHURCH.id,
+        role: ChurchRole.LEADER,
+      });
+
+      expect(session).toEqual({
+        user: {
+          id: userId,
+          email: 'leader@gmail.com',
+          name: 'Líder',
+          avatarUrl: 'https://example.com/avatar.png',
+        },
+        church: CHURCH,
+        role: ChurchRole.LEADER,
+      });
+    });
+
+    it('rejects inactive user or missing membership in getSession', async () => {
+      const { prisma, service } = createMockDependencies();
+      const actor = {
+        userId: '550e8400-e29b-41d4-a716-446655440011',
+        authUserId: 'sub-1',
+        email: 'user@gmail.com',
+        churchId: CHURCH.id,
+        role: ChurchRole.MEMBER,
+      };
+
+      prisma.churchMembership.findUnique.mockResolvedValueOnce({
+        role: PrismaChurchRole.MEMBER,
+        user: { id: actor.userId, email: actor.email, name: 'U', avatarUrl: null, isActive: false },
+        church: CHURCH,
+      });
+      await expect(service.getSession(actor)).rejects.toMatchObject({
+        code: ErrorCode.USER_INACTIVE,
+      });
+
+      prisma.churchMembership.findUnique.mockResolvedValueOnce(null);
+      await expect(service.getSession(actor)).rejects.toMatchObject({
+        code: ErrorCode.FORBIDDEN,
+      });
+    });
+  });
+});

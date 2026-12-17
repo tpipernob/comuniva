@@ -123,14 +123,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Build `IdentityService` and `AuthController` (`GET /api/v1/auth/me`) to resolve authenticated users by `authUserId` or normalized email, link pre-registered emails preserving their role, idempotently auto-provision new verified emails as `MEMBER` (handling concurrent `P2002` races safely), and block inactive users with `403 USER_INACTIVE`.
 
 **Acceptance criteria:**
-- [ ] Existing user matched by `authUserId` or normalized email is linked (`authUserId` persisted) while preserving any pre-assigned `ChurchMembership.role`.
-- [ ] Unknown verified email is idempotently auto-provisioned as `User` + `ChurchMembership(MEMBER)` in the default church without ministry access.
-- [ ] Concurrent first-login calls resolve cleanly without `500`, and `isActive = false` returns `403 USER_INACTIVE`.
+- [x] Existing user matched by `authUserId` or normalized email is linked (`authUserId` persisted) while preserving any pre-assigned `ChurchMembership.role`.
+- [x] Unknown verified email is idempotently auto-provisioned as `User` + `ChurchMembership(MEMBER)` in the default church without ministry access.
+- [x] Concurrent first-login calls resolve cleanly without `500`, and `isActive = false` returns `403 USER_INACTIVE`.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="identity.service|auth.controller"`
-- [ ] Coverage check: `pnpm --filter @comuniva/api test:cov` confirms ≥ 80% coverage on `identity`
-- [ ] Manual check: Verify Swagger schema for `GET /api/v1/auth/me`.
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="identity.service|auth.controller"`
+- [x] Coverage check: `pnpm --filter @comuniva/api test:cov` confirms ≥ 80% coverage on `identity`
+- [ ] Manual check: Verify Swagger schema for `GET /api/v1/auth/me` *(a confirmar junto com `/churches/current` na Task 6)*.
 
 **Dependencies:** Task 4
 
