@@ -4,6 +4,8 @@ import { AuthProvider } from '@/features/auth/auth-context';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProtectedRoute } from '@/features/auth/protected-route';
 import { HomePage } from '@/features/home/home-page';
+import { MyProfilePage } from '@/features/people/my-profile-page';
+import { PeoplePage } from '@/features/people/people-page';
 
 export function AppRoutes() {
   return (
@@ -12,6 +14,8 @@ export function AppRoutes() {
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<HomePage />} />
+        <Route path="/people" element={<PeoplePage />} />
+        <Route path="/profile" element={<MyProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -21,11 +21,7 @@ import {
 } from 'react';
 import { ApiClientError, getApiClient, type ApiClient } from '@/lib/api-client';
 import { getSupabaseClient } from '@/lib/supabase';
-import {
-  mapApiAuthError,
-  mapSupabaseAuthError,
-  type AuthErrorInfo,
-} from './auth-helpers';
+import { mapApiAuthError, mapSupabaseAuthError, type AuthErrorInfo } from './auth-helpers';
 
 export interface AuthClient {
   getSession(): Promise<{
@@ -43,11 +39,7 @@ export interface AuthClient {
     email: string;
     options?: { emailRedirectTo?: string; shouldCreateUser?: boolean };
   }): Promise<{ error: { message: string; status?: number } | null }>;
-  verifyOtp(params: {
-    email: string;
-    token: string;
-    type: 'email';
-  }): Promise<{
+  verifyOtp(params: { email: string; token: string; type: 'email' }): Promise<{
     data: { session: Session | null };
     error: { message: string; status?: number } | null;
   }>;
@@ -66,6 +58,7 @@ export interface AuthContextValue {
   user: AuthUserDto | null;
   church: ChurchDto | null;
   role: ChurchRole | null;
+  apiClient: ApiClient;
   supabaseEmail: string | null;
   authError: AuthErrorInfo | null;
   isLoading: boolean;
@@ -89,10 +82,7 @@ export interface AuthProviderProps {
 export function AuthProvider({ children, authClient, apiClient }: AuthProviderProps) {
   const queryClient = useQueryClient();
 
-  const resolvedAuthClient = useMemo(
-    () => authClient ?? getSupabaseClient().auth,
-    [authClient],
-  );
+  const resolvedAuthClient = useMemo(() => authClient ?? getSupabaseClient().auth, [authClient]);
   const resolvedApiClient = useMemo(() => apiClient ?? getApiClient(), [apiClient]);
 
   const [supabaseReady, setSupabaseReady] = useState(false);
@@ -198,7 +188,14 @@ export function AuthProvider({ children, authClient, apiClient }: AuthProviderPr
       return 'error';
     }
     return 'loading';
-  }, [supabaseReady, supabaseSession, meQuery.isPending, meQuery.isSuccess, meQuery.isError, meQuery.error]);
+  }, [
+    supabaseReady,
+    supabaseSession,
+    meQuery.isPending,
+    meQuery.isSuccess,
+    meQuery.isError,
+    meQuery.error,
+  ]);
 
   const authError = useMemo(() => {
     if (status === 'blocked' || status === 'error') {
@@ -281,6 +278,7 @@ export function AuthProvider({ children, authClient, apiClient }: AuthProviderPr
       user: session?.user ?? null,
       church: session?.church ?? null,
       role: session?.role ?? null,
+      apiClient: resolvedApiClient,
       supabaseEmail: supabaseSession?.user?.email ?? null,
       authError,
       isLoading: status === 'loading',
@@ -295,6 +293,7 @@ export function AuthProvider({ children, authClient, apiClient }: AuthProviderPr
     [
       status,
       session,
+      resolvedApiClient,
       supabaseSession?.user?.email,
       authError,
       signInWithGoogle,
