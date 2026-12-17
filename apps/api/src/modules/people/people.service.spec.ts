@@ -1,0 +1,557 @@
+import { HttpStatus } from '@nestjs/common';
+import { ChurchRole, ErrorCode, PersonGender } from '@comuniva/shared';
+import {
+  ChurchRole as PrismaChurchRole,
+  PersonGender as PrismaPersonGender,
+  Prisma,
+  type Person,
+  type User,
+} from '@prisma/client';
+import type { PrismaService } from '../../common/database/prisma.service';
+import { AppException } from '../../common/errors/app.exception';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import { PeopleService } from './people.service';
+
+const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
+const PERSON_ID = '550e8400-e29b-41d4-a716-446655440010';
+const USER_ID = '550e8400-e29b-41d4-a716-446655440020';
+
+function makeUser(overrides: Partial<User> = {}): User {
+  const now = new Date('2026-12-17T16:00:00.000Z');
+  return {
+    id: USER_ID,
+    authUserId: 'sub-user',
+    email: 'membro@igreja.com',
+    name: 'João Pedro',
+    avatarUrl: null,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makePerson(overrides: Partial<Person> = {}): Person {
+  const now = new Date('2026-12-17T16:00:00.000Z');
+  return {
+    id: PERSON_ID,
+    churchId: CHURCH_ID,
+    userId: null,
+    fullName: 'João Pedro Silva',
+    displayName: 'JP',
+    gender: PrismaPersonGender.MALE,
+    email: 'membro@igreja.com',
+    phone: '11999990000',
+    notes: 'Nota privada da liderança',
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeActor(overrides: Partial<AuthenticatedContext> = {}): AuthenticatedContext {
+  return {
+    userId: USER_ID,
+    authUserId: 'sub-user',
+    email: 'membro@igreja.com',
+    churchId: CHURCH_ID,
+    role: ChurchRole.MEMBER,
+    ...overrides,
+  };
+}
+
+function createPrismaMock() {
+  return {
+    person: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findFirst: jest.fn(),
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    user: {
+      findUnique: jest.fn(),
+    },
+    churchMembership: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+    },
+  };
+}
+
+describe('PeopleService', () => {
+  let service: PeopleService;
+  let prisma: ReturnType<typeof createPrismaMock>;
+
+  beforeEach(() => {
+    prisma = createPrismaMock();
+    service = new PeopleService(prisma as unknown as PrismaService);
+  });
+
+  describe('list & getById', () => {
+    it('lists paginated people filtered by churchId, search, gender, isActive, and hasUser', async () => {
+      const user = makeUser();
+      const person = { ...makePerson({ userId: user.id }), user };
+      prisma.person.findMany.mockResolvedValue([person]);
+      prisma.person.count.mockResolvedValue(21);
+
+      const result = await service.list(CHURCH_ID, {
+        page: 2,
+        pageSize: 10,
+        search: 'João',
+        gender: PersonGender.MALE,
+        isActive: true,
+        hasUser: true,
+      });
+
+      expect(prisma.person.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            churchId: CHURCH_ID,
+            gender: PrismaPersonGender.MALE,
+            isActive: true,
+            userId: { not: null },
+          }),
+          skip: 10,
+          take: 10,
+        }),
+      );
+      expect(result.pagination).toEqual({
+        page: 2,
+        pageSize: 10,
+        totalItems: 21,
+        totalPages: 3,
+      });
+      expect(result.data[0]?.linkedUser?.email).toBe('membro@igreja.com');
+    });
+
+    it('returns totalPages = 0 when count is 0 and supports hasUser = false', async () => {
+      prisma.person.findMany.mockResolvedValue([]);
+      prisma.person.count.mockResolvedValue(0);
+
+      const result = await service.list(CHURCH_ID, {
+        page: 1,
+        pageSize: 20,
+        hasUser: false,
+      });
+
+      expect(prisma.person.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            churchId: CHURCH_ID,
+            userId: null,
+          }),
+        }),
+      );
+      expect(result.pagination.totalPages).toBe(0);
+    });
+
+    it('throws 404 when getById does not find person in church', async () => {
+      prisma.person.findFirst.mockResolvedValue(null);
+
+      await expect(service.getById(CHURCH_ID, PERSON_ID)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+
+    it('returns PersonDto when getById finds person in church', async () => {
+      prisma.person.findFirst.mockResolvedValue({ ...makePerson(), user: null });
+
+      const result = await service.getById(CHURCH_ID, PERSON_ID);
+      expect(result.id).toBe(PERSON_ID);
+      expect(result.notes).toBe('Nota privada da liderança');
+    });
+  });
+
+  describe('create', () => {
+    it('creates person without email or userId', async () => {
+      const created = { ...makePerson({ email: null, userId: null }), user: null };
+      prisma.person.create.mockResolvedValue(created);
+
+      const result = await service.create(CHURCH_ID, {
+        fullName: 'João Pedro Silva',
+      });
+
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(result.userId).toBeNull();
+    });
+
+    it('auto-links active church member matching email when userId is omitted', async () => {
+      const user = makeUser();
+      prisma.user.findUnique.mockResolvedValue(user);
+      prisma.churchMembership.findUnique.mockResolvedValue({
+        churchId: CHURCH_ID,
+        userId: user.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+      prisma.person.findUnique.mockResolvedValue(null);
+      prisma.person.create.mockResolvedValue({ ...makePerson({ userId: user.id }), user });
+
+      const result = await service.create(CHURCH_ID, {
+        fullName: 'João Pedro Silva',
+        email: 'membro@igreja.com',
+      });
+
+      expect(prisma.person.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            churchId: CHURCH_ID,
+            userId: user.id,
+            email: 'membro@igreja.com',
+          }),
+        }),
+      );
+      expect(result.userId).toBe(user.id);
+    });
+
+    it('skips auto-link when explicit userId is null', async () => {
+      prisma.person.create.mockResolvedValue({ ...makePerson({ userId: null }), user: null });
+
+      await service.create(CHURCH_ID, {
+        fullName: 'João Pedro Silva',
+        email: 'membro@igreja.com',
+        userId: null,
+      });
+
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.person.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: null }),
+        }),
+      );
+    });
+
+    it('throws 404 when manual userId does not belong to current church or is inactive', async () => {
+      prisma.churchMembership.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'João Pedro',
+          userId: USER_ID,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+        status: HttpStatus.NOT_FOUND,
+      });
+    });
+
+    it('throws 409 when manual userId is already linked to another person in church', async () => {
+      prisma.churchMembership.findUnique.mockResolvedValue({
+        churchId: CHURCH_ID,
+        userId: USER_ID,
+        user: makeUser(),
+      });
+      prisma.person.findUnique.mockResolvedValue(
+        makePerson({ id: 'other-person', userId: USER_ID }),
+      );
+
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'Outro Membro',
+          userId: USER_ID,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        status: HttpStatus.CONFLICT,
+      });
+    });
+
+    it('translates P2002 email constraint error into 409 CONFLICT', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      prisma.person.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+          code: 'P2002',
+          clientVersion: '6.19.3',
+          meta: { target: ['church_id', 'email'] },
+        }),
+      );
+
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'João Pedro',
+          email: 'duplicado@igreja.com',
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        status: HttpStatus.CONFLICT,
+      });
+    });
+  });
+
+  describe('update', () => {
+    it('throws 404 when person is not in church', async () => {
+      prisma.person.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.update(CHURCH_ID, PERSON_ID, { fullName: 'Novo Nome' }),
+      ).rejects.toBeInstanceOf(AppException);
+    });
+
+    it('unlinks user when userId: null is passed', async () => {
+      prisma.person.findFirst.mockResolvedValue(makePerson({ userId: USER_ID }));
+      prisma.person.update.mockResolvedValue({ ...makePerson({ userId: null }), user: null });
+
+      const updated = await service.update(CHURCH_ID, PERSON_ID, { userId: null });
+
+      expect(prisma.person.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: null }),
+        }),
+      );
+      expect(updated.userId).toBeNull();
+    });
+
+    it('auto-links when unlinked person receives a matching email', async () => {
+      const user = makeUser();
+      prisma.person.findFirst.mockResolvedValue(makePerson({ userId: null, email: null }));
+      prisma.user.findUnique.mockResolvedValue(user);
+      prisma.churchMembership.findUnique.mockResolvedValue({
+        churchId: CHURCH_ID,
+        userId: user.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+      prisma.person.findUnique.mockResolvedValue(null);
+      prisma.person.update.mockResolvedValue({ ...makePerson({ userId: user.id }), user });
+
+      const updated = await service.update(CHURCH_ID, PERSON_ID, {
+        email: 'membro@igreja.com',
+      });
+
+      expect(prisma.person.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ userId: user.id, email: 'membro@igreja.com' }),
+        }),
+      );
+      expect(updated.userId).toBe(user.id);
+    });
+
+    it('preserves existing userId when email is edited and userId is omitted', async () => {
+      const user = makeUser();
+      prisma.person.findFirst.mockResolvedValue(makePerson({ userId: user.id }));
+      prisma.person.update.mockResolvedValue({
+        ...makePerson({ userId: user.id, email: 'outro@igreja.com' }),
+        user,
+      });
+
+      await service.update(CHURCH_ID, PERSON_ID, { email: 'outro@igreja.com' });
+
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.person.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { email: 'outro@igreja.com' },
+        }),
+      );
+    });
+  });
+
+  describe('listLinkableUsers', () => {
+    it('excludes already linked users except includeUserId', async () => {
+      const linkedUser = makeUser({ id: 'u1', email: 'u1@igreja.com', name: 'Ana' });
+      const freeUser = makeUser({ id: 'u2', email: 'u2@igreja.com', name: 'Bruno' });
+
+      prisma.churchMembership.findMany.mockResolvedValue([
+        { userId: 'u1', role: PrismaChurchRole.MEMBER, user: linkedUser },
+        { userId: 'u2', role: PrismaChurchRole.LEADER, user: freeUser },
+      ]);
+      prisma.person.findMany.mockResolvedValue([{ userId: 'u1' }]);
+
+      const result = await service.listLinkableUsers(CHURCH_ID, {});
+      expect(result.data).toEqual([
+        {
+          id: 'u2',
+          email: 'u2@igreja.com',
+          name: 'Bruno',
+          avatarUrl: null,
+          role: ChurchRole.LEADER,
+        },
+      ]);
+
+      const withIncluded = await service.listLinkableUsers(CHURCH_ID, { includeUserId: 'u1' });
+      expect(withIncluded.data.map((item) => item.id)).toEqual(['u1', 'u2']);
+    });
+  });
+
+  describe('/me self-profile (getMyProfile, createMyProfile, updateMyProfile)', () => {
+    it('returns { person: null } when no linked or matching unlinked person exists', async () => {
+      prisma.person.findUnique.mockResolvedValue(null);
+
+      const res = await service.getMyProfile(makeActor());
+      expect(res).toEqual({ person: null });
+    });
+
+    it('idempotently auto-links active unlinked person by normalized email and omits notes', async () => {
+      const unlinked = makePerson({ userId: null, isActive: true });
+      const linked = makePerson({ userId: USER_ID, isActive: true });
+
+      prisma.person.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(unlinked)
+        .mockResolvedValueOnce(linked);
+      prisma.person.updateMany.mockResolvedValue({ count: 1 });
+
+      const res = await service.getMyProfile(makeActor({ email: '  MEMBRO@IGREJA.COM ' }));
+
+      expect(prisma.person.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: unlinked.id,
+          churchId: CHURCH_ID,
+          userId: null,
+          isActive: true,
+        },
+        data: { userId: USER_ID },
+      });
+      expect(res.person).toBeTruthy();
+      expect('notes' in (res.person as object)).toBe(false);
+    });
+
+    it('handles concurrent P2002 during auto-link by re-fetching linked person', async () => {
+      const unlinked = makePerson({ userId: null, isActive: true });
+      const linked = makePerson({ userId: USER_ID, isActive: true });
+
+      prisma.person.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(unlinked)
+        .mockResolvedValueOnce(linked);
+      prisma.person.updateMany.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Race', {
+          code: 'P2002',
+          clientVersion: '6.19.3',
+        }),
+      );
+
+      const res = await service.getMyProfile(makeActor());
+      expect(res.person?.userId).toBe(USER_ID);
+    });
+
+    it('createMyProfile creates new person inheriting normalized actor email without notes', async () => {
+      prisma.person.findUnique.mockResolvedValue(null);
+      prisma.person.create.mockResolvedValue(makePerson({ userId: USER_ID }));
+
+      const res = await service.createMyProfile(makeActor({ email: '  Membro@Igreja.COM ' }), {
+        fullName: 'João Pedro Silva',
+        displayName: 'JP',
+        phone: '11999990000',
+        gender: PersonGender.MALE,
+      });
+
+      expect(prisma.person.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          churchId: CHURCH_ID,
+          userId: USER_ID,
+          email: 'membro@igreja.com',
+          isActive: true,
+        }),
+      });
+      expect('notes' in res).toBe(false);
+    });
+
+    it('createMyProfile atomically claims an active unlinked person with matching email', async () => {
+      const unlinked = makePerson({ userId: null, isActive: true });
+      const claimed = makePerson({ userId: USER_ID, displayName: 'Jota' });
+
+      prisma.person.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(unlinked)
+        .mockResolvedValueOnce(claimed);
+      prisma.person.updateMany.mockResolvedValue({ count: 1 });
+
+      const res = await service.createMyProfile(makeActor(), {
+        fullName: 'João Pedro Silva',
+        displayName: 'Jota',
+      });
+
+      expect(res.displayName).toBe('Jota');
+      expect('notes' in res).toBe(false);
+    });
+
+    it('createMyProfile throws 409 if user already linked or matching email person is inactive', async () => {
+      prisma.person.findUnique.mockResolvedValueOnce(makePerson({ userId: USER_ID }));
+
+      await expect(
+        service.createMyProfile(makeActor(), { fullName: 'João Pedro' }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        status: HttpStatus.CONFLICT,
+      });
+
+      prisma.person.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(makePerson({ userId: null, isActive: false }));
+
+      await expect(
+        service.createMyProfile(makeActor(), { fullName: 'João Pedro' }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        status: HttpStatus.CONFLICT,
+      });
+    });
+
+    it('updateMyProfile throws 404 if unlinked and 403 if inactive', async () => {
+      prisma.person.findUnique.mockResolvedValue(null);
+      await expect(
+        service.updateMyProfile(makeActor(), { displayName: 'Novo' }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+        status: HttpStatus.NOT_FOUND,
+      });
+
+      prisma.person.findUnique.mockResolvedValueOnce(
+        makePerson({ userId: USER_ID, isActive: false }),
+      );
+      await expect(
+        service.updateMyProfile(makeActor(), { displayName: 'Novo' }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+      });
+    });
+
+    it('updateMyProfile updates allowed fields and omits notes', async () => {
+      prisma.person.findUnique.mockResolvedValue(makePerson({ userId: USER_ID, isActive: true }));
+      prisma.person.update.mockResolvedValue(
+        makePerson({
+          userId: USER_ID,
+          displayName: 'Novo Apelido',
+          gender: PrismaPersonGender.FEMALE,
+        }),
+      );
+
+      const res = await service.updateMyProfile(makeActor(), {
+        displayName: 'Novo Apelido',
+        gender: PersonGender.FEMALE,
+      });
+
+      expect(res.displayName).toBe('Novo Apelido');
+      expect(res.gender).toBe(PersonGender.FEMALE);
+      expect('notes' in res).toBe(false);
+    });
+  });
+
+  describe('downstream facade methods', () => {
+    it('findSummaryByIdInChurch, findSummariesByIdsInChurch, and resolvePersonForUser scope by churchId and omit notes', async () => {
+      const person = makePerson({ userId: USER_ID });
+      prisma.person.findFirst.mockResolvedValue(person);
+      prisma.person.findMany.mockResolvedValue([person]);
+      prisma.person.findUnique.mockResolvedValue(person);
+
+      const single = await service.findSummaryByIdInChurch(CHURCH_ID, PERSON_ID);
+      expect(single?.id).toBe(PERSON_ID);
+      expect('notes' in (single as object)).toBe(false);
+
+      expect(await service.findSummariesByIdsInChurch(CHURCH_ID, [])).toEqual([]);
+      expect(prisma.person.findMany).not.toHaveBeenCalled();
+
+      const batch = await service.findSummariesByIdsInChurch(CHURCH_ID, [PERSON_ID]);
+      expect(batch).toHaveLength(1);
+      expect('notes' in (batch[0] as object)).toBe(false);
+
+      const resolved = await service.resolvePersonForUser(CHURCH_ID, USER_ID, 'membro@igreja.com');
+      expect(resolved?.userId).toBe(USER_ID);
+      expect('notes' in (resolved as object)).toBe(false);
+    });
+  });
+});

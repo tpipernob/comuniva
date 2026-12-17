@@ -16,6 +16,13 @@ enum ChurchRole {
   @@map("church_role")
 }
 
+enum PersonGender {
+  MALE
+  FEMALE
+
+  @@map("person_gender")
+}
+
 model Church {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(120)
@@ -24,6 +31,7 @@ model Church {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships ChurchMembership[]
+  people      Person[]
 
   @@map("churches")
 }
@@ -38,6 +46,7 @@ model User {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships ChurchMembership[]
+  people      Person[]
 
   @@map("users")
 }
@@ -57,4 +66,28 @@ model ChurchMembership {
   @@index([churchId])
   @@index([userId])
   @@map("church_memberships")
+}
+
+model Person {
+  id          String        @id @default(uuid()) @db.Uuid
+  churchId    String        @map("church_id") @db.Uuid
+  userId      String?       @map("user_id") @db.Uuid
+  fullName    String        @map("full_name") @db.VarChar(120)
+  displayName String?       @map("display_name") @db.VarChar(60)
+  gender      PersonGender?
+  email       String?       @db.VarChar(255)
+  phone       String?       @db.VarChar(30)
+  notes       String?       @db.Text
+  isActive    Boolean       @default(true) @map("is_active")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([churchId, userId])
+  @@unique([churchId, email])
+  @@index([churchId, isActive, fullName])
+  @@index([userId])
+  @@map("people")
 }

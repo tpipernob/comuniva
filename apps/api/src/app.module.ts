@@ -7,6 +7,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.schema';
 import { IdentityModule } from './modules/identity/identity.module';
+import { PeopleModule } from './modules/people/people.module';
 
 @Module({
   imports: [
@@ -16,6 +17,7 @@ import { IdentityModule } from './modules/identity/identity.module';
     }),
     PrismaModule,
     IdentityModule,
+    PeopleModule,
   ],
   providers: [
     {
