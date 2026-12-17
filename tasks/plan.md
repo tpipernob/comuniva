@@ -56,7 +56,7 @@ Task 1 (Monorepo + @comuniva/shared)
 - [x] Task 9: Add Dockerfiles, `docker-compose.yml` (`local-db` profile), and VPS migration runbook
 
 ### Checkpoint: Complete (After Tasks 7–9)
-- [ ] All acceptance criteria in `spec/SPEC-identity.md` verified (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `test:e2e`, `docker compose build`, mobile 390px login flow) *(checagens `pnpm` e E2E concluídas + Google OAuth validado ao vivo; `docker compose build` e Magic Link ao vivo pendentes de Docker local e SMTP customizado)*.
+- [ ] All acceptance criteria in `spec/SPEC-identity.md` verified (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `test:e2e`, `docker compose build`, mobile 390px login flow) *(checagens `pnpm`, E2E, Google OAuth e Magic Link concluídos; `docker compose build` pendente de Docker instalado no ambiente local)*.
 
 ## Risks and Mitigations
 

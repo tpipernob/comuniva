@@ -14,8 +14,12 @@ import { AuthBlockedCard, AuthErrorCard, AuthLoadingScreen } from './auth-status
 const EmailSchema = z.string().trim().email('Informe um endereço de e-mail válido.');
 const OtpSchema = z
   .string()
-  .trim()
-  .regex(/^\d{6}$/, 'Digite o código de 6 dígitos enviado por e-mail.');
+  .transform((value) => value.replace(/\s+/g, ''))
+  .pipe(
+    z
+      .string()
+      .regex(/^\d{6,10}$/, 'Digite o código numérico enviado por e-mail (6 a 10 dígitos).'),
+  );
 
 function GoogleIcon() {
   return (
@@ -134,7 +138,8 @@ export function LoginPage() {
     const parsed = OtpSchema.safeParse(otpCode);
     if (!parsed.success) {
       setOtpError(
-        parsed.error.issues[0]?.message ?? 'Digite o código de 6 dígitos enviado por e-mail.',
+        parsed.error.issues[0]?.message ??
+          'Digite o código numérico enviado por e-mail (6 a 10 dígitos).',
       );
       return;
     }
@@ -263,7 +268,7 @@ export function LoginPage() {
                 <p>
                   Enviamos um link de acesso e um código para{' '}
                   <span className="font-semibold">{sentEmail}</span>. Abra o link no seu e-mail ou
-                  digite o código de 6 dígitos abaixo.
+                  digite o código recebido abaixo.
                 </p>
               </Alert>
 
@@ -282,8 +287,8 @@ export function LoginPage() {
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="000000"
+                    maxLength={10}
+                    placeholder="Digite o código recebido"
                     value={otpCode}
                     disabled={isBusy}
                     aria-invalid={Boolean(otpError)}

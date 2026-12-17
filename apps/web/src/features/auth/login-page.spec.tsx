@@ -91,7 +91,7 @@ describe('LoginPage', () => {
     expect(fakeAuth.signInWithOtpMock).not.toHaveBeenCalled();
   });
 
-  it('normalizes email, sends Magic Link/OTP, validates 6-digit OTP and verifies it', async () => {
+  it('normalizes email, sends Magic Link/OTP, validates 6-10 digit OTP and verifies 8-digit code', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(null);
     const supabaseSession = createMockSupabaseSession('lider@igreja.com');
@@ -137,23 +137,55 @@ describe('LoginPage', () => {
     await user.type(otpInput, '123');
     await user.click(screen.getByRole('button', { name: 'Confirmar código' }));
     expect(
-      await screen.findByText('Digite o código de 6 dígitos enviado por e-mail.'),
+      await screen.findByText('Digite o código numérico enviado por e-mail (6 a 10 dígitos).'),
     ).toBeInTheDocument();
     expect(fakeAuth.verifyOtpMock).not.toHaveBeenCalled();
 
     await user.clear(otpInput);
-    await user.type(otpInput, '123456');
+    await user.type(otpInput, '98312653');
     await user.click(screen.getByRole('button', { name: 'Confirmar código' }));
 
     await waitFor(() => {
       expect(fakeAuth.verifyOtpMock).toHaveBeenCalledWith({
         email: 'lider@igreja.com',
-        token: '123456',
+        token: '98312653',
         type: 'email',
       });
     });
 
     expect(await screen.findByRole('heading', { name: 'Olá, Ana Líder' })).toBeInTheDocument();
+  });
+
+  it('also accepts 6-digit OTP codes', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(null);
+    const supabaseSession = createMockSupabaseSession('membro@igreja.com');
+    fakeAuth.verifyOtpMock.mockResolvedValueOnce({
+      data: { session: supabaseSession },
+      error: null,
+    });
+    const fakeApi = createFakeApiClient(async () => createMockAuthSessionDto() as never);
+
+    renderAuthApp({
+      initialEntries: ['/login'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    await user.type(await screen.findByLabelText('E-mail'), 'membro@igreja.com');
+    await user.click(screen.getByRole('button', { name: 'Enviar link de acesso' }));
+
+    const otpInput = await screen.findByLabelText('Código de verificação');
+    await user.type(otpInput, '123456');
+    await user.click(screen.getByRole('button', { name: 'Confirmar código' }));
+
+    await waitFor(() => {
+      expect(fakeAuth.verifyOtpMock).toHaveBeenCalledWith({
+        email: 'membro@igreja.com',
+        token: '123456',
+        type: 'email',
+      });
+    });
   });
 
   it('allows returning to email entry when clicking Alterar e-mail', async () => {

@@ -214,7 +214,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Verification:**
 - [x] Tests pass: `pnpm --filter @comuniva/web test` (React Testing Library tests for Google login, Magic Link/OTP submission, `403` error handling, and protected route redirect)
 - [x] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
-- [ ] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API *(Google OAuth validado ao vivo em 390px; Magic Link atingiu `429` no SMTP padrão do Supabase e ficou pendente de SMTP customizado)*.
+- [x] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API *(Google OAuth e Magic Link validados ao vivo após SMTP Brevo; campo OTP ajustado para aceitar 6–10 dígitos do padrão do Supabase)*.
 
 **Dependencies:** Task 6, Task 7
 
@@ -257,5 +257,5 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 ### Checkpoint: Complete (After Tasks 7–9)
 - [x] Full monorepo checks pass: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e`
 - [ ] `docker compose build` succeeds cleanly *(pendente: Docker não instalado neste ambiente local)*
-- [ ] Mobile 390px login flow (Google OAuth + Magic Link/OTP → `/api/v1/auth/me` → home shell) verified end-to-end *(Google OAuth validado ao vivo; Magic Link/OTP pendente de SMTP customizado no Supabase)*
+- [x] Mobile 390px login flow (Google OAuth + Magic Link/OTP → `/api/v1/auth/me` → home shell) verified end-to-end *(Google OAuth e Magic Link validados ao vivo; suporte a OTP 6–10 dígitos ajustado e testado)*.
 - [ ] All Success Criteria in `spec/SPEC-identity.md` checked off; ready to start `spec/SPEC-people.md`
