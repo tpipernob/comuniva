@@ -36,6 +36,12 @@ model Church {
   worshipTeamMembers               WorshipTeamMember[]
   worshipMemberSkills              WorshipMemberSkill[]
   worshipMemberAllowedCombinations WorshipMemberAllowedCombination[]
+  worshipDefaultSlots              WorshipDefaultSlot[]
+  worshipSchedules                 WorshipSchedule[]
+  worshipScheduleServices          WorshipScheduleService[]
+  worshipServiceSlots              WorshipServiceSlot[]
+  worshipScheduleConstraints       WorshipScheduleConstraint[]
+  worshipServiceAssignments        WorshipServiceAssignment[]
 
   @@map("churches")
 }
@@ -49,8 +55,9 @@ model User {
   isActive    Boolean            @default(true) @map("is_active")
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships ChurchMembership[]
-  people      Person[]
+  memberships               ChurchMembership[]
+  people                    Person[]
+  createdWorshipConstraints WorshipScheduleConstraint[] @relation("ConstraintCreatedByUser")
 
   @@map("users")
 }
@@ -136,6 +143,9 @@ model WorshipFunction {
   memberSkills         WorshipMemberSkill[]
   combinationsAsFirst  WorshipMemberAllowedCombination[] @relation("CombinationFunctionA")
   combinationsAsSecond WorshipMemberAllowedCombination[] @relation("CombinationFunctionB")
+  defaultSlots         WorshipDefaultSlot[]
+  serviceSlots         WorshipServiceSlot[]
+  serviceAssignments   WorshipServiceAssignment[]
 
   @@unique([churchId, slug])
   @@index([churchId, isActive, displayOrder, name])
@@ -156,6 +166,9 @@ model WorshipTeamMember {
   person              Person                            @relation(fields: [personId], references: [id], onDelete: Restrict)
   skills              WorshipMemberSkill[]
   allowedCombinations WorshipMemberAllowedCombination[]
+  scheduleConstraints WorshipScheduleConstraint[]       @relation("ConstraintOwnerMember")
+  targetedByConstraints WorshipScheduleConstraint[]     @relation("ConstraintTargetMember")
+  serviceAssignments  WorshipServiceAssignment[]
 
   @@unique([churchId, personId])
   @@index([churchId, isActive])
@@ -200,4 +213,174 @@ model WorshipMemberAllowedCombination {
   @@index([functionAId])
   @@index([functionBId])
   @@map("worship_member_allowed_combinations")
+}
+
+enum WorshipScheduleStatus {
+  COLLECTING
+  PUBLISHED
+
+  @@map("worship_schedule_status")
+}
+
+enum WorshipSlotGender {
+  ANY
+  MALE
+  FEMALE
+
+  @@map("worship_slot_gender")
+}
+
+enum WorshipConstraintType {
+  UNAVAILABLE_SERVICE
+  MAX_SERVICES_PER_MONTH
+  PAIR_WITH_MEMBER
+
+  @@map("worship_constraint_type")
+}
+
+enum WorshipConstraintSeverity {
+  HARD
+  SOFT
+
+  @@map("worship_constraint_severity")
+}
+
+enum WorshipPairMode {
+  SYMMETRIC
+  DEPENDENCY
+
+  @@map("worship_pair_mode")
+}
+
+model WorshipDefaultSlot {
+  id            String            @id @default(uuid()) @db.Uuid
+  churchId      String            @map("church_id") @db.Uuid
+  functionId    String            @map("function_id") @db.Uuid
+  vocalGender   WorshipSlotGender @default(ANY) @map("vocal_gender")
+  requiredCount Int               @default(1) @map("required_count")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church   Church          @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  function WorshipFunction @relation(fields: [functionId], references: [id], onDelete: Restrict)
+
+  @@unique([churchId, functionId, vocalGender])
+  @@index([churchId])
+  @@index([functionId])
+  @@map("worship_default_slots")
+}
+
+model WorshipSchedule {
+  id                   String                @id @default(uuid()) @db.Uuid
+  churchId             String                @map("church_id") @db.Uuid
+  year                 Int
+  month                Int
+  status               WorshipScheduleStatus @default(COLLECTING)
+  constraintDeadlineAt DateTime?             @map("constraint_deadline_at") @db.Timestamptz(6)
+  notes                String?               @db.Text
+  publishedAt          DateTime?             @map("published_at") @db.Timestamptz(6)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church      Church                      @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  services    WorshipScheduleService[]
+  constraints WorshipScheduleConstraint[]
+
+  @@unique([churchId, year, month])
+  @@index([churchId, status, year, month])
+  @@map("worship_schedules")
+}
+
+model WorshipScheduleService {
+  id          String   @id @default(uuid()) @db.Uuid
+  churchId    String   @map("church_id") @db.Uuid
+  scheduleId  String   @map("schedule_id") @db.Uuid
+  title       String   @db.VarChar(100)
+  serviceDate DateTime @map("service_date") @db.Date
+  startTime   String   @map("start_time") @db.VarChar(5)
+  notes       String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church      Church                       @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  schedule    WorshipSchedule              @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  slots       WorshipServiceSlot[]
+  assignments WorshipServiceAssignment[]
+  constraints WorshipScheduleConstraint[]
+
+  @@index([churchId, serviceDate, startTime])
+  @@index([scheduleId, serviceDate, startTime])
+  @@map("worship_schedule_services")
+}
+
+model WorshipServiceSlot {
+  id            String            @id @default(uuid()) @db.Uuid
+  churchId      String            @map("church_id") @db.Uuid
+  serviceId     String            @map("service_id") @db.Uuid
+  functionId    String            @map("function_id") @db.Uuid
+  vocalGender   WorshipSlotGender @default(ANY) @map("vocal_gender")
+  requiredCount Int               @default(1) @map("required_count")
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church   Church                 @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  service  WorshipScheduleService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  function WorshipFunction        @relation(fields: [functionId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceId, functionId, vocalGender])
+  @@index([churchId, serviceId])
+  @@index([functionId])
+  @@map("worship_service_slots")
+}
+
+model WorshipScheduleConstraint {
+  id                 String                    @id @default(uuid()) @db.Uuid
+  churchId           String                    @map("church_id") @db.Uuid
+  scheduleId         String                    @map("schedule_id") @db.Uuid
+  teamMemberId       String                    @map("team_member_id") @db.Uuid
+  type               WorshipConstraintType
+  severity           WorshipConstraintSeverity
+  serviceId          String?                   @map("service_id") @db.Uuid
+  maxServices        Int?                      @map("max_services")
+  targetTeamMemberId String?                   @map("target_team_member_id") @db.Uuid
+  pairMode           WorshipPairMode?          @map("pair_mode")
+  reason             String?                   @db.VarChar(240)
+  createdByUserId    String?                   @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church           Church                  @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  schedule         WorshipSchedule         @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  teamMember       WorshipTeamMember       @relation("ConstraintOwnerMember", fields: [teamMemberId], references: [id], onDelete: Restrict)
+  service          WorshipScheduleService? @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  targetTeamMember WorshipTeamMember?      @relation("ConstraintTargetMember", fields: [targetTeamMemberId], references: [id], onDelete: Restrict)
+  createdByUser    User?                   @relation("ConstraintCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, scheduleId, teamMemberId])
+  @@index([scheduleId, type])
+  @@index([serviceId])
+  @@index([targetTeamMemberId])
+  @@index([createdByUserId])
+  @@map("worship_schedule_constraints")
+}
+
+model WorshipServiceAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  churchId     String   @map("church_id") @db.Uuid
+  serviceId    String   @map("service_id") @db.Uuid
+  functionId   String   @map("function_id") @db.Uuid
+  teamMemberId String   @map("team_member_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church     Church                 @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  service    WorshipScheduleService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  function   WorshipFunction        @relation(fields: [functionId], references: [id], onDelete: Restrict)
+  teamMember WorshipTeamMember      @relation(fields: [teamMemberId], references: [id], onDelete: Restrict)
+
+  @@unique([serviceId, functionId, teamMemberId])
+  @@index([churchId, serviceId])
+  @@index([teamMemberId])
+  @@index([functionId])
+  @@map("worship_service_assignments")
 }
