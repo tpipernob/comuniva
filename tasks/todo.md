@@ -214,7 +214,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Verification:**
 - [x] Tests pass: `pnpm --filter @comuniva/web test` (React Testing Library tests for Google login, Magic Link/OTP submission, `403` error handling, and protected route redirect)
 - [x] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
-- [ ] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API *(pendente de verificação manual ao vivo pelo usuário)*.
+- [ ] Manual check: Test live Google OAuth + Magic Link login on mobile viewport (390px) against Supabase + local NestJS API *(Google OAuth validado ao vivo em 390px; Magic Link atingiu `429` no SMTP padrão do Supabase e ficou pendente de SMTP customizado)*.
 
 **Dependencies:** Task 6, Task 7
 
@@ -233,14 +233,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Add production multi-stage `Dockerfile`s for `apps/api` and `apps/web` (with SPA nginx routing), root `docker-compose.yml` (API + Web + optional `postgres` service under `local-db` profile), and root `README.md` documenting local dev, free-tier Supabase setup (including 7-day inactivity awareness), and `pg_dump`/`pg_restore` migration to a self-hosted VPS.
 
 **Acceptance criteria:**
-- [ ] `apps/api/Dockerfile` runs Prisma client generation and builds/runs NestJS production output using env vars only.
-- [ ] `apps/web/Dockerfile` builds static Vite assets and serves them via Nginx with SPA fallback (`try_files $uri /index.html`).
-- [ ] `docker-compose.yml` builds cleanly and `README.md` documents local dev and VPS `pg_dump`/`pg_restore` migration steps.
+- [x] `apps/api/Dockerfile` runs Prisma client generation and builds/runs NestJS production output using env vars only.
+- [x] `apps/web/Dockerfile` builds static Vite assets and serves them via Nginx with SPA fallback (`try_files $uri /index.html`).
+- [ ] `docker-compose.yml` builds cleanly and `README.md` documents local dev and VPS `pg_dump`/`pg_restore` migration steps *(`docker-compose.yml` e `README.md` criados e validados; execução de `docker compose build` pendente por ausência de Docker no ambiente local)*.
 
 **Verification:**
-- [ ] Tests pass: `pnpm test && pnpm --filter @comuniva/api test:e2e`
-- [ ] Build succeeds: `pnpm build && docker compose build`
-- [ ] Manual check: Verify `docker compose config` validates cleanly and container healthcheck passes.
+- [x] Tests pass: `pnpm test && pnpm --filter @comuniva/api test:e2e`
+- [ ] Build succeeds: `pnpm build && docker compose build` *(`pnpm build` passou com saída `0`; `docker compose build` pendente de Docker instalado)*
+- [ ] Manual check: Verify `docker compose config` validates cleanly and container healthcheck passes *(pendente: Docker não instalado neste ambiente local)*.
 
 **Dependencies:** Task 6, Task 8
 
@@ -255,7 +255,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 ---
 
 ### Checkpoint: Complete (After Tasks 7–9)
-- [ ] Full monorepo checks pass: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e`
-- [ ] `docker compose build` succeeds cleanly
-- [ ] Mobile 390px login flow (Google OAuth + Magic Link/OTP → `/api/v1/auth/me` → home shell) verified end-to-end
+- [x] Full monorepo checks pass: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e`
+- [ ] `docker compose build` succeeds cleanly *(pendente: Docker não instalado neste ambiente local)*
+- [ ] Mobile 390px login flow (Google OAuth + Magic Link/OTP → `/api/v1/auth/me` → home shell) verified end-to-end *(Google OAuth validado ao vivo; Magic Link/OTP pendente de SMTP customizado no Supabase)*
 - [ ] All Success Criteria in `spec/SPEC-identity.md` checked off; ready to start `spec/SPEC-people.md`

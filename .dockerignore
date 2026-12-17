@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+**/dist
+**/build
+**/coverage
+.git
+.gitignore
+.env
+**/.env
+.env.*
+!.env.example
+.agents
+spec
+tasks
+*.log
+.DS_Store

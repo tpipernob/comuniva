@@ -53,10 +53,10 @@ Task 1 (Monorepo + @comuniva/shared)
 ### Phase 3: Mobile-First Web Auth & VPS Packaging
 - [x] Task 7: Scaffold `apps/web` (React 19, Vite, Tailwind v4, shadcn/ui, Supabase client, typed API client)
 - [x] Task 8: Implement mobile-first Auth UI (`LoginPage` Google + Magic Link/OTP, callback, `ProtectedRoute`, home shell)
-- [ ] Task 9: Add Dockerfiles, `docker-compose.yml` (`local-db` profile), and VPS migration runbook
+- [x] Task 9: Add Dockerfiles, `docker-compose.yml` (`local-db` profile), and VPS migration runbook
 
 ### Checkpoint: Complete (After Tasks 7–9)
-- [ ] All acceptance criteria in `spec/SPEC-identity.md` verified (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `test:e2e`, `docker compose build`, mobile 390px login flow).
+- [ ] All acceptance criteria in `spec/SPEC-identity.md` verified (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `test:e2e`, `docker compose build`, mobile 390px login flow) *(checagens `pnpm` e E2E concluídas + Google OAuth validado ao vivo; `docker compose build` e Magic Link ao vivo pendentes de Docker local e SMTP customizado)*.
 
 ## Risks and Mitigations
 

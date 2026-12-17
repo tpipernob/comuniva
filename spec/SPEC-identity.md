@@ -338,13 +338,13 @@ export class ChurchesController {
 
 ## Success Criteria
 
-- [ ] `pnpm install`, `pnpm build`, `pnpm lint` e `pnpm typecheck` executam com código de saída `0`.
-- [ ] `pnpm --filter @comuniva/api test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm --filter @comuniva/web test` e `pnpm --filter @comuniva/shared test` passam sem falhas nem testes pulados.
-- [ ] `GET /api/v1/health` retorna `200` com status de banco `up` e `/api/docs` exibe os endpoints de `identity`.
-- [ ] `GET /api/v1/auth/me` autentica via JWT válido, realiza autocadastro idempotente como `MEMBER` para novo e-mail verificado (inclusive sob chamadas concorrentes), vincula `authUserId` preservando o papel quando o e-mail já estava pré-cadastrado e retorna `{ user, church, role }`; rejeita token inválido (`401`), e-mail não verificado (`403 EMAIL_NOT_VERIFIED`) e usuário inativo (`403 USER_INACTIVE`) no formato padrão `APIError`.
-- [ ] `PATCH /api/v1/churches/current` permite `ADMIN` e `LEADER` e bloqueia `MEMBER` com `403`.
-- [ ] Em `apps/web` (viewport mobile 390px), o usuário consegue iniciar login com **Google (Gmail)** ou **Magic Link/OTP**, concluir o callback e visualizar sua sessão autenticada.
-- [ ] `docker compose build` constrói as imagens de `apps/api` e `apps/web` com sucesso usando apenas variáveis de ambiente.
+- [x] `pnpm install`, `pnpm build`, `pnpm lint` e `pnpm typecheck` executam com código de saída `0`.
+- [x] `pnpm --filter @comuniva/api test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm --filter @comuniva/web test` e `pnpm --filter @comuniva/shared test` passam sem falhas nem testes pulados.
+- [x] `GET /api/v1/health` retorna `200` com status de banco `up` e `/api/docs` exibe os endpoints de `identity`.
+- [x] `GET /api/v1/auth/me` autentica via JWT válido, realiza autocadastro idempotente como `MEMBER` para novo e-mail verificado (inclusive sob chamadas concorrentes), vincula `authUserId` preservando o papel quando o e-mail já estava pré-cadastrado e retorna `{ user, church, role }`; rejeita token inválido (`401`), e-mail não verificado (`403 EMAIL_NOT_VERIFIED`) e usuário inativo (`403 USER_INACTIVE`) no formato padrão `APIError`.
+- [x] `PATCH /api/v1/churches/current` permite `ADMIN` e `LEADER` e bloqueia `MEMBER` com `403`.
+- [ ] Em `apps/web` (viewport mobile 390px), o usuário consegue iniciar login com **Google (Gmail)** ou **Magic Link/OTP**, concluir o callback e visualizar sua sessão autenticada *(Google OAuth validado ao vivo em 390px; Magic Link/OTP coberto por testes RTL e pendente ao vivo devido ao limite `429` do SMTP padrão do Supabase)*.
+- [ ] `docker compose build` constrói as imagens de `apps/api` e `apps/web` com sucesso usando apenas variáveis de ambiente *(Dockerfiles e `docker-compose.yml` prontos; execução pendente por ausência de Docker neste ambiente local)*.
 
 ---
 
