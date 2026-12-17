@@ -15,7 +15,8 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate:dev": "prisma migrate dev",
     "prisma:migrate:deploy": "prisma migrate deploy",
-    "prisma:seed": "tsx --env-file-if-exists=.env prisma/seed.ts"
+    "prisma:seed": "tsx --env-file-if-exists=.env prisma/seed.ts",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@comuniva/shared": "workspace:*",
@@ -26,6 +27,7 @@
     "@nestjs/swagger": "^11.1.0",
     "@prisma/client": "^6.6.0",
     "helmet": "^8.1.0",
+    "jose": "^5.10.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "zod": "^3.24.2"

@@ -43,7 +43,7 @@ Task 1 (Monorepo + @comuniva/shared)
 - [x] Prisma migration + seed applied against live Postgres/Supabase and `GET /api/v1/health` verified `200` (`database: "up"`).
 
 ### Phase 2: Auth, RBAC & Identity Endpoints
-- [ ] Task 4: Implement `AuthTokenVerifier` (JWKS), `JwtAuthGuard`, `RolesGuard`, and context decorators
+- [x] Task 4: Implement `AuthTokenVerifier` (JWKS), `JwtAuthGuard`, `RolesGuard`, and context decorators
 - [ ] Task 5: Implement `IdentityService` and `GET /api/v1/auth/me` (link + idempotent auto-provision `MEMBER`)
 - [ ] Task 6: Implement `ChurchesController` (`GET`/`PATCH /api/v1/churches/current`) and Supertest E2E suite
 

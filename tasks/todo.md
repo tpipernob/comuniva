@@ -97,14 +97,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Create the `AUTH_TOKEN_VERIFIER` port (`AuthTokenVerifier`), `SupabaseJwksVerifierAdapter` using `jose` against `${SUPABASE_URL}/auth/v1/.well-known/jwks.json` (or `SUPABASE_JWKS_URL`), global `JwtAuthGuard`, `RolesGuard`, and decorators `@Public()`, `@Roles()`, `@CurrentUser()`, and `@ChurchId()`, with 100% coverage of auth edge cases.
 
 **Acceptance criteria:**
-- [ ] `JwtAuthGuard` runs globally via `APP_GUARD`, skips `@Public()` routes, extracts Bearer JWTs, and verifies them strictly through `AuthTokenVerifier`.
-- [ ] Missing, malformed, expired, or invalid-signature tokens fail with `401 UNAUTHORIZED`; unverified emails fail with `403 EMAIL_NOT_VERIFIED`.
-- [ ] `RolesGuard` enforces `@Roles(...)` exclusively from the DB-resolved `ChurchMembership.role` (never `user_metadata`), returning `403 FORBIDDEN` when insufficient.
+- [x] `JwtAuthGuard` runs globally via `APP_GUARD`, skips `@Public()` routes, extracts Bearer JWTs, and verifies them strictly through `AuthTokenVerifier`.
+- [x] Missing, malformed, expired, or invalid-signature tokens fail with `401 UNAUTHORIZED`; unverified emails fail with `403 EMAIL_NOT_VERIFIED`.
+- [x] `RolesGuard` enforces `@Roles(...)` exclusively from the DB-resolved `ChurchMembership.role` (never `user_metadata`), returning `403 FORBIDDEN` when insufficient.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="guard|verifier"` (100% of edge cases: missing, malformed, expired, bad sig, unverified email, insufficient role)
-- [ ] Build succeeds: `pnpm --filter @comuniva/api build && pnpm typecheck`
-- [ ] Manual check: Confirm `IdentityModule` exports `AUTH_TOKEN_VERIFIER`, `JwtAuthGuard`, and `RolesGuard` cleanly for future modules.
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="guard|verifier"` (100% of edge cases: missing, malformed, expired, bad sig, unverified email, insufficient role)
+- [x] Build succeeds: `pnpm --filter @comuniva/api build && pnpm typecheck`
+- [x] Manual check: Confirm `IdentityModule` exports `AUTH_TOKEN_VERIFIER`, `JwtAuthGuard`, and `RolesGuard` cleanly for future modules.
 
 **Dependencies:** Task 3
 

@@ -3,8 +3,10 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import type { HealthResponse } from '@comuniva/shared';
 import type { Response } from 'express';
 import { PrismaService } from '../../common/database/prisma.service';
+import { Public } from '../../common/decorators/public.decorator';
 
 @ApiTags('health')
+@Public()
 @Controller('health')
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}

@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { PrismaModule } from './common/database/prisma.module';
 import { GlobalExceptionFilter } from './common/errors/global-exception.filter';
+import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
+import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.schema';
-import { HealthController } from './modules/identity/health.controller';
+import { IdentityModule } from './modules/identity/identity.module';
 
 @Module({
   imports: [
@@ -13,12 +15,20 @@ import { HealthController } from './modules/identity/health.controller';
       validate: validateEnv,
     }),
     PrismaModule,
+    IdentityModule,
   ],
-  controllers: [HealthController],
   providers: [
     {
       provide: APP_FILTER,
       useClass: GlobalExceptionFilter,
+    },
+    {
+      provide: APP_GUARD,
+      useExisting: JwtAuthGuard,
+    },
+    {
+      provide: APP_GUARD,
+      useExisting: RolesGuard,
     },
   ],
 })
