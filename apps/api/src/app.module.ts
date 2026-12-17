@@ -8,6 +8,7 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.schema';
 import { IdentityModule } from './modules/identity/identity.module';
 import { PeopleModule } from './modules/people/people.module';
+import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { PeopleModule } from './modules/people/people.module';
     PrismaModule,
     IdentityModule,
     PeopleModule,
+    WorshipTeamModule,
   ],
   providers: [
     {

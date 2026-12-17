@@ -553,5 +553,27 @@ describe('PeopleService', () => {
       expect(resolved?.userId).toBe(USER_ID);
       expect('notes' in (resolved as object)).toBe(false);
     });
+
+    it('listActiveSummariesInChurch filters active people by churchId and search without exposing notes', async () => {
+      const person = makePerson({ userId: USER_ID });
+      prisma.person.findMany.mockResolvedValue([person]);
+
+      const result = await service.listActiveSummariesInChurch(CHURCH_ID, '  João  ');
+
+      expect(prisma.person.findMany).toHaveBeenCalledWith({
+        where: {
+          churchId: CHURCH_ID,
+          isActive: true,
+          OR: [
+            { fullName: { contains: 'João', mode: 'insensitive' } },
+            { displayName: { contains: 'João', mode: 'insensitive' } },
+          ],
+        },
+        orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+      });
+      expect(result).toHaveLength(1);
+      expect(result[0]?.fullName).toBe('João Pedro Silva');
+      expect('notes' in (result[0] as object)).toBe(false);
+    });
   });
 });

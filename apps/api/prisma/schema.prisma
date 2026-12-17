@@ -30,8 +30,12 @@ model Church {
   timezone    String             @default("America/Sao_Paulo") @db.VarChar(64)
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships ChurchMembership[]
-  people      Person[]
+  memberships                      ChurchMembership[]
+  people                           Person[]
+  worshipFunctions                 WorshipFunction[]
+  worshipTeamMembers               WorshipTeamMember[]
+  worshipMemberSkills              WorshipMemberSkill[]
+  worshipMemberAllowedCombinations WorshipMemberAllowedCombination[]
 
   @@map("churches")
 }
@@ -82,12 +86,118 @@ model Person {
   createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
-  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  church             Church              @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  worshipTeamMembers WorshipTeamMember[]
 
   @@unique([churchId, userId])
   @@unique([churchId, email])
   @@index([churchId, isActive, fullName])
   @@index([userId])
   @@map("people")
+}
+
+enum WorshipFunctionCategory {
+  MINISTER
+  VOCAL
+  INSTRUMENT
+  SUPPORT
+
+  @@map("worship_function_category")
+}
+
+enum WorshipTeamRole {
+  LEADER
+  MINISTER
+  MEMBER
+
+  @@map("worship_team_role")
+}
+
+enum WorshipSkillPriority {
+  PRIMARY
+  SECONDARY
+
+  @@map("worship_skill_priority")
+}
+
+model WorshipFunction {
+  id           String                  @id @default(uuid()) @db.Uuid
+  churchId     String                  @map("church_id") @db.Uuid
+  name         String                  @db.VarChar(80)
+  slug         String                  @db.VarChar(80)
+  category     WorshipFunctionCategory
+  displayOrder Int                     @default(0) @map("display_order")
+  isActive     Boolean                 @default(true) @map("is_active")
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church               Church                            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  memberSkills         WorshipMemberSkill[]
+  combinationsAsFirst  WorshipMemberAllowedCombination[] @relation("CombinationFunctionA")
+  combinationsAsSecond WorshipMemberAllowedCombination[] @relation("CombinationFunctionB")
+
+  @@unique([churchId, slug])
+  @@index([churchId, isActive, displayOrder, name])
+  @@map("worship_functions")
+}
+
+model WorshipTeamMember {
+  id        String          @id @default(uuid()) @db.Uuid
+  churchId  String          @map("church_id") @db.Uuid
+  personId  String          @map("person_id") @db.Uuid
+  role      WorshipTeamRole @default(MEMBER)
+  isActive  Boolean         @default(true) @map("is_active")
+  notes     String?         @db.Text
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church              Church                            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  person              Person                            @relation(fields: [personId], references: [id], onDelete: Restrict)
+  skills              WorshipMemberSkill[]
+  allowedCombinations WorshipMemberAllowedCombination[]
+
+  @@unique([churchId, personId])
+  @@index([churchId, isActive])
+  @@index([personId])
+  @@map("worship_team_members")
+}
+
+model WorshipMemberSkill {
+  id           String               @id @default(uuid()) @db.Uuid
+  churchId     String               @map("church_id") @db.Uuid
+  teamMemberId String               @map("team_member_id") @db.Uuid
+  functionId   String               @map("function_id") @db.Uuid
+  priority     WorshipSkillPriority
+  createdAt    DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church     Church            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  teamMember WorshipTeamMember @relation(fields: [teamMemberId], references: [id], onDelete: Cascade)
+  function   WorshipFunction   @relation(fields: [functionId], references: [id], onDelete: Restrict)
+
+  @@unique([teamMemberId, functionId])
+  @@index([churchId, functionId, priority])
+  @@index([teamMemberId])
+  @@map("worship_member_skills")
+}
+
+model WorshipMemberAllowedCombination {
+  id           String   @id @default(uuid()) @db.Uuid
+  churchId     String   @map("church_id") @db.Uuid
+  teamMemberId String   @map("team_member_id") @db.Uuid
+  functionAId  String   @map("function_a_id") @db.Uuid
+  functionBId  String   @map("function_b_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  church     Church            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  teamMember WorshipTeamMember @relation(fields: [teamMemberId], references: [id], onDelete: Cascade)
+  functionA  WorshipFunction   @relation("CombinationFunctionA", fields: [functionAId], references: [id], onDelete: Restrict)
+  functionB  WorshipFunction   @relation("CombinationFunctionB", fields: [functionBId], references: [id], onDelete: Restrict)
+
+  @@unique([teamMemberId, functionAId, functionBId])
+  @@index([churchId, teamMemberId])
+  @@index([functionAId])
+  @@index([functionBId])
+  @@map("worship_member_allowed_combinations")
 }

@@ -393,6 +393,27 @@ export class PeopleService {
     return people.map((person) => this.toPersonSummary(person));
   }
 
+  async listActiveSummariesInChurch(churchId: string, search?: string): Promise<PersonSummary[]> {
+    const trimmedSearch = search?.trim();
+    const people = await this.prisma.person.findMany({
+      where: {
+        churchId,
+        isActive: true,
+        ...(trimmedSearch
+          ? {
+              OR: [
+                { fullName: { contains: trimmedSearch, mode: 'insensitive' } },
+                { displayName: { contains: trimmedSearch, mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+    });
+
+    return people.map((person) => this.toPersonSummary(person));
+  }
+
   async resolvePersonForUser(
     churchId: string,
     userId: string,
