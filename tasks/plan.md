@@ -36,11 +36,11 @@ Task 1 (Monorepo + @comuniva/shared)
 ### Phase 1: Foundation & Database
 - [x] Task 1: Scaffold monorepo root and `@comuniva/shared` contracts
 - [x] Task 2: Bootstrap NestJS API core (`/api/v1/health`, Zod env, `APIError` filter, Swagger)
-- [x] Task 3: Create Prisma `identity` schema, RLS migration, and idempotent seed *(código/migration/testes prontos; execução no Supabase pendente criação do projeto)*
+- [x] Task 3: Create Prisma `identity` schema, RLS migration, and idempotent seed
 
 ### Checkpoint: Foundation (After Tasks 1–3)
 - [x] Lint, typecheck, and unit tests pass across `@comuniva/shared` and `@comuniva/api`.
-- [ ] Prisma migration + seed applied against live Postgres/Supabase and `GET /api/v1/health` verified `200` *(pendente criação do projeto Supabase)*.
+- [x] Prisma migration + seed applied against live Postgres/Supabase and `GET /api/v1/health` verified `200` (`database: "up"`).
 
 ### Phase 2: Auth, RBAC & Identity Endpoints
 - [ ] Task 4: Implement `AuthTokenVerifier` (JWKS), `JwtAuthGuard`, `RolesGuard`, and context decorators
