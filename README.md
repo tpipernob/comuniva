@@ -1,14 +1,56 @@
 # Comuniva
 
-Sistema modular de gestão para igrejas locais em monorepo TypeScript (`apps/api`, `apps/web`, `packages/shared`), projetado para iniciar com custo zero usando **Supabase** (PostgreSQL + Auth) e migrar sem retrabalho para uma **VPS própria** via Docker.
+Plataforma modular de gestão para igrejas locais, com foco na **V1** no **Ministério de Louvor** — construída em monorepo TypeScript para iniciar com custo zero usando **Supabase** (PostgreSQL + Auth) e migrar sem retrabalho para uma **VPS própria** via Docker.
 
-## Arquitetura do Monorepo
+---
 
-- **`apps/api`**: API REST versionada (`/api/v1`) em NestJS 11, Prisma ORM, validação Zod na fronteira, Swagger (`/api/docs`), `helmet` e verificação JWT desacoplada via JWKS (`jose`).
-- **`apps/web`**: Frontend mobile-first (`pt-BR`) em React 19, Vite, Tailwind CSS v4, shadcn/ui, React Router, TanStack Query e `@supabase/supabase-js` (apenas chave pública/publishable).
-- **`packages/shared`**: Contratos compartilhados (`APIError`, `ErrorCode`, `PaginatedResponse<T>`, `ChurchRole`, DTOs e schemas Zod).
+## Roadmap de Módulos (V1)
 
-### Endpoints do Módulo `identity`
+A ordem de construção segue o [Mapa de Capacidades](spec/capability-map.md), com dependências unidirecionais:
+
+```text
+identity → people → worship-team → worship-scheduling → worship-repertoire
+```
+
+| Módulo | Responsabilidade | Status | Especificação |
+|---|---|---|---|
+| `identity` | Fundação do monorepo, contexto da igreja (`church_id`), login Google OAuth + Magic Link/OTP (6–10 dígitos), validação JWT desacoplada e papéis (`ADMIN`, `LEADER`, `MEMBER`) | Concluído | [SPEC-identity.md](spec/SPEC-identity.md) |
+| `people` | Cadastro mínimo de pessoas/membros da igreja e vínculo opcional com conta de usuário | Planejado | — |
+| `worship-team` | Instrumentos/funções, habilidades multi-função com prioridade e papéis no ministério | Planejado | — |
+| `worship-scheduling` | Cultos do mês, restrições/preferências, solver determinístico explicável e cópia para WhatsApp | Planejado | — |
+| `worship-repertoire` | Catálogo de canções, repertório por culto, tom por ministro e alerta de repetição | Planejado | — |
+
+---
+
+## Stack Tecnológica
+
+- **Monorepo:** Node.js 22+ LTS, TypeScript 5 (`strict: true`), `pnpm` workspaces
+- **Backend (`apps/api`):** NestJS 11, Prisma ORM, PostgreSQL (Supabase / Docker), Zod, Swagger/OpenAPI, `helmet`, `jose` (JWKS)
+- **Frontend (`apps/web`):** React 19, Vite, Tailwind CSS v4, shadcn/ui, React Router, TanStack Query, `@supabase/supabase-js`
+- **Contratos (`packages/shared`):** Schemas Zod, DTOs, `APIError`, `ErrorCode` e `PaginatedResponse<T>`
+- **Testes:** Jest + Supertest (`apps/api`), Vitest + React Testing Library (`apps/web`, `packages/shared`)
+- **Infraestrutura:** Docker multi-estágio (`apps/api`, `apps/web` com Nginx SPA) e `docker-compose.yml`
+
+---
+
+## Estrutura do Monorepo
+
+```text
+comuniva/
+├── apps/
+│   ├── api/                 # API REST NestJS (/api/v1), Prisma e Swagger (/api/docs)
+│   └── web/                 # App React mobile-first (Vite + Tailwind v4 + Nginx SPA)
+├── packages/
+│   └── shared/              # Schemas Zod, tipos DTO e contratos compartilhados
+├── spec/                    # Mapa de capacidades e especificações dos módulos
+├── tasks/                   # Planos de implementação e checklists de tarefas
+├── docker-compose.yml       # Orquestração API + Web + PostgreSQL opcional (local-db)
+└── .env.example             # Template de variáveis de ambiente
+```
+
+---
+
+## Endpoints Disponíveis (`identity`)
 
 | Método | Rota | Acesso | Descrição |
 |---|---|---|---|
@@ -40,10 +82,10 @@ pnpm install
 
 ### 2. Configurar variáveis de ambiente
 
-Use `.env.example` como referência e crie:
+Use [`.env.example`](.env.example) como referência e crie:
 
-- `apps/api/.env` (variáveis da API e do Prisma — pode copiar a seção `API` de `.env.example`)
-- `apps/web/.env` (variáveis públicas `VITE_*` — pode copiar a seção `Web` de `.env.example`)
+- `apps/api/.env` (variáveis da API e do Prisma — seção `API` de `.env.example`)
+- `apps/web/.env` (variáveis públicas `VITE_*` — seção `Web` de `.env.example`)
 - *(Opcional para `docker compose`)* `.env` na raiz combinando todas as variáveis de `.env.example`
 
 > **Segurança:** nunca commite arquivos `.env`, nem exponha `SUPABASE_SERVICE_ROLE_KEY` ou `sb_secret_*` em `apps/web` ou `packages/shared`. A API valida JWTs exclusivamente via `SUPABASE_JWKS_URL` pública.
@@ -57,10 +99,10 @@ No painel do Supabase:
    - **Redirect URLs:** adicione `http://localhost:5173/auth/callback` (e a URL de callback de produção)
 2. **Authentication → Sign In / Providers**:
    - **Google:** ative o provider e informe o `Client ID` e `Client Secret` gerados no Google Cloud Console (com a Redirect URI apontando para `https://<SEU-PROJECT-REF>.supabase.co/auth/v1/callback`).
-   - **Email:** mantenha habilitado para **Magic Link / OTP**.
+   - **Email:** mantenha habilitado para **Magic Link / OTP** (a tela de login aceita códigos numéricos de **6 a 10 dígitos** enviados por e-mail).
 3. **Custom SMTP (recomendado para produção e testes frequentes de Magic Link/OTP):**
-   - O servidor SMTP padrão do plano gratuito do Supabase limita os envios a **2 e-mails por hora** (retornando HTTP `429`) e trava a edição dos templates de e-mail.
-   - Para liberar os templates em `pt-BR` (incluindo o código numérico `{{ .Token }}`) e aumentar o limite de envios, configure um SMTP gratuito como **Brevo** ou **Resend** em **Authentication → SMTP Settings** (ou **Project Settings → Authentication**) e personalize os templates **Magic Link** e **Confirm signup** com `{{ .ConfirmationURL }}` e `{{ .Token }}`.
+   - O servidor SMTP padrão do plano gratuito do Supabase limita os envios a **2 e-mails por hora** (retornando HTTP `429`) e bloqueia a edição dos templates de e-mail.
+   - Para liberar templates em `pt-BR` (incluindo o código numérico `{{ .Token }}`) e aumentar o limite de envios, configure um SMTP gratuito como **Brevo** ou **Resend** em **Authentication → SMTP Settings** (ou **Project Settings → Authentication**) e personalize os templates **Magic Link** e **Confirm signup** com `{{ .ConfirmationURL }}` e `{{ .Token }}`.
 
 ### 4. Aplicar migrations e seed inicial
 
@@ -104,7 +146,7 @@ pnpm dev
 
 - **RLS obrigatório:** toda migration em `public` habilita `ALTER TABLE public.<tabela> ENABLE ROW LEVEL SECURITY;` sem políticas permissivas para `anon` ou `authenticated`, bloqueando leitura/escrita direta via PostgREST/Data API.
 - **Autorização desacoplada de `user_metadata`:** papéis (`ADMIN`, `LEADER`, `MEMBER`) e `churchId` são sempre resolvidos no PostgreSQL via `church_memberships`.
-- **Pausa automática por inatividade (Free Tier):** projetos gratuitos do Supabase entram em pausa após **7 dias sem atividade**. Caso aconteça, basta abrir o painel do projeto e clicar em **Restore project** (leva poucos minutos para voltar; os dados e o schema são preservados).
+- **Pausa automática por inatividade (Free Tier):** projetos gratuitos do Supabase entram em pausa após **7 dias sem atividade**. Caso aconteça, abra o painel do projeto e clique em **Restore project** (leva poucos minutos; os dados e o schema são preservados).
 
 ---
 
