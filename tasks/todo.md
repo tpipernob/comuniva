@@ -182,14 +182,14 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-identity.md](
 **Description:** Initialize `apps/web` with React 19, Vite, TypeScript, Tailwind CSS v4, shadcn/ui base components, React Router, TanStack Query, Zod env validation (`VITE_API_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`), Supabase browser client (`@supabase/supabase-js`), and typed `api-client.ts` attaching the Bearer access token and parsing `APIError`.
 
 **Acceptance criteria:**
-- [ ] `apps/web` builds cleanly and rejects missing public env vars via Zod validation on startup.
-- [ ] Only public Supabase publishable/anon key is referenced in `apps/web` (no `service_role` key anywhere).
-- [ ] `api-client.ts` sends `Authorization: Bearer <token>` and maps backend `APIError` responses into typed client errors.
+- [x] `apps/web` builds cleanly and rejects missing public env vars via Zod validation on startup.
+- [x] Only public Supabase publishable/anon key is referenced in `apps/web` (no `service_role` key anywhere).
+- [x] `api-client.ts` sends `Authorization: Bearer <token>` and maps backend `APIError` responses into typed client errors.
 
 **Verification:**
-- [ ] Tests pass: `pnpm --filter @comuniva/web test` (covering `env` validation and `api-client` error/header handling)
-- [ ] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
-- [ ] Manual check: Confirm `vite dev` boots cleanly on mobile viewport.
+- [x] Tests pass: `pnpm --filter @comuniva/web test` (covering `env` validation and `api-client` error/header handling)
+- [x] Build succeeds: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
+- [ ] Manual check: Confirm `vite dev` boots cleanly on mobile viewport *(será validado com o fluxo completo na Task 8)*.
 
 **Dependencies:** Task 1
 

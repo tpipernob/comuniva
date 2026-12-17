@@ -51,7 +51,7 @@ Task 1 (Monorepo + @comuniva/shared)
 - [x] All unit and Supertest E2E tests pass (100% of auth edge cases covered); Swagger `/api/docs` exposes all `identity` endpoints with consistent `APIError` semantics.
 
 ### Phase 3: Mobile-First Web Auth & VPS Packaging
-- [ ] Task 7: Scaffold `apps/web` (React 19, Vite, Tailwind v4, shadcn/ui, Supabase client, typed API client)
+- [x] Task 7: Scaffold `apps/web` (React 19, Vite, Tailwind v4, shadcn/ui, Supabase client, typed API client)
 - [ ] Task 8: Implement mobile-first Auth UI (`LoginPage` Google + Magic Link/OTP, callback, `ProtectedRoute`, home shell)
 - [ ] Task 9: Add Dockerfiles, `docker-compose.yml` (`local-db` profile), and VPS migration runbook
 
