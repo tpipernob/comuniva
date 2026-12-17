@@ -57,6 +57,9 @@ describe('MyProfilePage (/profile)', () => {
       patch: vi.fn(async () => {
         throw new Error('Unexpected PATCH');
       }),
+      put: vi.fn(async () => {
+        throw new Error('Unexpected PUT');
+      }),
       delete: vi.fn(async () => {
         throw new Error('Unexpected DELETE');
       }),
@@ -122,6 +125,9 @@ describe('MyProfilePage (/profile)', () => {
         throw new Error('Unexpected POST');
       }),
       patch: patchMock as ApiClient['patch'],
+      put: vi.fn(async () => {
+        throw new Error('Unexpected PUT');
+      }),
       delete: vi.fn(async () => {
         throw new Error('Unexpected DELETE');
       }),
@@ -175,6 +181,7 @@ describe('MyProfilePage (/profile)', () => {
       }),
       post: vi.fn(),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -208,6 +215,7 @@ describe('MyProfilePage (/profile)', () => {
         );
       }),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 

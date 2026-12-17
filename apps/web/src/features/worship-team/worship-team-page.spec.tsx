@@ -125,6 +125,7 @@ describe('WorshipTeamPage (/worship/team)', () => {
       get: getMock as ApiClient['get'],
       post: vi.fn(),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -227,6 +228,7 @@ describe('WorshipTeamPage (/worship/team)', () => {
       get: getMock as ApiClient['get'],
       post: vi.fn(),
       patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -393,6 +395,7 @@ describe('WorshipTeamPage (/worship/team)', () => {
       get: getMock as ApiClient['get'],
       post: postMock as ApiClient['post'],
       patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
       delete: vi.fn(),
     };
 

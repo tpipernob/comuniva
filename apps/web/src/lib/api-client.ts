@@ -24,6 +24,7 @@ export interface ApiClientConfig {
 export interface ApiClient {
   get<T>(path: string, schema?: ZodType<T>): Promise<T>;
   post<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
+  put<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
   patch<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
   delete<T = void>(path: string, schema?: ZodType<T>): Promise<T>;
 }
@@ -33,7 +34,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   const fetchFn = config.fetchImpl ?? fetch;
 
   async function request<T>(
-    method: 'GET' | 'POST' | 'PATCH' | 'DELETE',
+    method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
     schema?: ZodType<T>,
@@ -69,6 +70,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
   return {
     get: (path, schema) => request('GET', path, undefined, schema),
     post: (path, body, schema) => request('POST', path, body, schema),
+    put: (path, body, schema) => request('PUT', path, body, schema),
     patch: (path, body, schema) => request('PATCH', path, body, schema),
     delete: (path, schema) => request('DELETE', path, undefined, schema),
   };

@@ -1,5 +1,5 @@
 import { ChurchRole } from '@comuniva/shared';
-import { ArrowRight, Building2, Clock, Music, UserCircle, Users } from 'lucide-react';
+import { ArrowRight, Building2, Calendar, Clock, Music, UserCircle, Users } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
@@ -125,6 +125,27 @@ export function HomePage() {
             </Link>
 
             <Link
+              to="/worship/schedules"
+              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              <div className="flex items-start gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
+                  <Calendar className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink">Escalas de Louvor</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    Cultos do mês, restrições da equipe, geração automática e envio para WhatsApp.
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
+                Abrir escalas
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </Link>
+
+            <Link
               to="/profile"
               className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
@@ -147,8 +168,7 @@ export function HomePage() {
           </div>
 
           <p className="text-xs leading-relaxed text-muted">
-            Os próximos módulos do Comuniva — escalas mensais e repertório — aparecerão aqui nas
-            próximas etapas.
+            O próximo módulo do Comuniva — repertório musical — aparecerá aqui na próxima etapa.
           </p>
         </CardContent>
       </Card>

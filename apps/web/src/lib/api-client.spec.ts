@@ -109,4 +109,25 @@ describe('createApiClient', () => {
       code: ErrorCode.INTERNAL_ERROR,
     });
   });
+
+  it('sends JSON body with PUT method', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    const api = createApiClient({
+      baseUrl: 'http://localhost:3000/api/v1',
+      getAccessToken: async () => 'jwt',
+      fetchImpl: fetchMock,
+    });
+
+    await api.put('/worship-scheduling/default-slots', { slots: [] });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe('PUT');
+    expect(init.body).toBe(JSON.stringify({ slots: [] }));
+  });
 });

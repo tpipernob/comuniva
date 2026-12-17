@@ -1,5 +1,5 @@
 import { ChurchRole } from '@comuniva/shared';
-import { Home, LogOut, Music, UserCircle, Users } from 'lucide-react';
+import { Calendar, Home, LogOut, Music, UserCircle, Users } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -103,6 +103,21 @@ export function AppShell({ children }: AppShellProps) {
             >
               <Music className="h-4 w-4" aria-hidden="true" />
               <span>Louvor</span>
+            </NavLink>
+
+            <NavLink
+              to="/worship/schedules"
+              className={({ isActive }) =>
+                cn(
+                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
+                  isActive
+                    ? 'border-primary font-medium text-primary'
+                    : 'border-transparent text-muted hover:text-ink',
+                )
+              }
+            >
+              <Calendar className="h-4 w-4" aria-hidden="true" />
+              <span>Escalas</span>
             </NavLink>
 
             <NavLink

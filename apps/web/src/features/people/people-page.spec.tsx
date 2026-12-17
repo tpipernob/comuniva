@@ -82,6 +82,7 @@ describe('PeoplePage (/people)', () => {
       get: getMock as ApiClient['get'],
       post: vi.fn(),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -134,6 +135,7 @@ describe('PeoplePage (/people)', () => {
       get: getMock as ApiClient['get'],
       post: vi.fn(),
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -219,6 +221,7 @@ describe('PeoplePage (/people)', () => {
       }),
       post: postMock as ApiClient['post'],
       patch: vi.fn(),
+      put: vi.fn(),
       delete: vi.fn(),
     };
 
@@ -289,6 +292,7 @@ describe('PeoplePage (/people)', () => {
       get: getMock as ApiClient['get'],
       post: vi.fn(),
       patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
       delete: vi.fn(),
     };
 

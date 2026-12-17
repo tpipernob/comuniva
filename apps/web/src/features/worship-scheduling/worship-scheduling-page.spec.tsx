@@ -1,0 +1,509 @@
+import {
+  ChurchRole,
+  PersonGender,
+  SolverOptionKey,
+  WorshipConstraintSeverity,
+  WorshipConstraintType,
+  WorshipFunctionCategory,
+  WorshipPairMode,
+  WorshipScheduleStatus,
+  WorshipSkillPriority,
+  WorshipSlotGender,
+  WorshipTeamRole,
+  type MyWorshipTeamResponseDto,
+  type WorshipConstraintDto,
+  type WorshipFunctionDto,
+  type WorshipScheduleDetailDto,
+  type WorshipScheduleSummaryDto,
+  type WorshipSolverOptionDto,
+  type WorshipTeamMemberPublicDto,
+} from '@comuniva/shared';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createFakeAuthClient,
+  createMockAuthSessionDto,
+  createMockSupabaseSession,
+  renderAuthApp,
+} from '@/features/auth/auth-test-utils';
+import type { ApiClient } from '@/lib/api-client';
+
+const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
+const SCHEDULE_ID = '550e8400-e29b-41d4-a716-446655440100';
+const SERVICE_ID = '550e8400-e29b-41d4-a716-446655440200';
+const FN_MINISTER_ID = '550e8400-e29b-41d4-a716-446655440301';
+const FN_GUITAR_ID = '550e8400-e29b-41d4-a716-446655440302';
+const MEMBER_LEADER_ID = '550e8400-e29b-41d4-a716-446655440401';
+const MEMBER_GUITAR_ID = '550e8400-e29b-41d4-a716-446655440402';
+
+const FUNCTIONS: WorshipFunctionDto[] = [
+  {
+    id: FN_MINISTER_ID,
+    churchId: CHURCH_ID,
+    name: 'Ministro de Louvor',
+    slug: 'ministro-de-louvor',
+    category: WorshipFunctionCategory.MINISTER,
+    displayOrder: 10,
+    isActive: true,
+    createdAt: '2026-04-01T12:00:00.000Z',
+    updatedAt: '2026-04-01T12:00:00.000Z',
+  },
+  {
+    id: FN_GUITAR_ID,
+    churchId: CHURCH_ID,
+    name: 'Violão',
+    slug: 'violao',
+    category: WorshipFunctionCategory.INSTRUMENT,
+    displayOrder: 30,
+    isActive: true,
+    createdAt: '2026-04-01T12:00:00.000Z',
+    updatedAt: '2026-04-01T12:00:00.000Z',
+  },
+];
+
+const MEMBERS: WorshipTeamMemberPublicDto[] = [
+  {
+    id: MEMBER_LEADER_ID,
+    churchId: CHURCH_ID,
+    personId: '550e8400-e29b-41d4-a716-446655440501',
+    person: {
+      id: '550e8400-e29b-41d4-a716-446655440501',
+      fullName: 'Carlos Líder',
+      displayName: 'Carlão',
+      gender: PersonGender.MALE,
+      isActive: true,
+      hasLinkedUser: true,
+    },
+    role: WorshipTeamRole.LEADER,
+    isActive: true,
+    skills: [
+      {
+        id: '550e8400-e29b-41d4-a716-446655440601',
+        functionId: FN_MINISTER_ID,
+        functionName: 'Ministro de Louvor',
+        functionSlug: 'ministro-de-louvor',
+        functionCategory: WorshipFunctionCategory.MINISTER,
+        priority: WorshipSkillPriority.PRIMARY,
+      },
+    ],
+    allowedCombinations: [],
+    createdAt: '2026-04-01T12:00:00.000Z',
+    updatedAt: '2026-04-01T12:00:00.000Z',
+  },
+  {
+    id: MEMBER_GUITAR_ID,
+    churchId: CHURCH_ID,
+    personId: '550e8400-e29b-41d4-a716-446655440502',
+    person: {
+      id: '550e8400-e29b-41d4-a716-446655440502',
+      fullName: 'Lucas Membro',
+      displayName: 'Lucas',
+      gender: PersonGender.MALE,
+      isActive: true,
+      hasLinkedUser: true,
+    },
+    role: WorshipTeamRole.MEMBER,
+    isActive: true,
+    skills: [
+      {
+        id: '550e8400-e29b-41d4-a716-446655440602',
+        functionId: FN_GUITAR_ID,
+        functionName: 'Violão',
+        functionSlug: 'violao',
+        functionCategory: WorshipFunctionCategory.INSTRUMENT,
+        priority: WorshipSkillPriority.PRIMARY,
+      },
+    ],
+    allowedCombinations: [],
+    createdAt: '2026-04-01T12:00:00.000Z',
+    updatedAt: '2026-04-01T12:00:00.000Z',
+  },
+];
+
+function makeScheduleSummary(
+  status: WorshipScheduleStatus = WorshipScheduleStatus.COLLECTING,
+): WorshipScheduleSummaryDto {
+  return {
+    id: SCHEDULE_ID,
+    churchId: CHURCH_ID,
+    year: 2026,
+    month: 5,
+    status,
+    constraintDeadlineAt: '2026-04-25T23:59:00.000Z',
+    notes: 'Chegar 30 min antes',
+    publishedAt: status === WorshipScheduleStatus.PUBLISHED ? '2026-04-26T12:00:00.000Z' : null,
+    serviceCount: 1,
+    constraintCount: 0,
+    requiredSlotCount: 2,
+    assignedCount: status === WorshipScheduleStatus.PUBLISHED ? 2 : 0,
+    createdAt: '2026-04-01T12:00:00.000Z',
+    updatedAt: '2026-04-01T12:00:00.000Z',
+  };
+}
+
+function makeDetail(
+  status: WorshipScheduleStatus,
+  assignmentsCount: number,
+  constraints: WorshipConstraintDto[] = [],
+  hardViolationMessage?: string,
+): WorshipScheduleDetailDto {
+  const assignments =
+    assignmentsCount > 0
+      ? [
+          {
+            id: '550e8400-e29b-41d4-a716-446655440701',
+            serviceId: SERVICE_ID,
+            functionId: FN_MINISTER_ID,
+            functionName: 'Ministro de Louvor',
+            functionCategory: WorshipFunctionCategory.MINISTER,
+            functionDisplayOrder: 10,
+            teamMemberId: MEMBER_LEADER_ID,
+            personId: MEMBERS[0]!.personId,
+            memberName: 'Carlão',
+            memberGender: PersonGender.MALE,
+          },
+          ...(assignmentsCount > 1
+            ? [
+                {
+                  id: '550e8400-e29b-41d4-a716-446655440702',
+                  serviceId: SERVICE_ID,
+                  functionId: FN_GUITAR_ID,
+                  functionName: 'Violão',
+                  functionCategory: WorshipFunctionCategory.INSTRUMENT,
+                  functionDisplayOrder: 30,
+                  teamMemberId: MEMBER_GUITAR_ID,
+                  personId: MEMBERS[1]!.personId,
+                  memberName: 'Lucas',
+                  memberGender: PersonGender.MALE,
+                },
+              ]
+            : []),
+        ]
+      : [];
+
+  return {
+    schedule: {
+      ...makeScheduleSummary(status),
+      constraintCount: constraints.length,
+      assignedCount: assignments.length,
+    },
+    services: [
+      {
+        id: SERVICE_ID,
+        scheduleId: SCHEDULE_ID,
+        title: 'Culto Domingo Noite',
+        serviceDate: '2026-05-03',
+        startTime: '19:00',
+        notes: 'Santa Ceia',
+        slots: [
+          {
+            id: '550e8400-e29b-41d4-a716-446655440801',
+            functionId: FN_MINISTER_ID,
+            functionName: 'Ministro de Louvor',
+            functionCategory: WorshipFunctionCategory.MINISTER,
+            functionDisplayOrder: 10,
+            vocalGender: WorshipSlotGender.ANY,
+            requiredCount: 1,
+          },
+        ],
+        assignments,
+      },
+    ],
+    constraints,
+    diagnostics:
+      status === WorshipScheduleStatus.PUBLISHED || assignments.length > 0 || hardViolationMessage
+        ? {
+            unfilledSlots: [],
+            hardViolations: hardViolationMessage
+              ? [
+                  {
+                    code: 'UNAVAILABLE_HARD',
+                    message: hardViolationMessage,
+                    serviceId: SERVICE_ID,
+                    teamMemberId: MEMBER_GUITAR_ID,
+                  },
+                ]
+              : [],
+            softViolations: [],
+            warnings: [],
+            suggestions: [],
+            memberWorkloads: [],
+          }
+        : null,
+  };
+}
+
+describe('WorshipSchedulingPage (/worship/schedules)', () => {
+  it('shows friendly message for non-members without firing scheduling API calls', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('fora@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: null, canManage: false };
+
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path === '/worship-team/me') return myRes as never;
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(
+      await screen.findByText(
+        'Sua conta ainda não está vinculada como membro ativo da equipe de louvor.',
+      ),
+    ).toBeInTheDocument();
+    expect(getMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets active member view visual deadline, add PAIR_WITH_MEMBER constraint, hide draft in COLLECTING, and copy PUBLISHED schedule to WhatsApp', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: MEMBERS[1]!, canManage: false };
+
+    let currentStatus: WorshipScheduleStatus = WorshipScheduleStatus.COLLECTING;
+    const myConstraints: WorshipConstraintDto[] = [];
+
+    const writeTextMock = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const postMock = vi.fn(async (path: string) => {
+      if (path.endsWith('/constraints')) {
+        const created: WorshipConstraintDto = {
+          id: '550e8400-e29b-41d4-a716-446655440901',
+          scheduleId: SCHEDULE_ID,
+          teamMemberId: MEMBER_GUITAR_ID,
+          memberName: 'Lucas',
+          type: WorshipConstraintType.PAIR_WITH_MEMBER,
+          severity: WorshipConstraintSeverity.SOFT,
+          serviceId: null,
+          serviceTitle: null,
+          serviceDate: null,
+          startTime: null,
+          maxServices: null,
+          targetTeamMemberId: MEMBER_LEADER_ID,
+          targetMemberName: 'Carlão',
+          pairMode: WorshipPairMode.DEPENDENCY,
+          reason: 'Carona',
+          createdAt: '2026-04-02T12:00:00.000Z',
+          updatedAt: '2026-04-02T12:00:00.000Z',
+        };
+        myConstraints.push(created);
+        return created as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/worship-team/me') return myRes as never;
+        if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
+        if (path === '/worship-scheduling/schedules') {
+          return { data: [makeScheduleSummary(currentStatus)] } as never;
+        }
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          return makeDetail(
+            currentStatus,
+            currentStatus === WorshipScheduleStatus.PUBLISHED ? 2 : 0,
+            myConstraints,
+          ) as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    const { rerender } = renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText(/Prazo visual para restrições:/i)).toBeInTheDocument();
+    expect(await screen.findByText('Escala em montagem pela liderança')).toBeInTheDocument();
+
+    // Add PAIR_WITH_MEMBER (SOFT / DEPENDENCY)
+    await user.click(screen.getByRole('button', { name: 'Nova restrição' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.selectOptions(
+      within(dialog).getByLabelText('Tipo *'),
+      WorshipConstraintType.PAIR_WITH_MEMBER,
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Preferência' }));
+    await user.selectOptions(within(dialog).getByLabelText('Colega vinculado *'), MEMBER_LEADER_ID);
+    await user.selectOptions(
+      within(dialog).getByLabelText('Modo do vínculo *'),
+      WorshipPairMode.DEPENDENCY,
+    );
+    await user.type(within(dialog).getByLabelText('Motivo / observação (opcional)'), 'Carona');
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar restrição' }));
+
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Só vou se X for: Carlão')).toBeInTheDocument();
+
+    // Simulate schedule becoming PUBLISHED and reloading page
+    currentStatus = WorshipScheduleStatus.PUBLISHED;
+    rerender(<div />);
+    renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(
+      await screen.findByRole('button', { name: 'Copiar mês p/ WhatsApp' }),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copiar mês p/ WhatsApp' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith(
+        expect.stringContaining('*Escala de Louvor — Maio/2026*'),
+      );
+      expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('_Obs.: Santa Ceia_'));
+    });
+  });
+
+  it('lets WorshipTeamRole.LEADER manage month, generate solver A/B/C, apply option, edit manually with non-blocking alert, and publish', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: MEMBERS[0]!, canManage: true };
+
+    let currentDetail = makeDetail(WorshipScheduleStatus.COLLECTING, 0);
+
+    const solverOptionA: WorshipSolverOptionDto = {
+      optionKey: SolverOptionKey.A,
+      label: 'Opção A — Equilibrada (Recomendada)',
+      description: 'Equilibra a carga mensal sem penalizar cultos seguidos.',
+      assignments: [
+        { serviceId: SERVICE_ID, functionId: FN_MINISTER_ID, teamMemberId: MEMBER_LEADER_ID },
+      ],
+      diagnostics: {
+        unfilledSlots: [],
+        hardViolations: [],
+        softViolations: [],
+        warnings: [],
+        suggestions: [],
+        memberWorkloads: [],
+      },
+      scoreBreakdown: {
+        unfilledCount: 0,
+        hardViolationCount: 0,
+        softViolationCount: 0,
+        secondaryCount: 0,
+        doubleDutyCount: 0,
+        maxWorkloadSpread: 0,
+      },
+    };
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/worship-team/me') return myRes as never;
+        if (path === '/worship-team/functions?isActive=true') return { data: FUNCTIONS } as never;
+        if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
+        if (path === '/worship-scheduling/default-slots') return { data: [] } as never;
+        if (path === '/worship-scheduling/schedules') {
+          return { data: [currentDetail.schedule] } as never;
+        }
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          return currentDetail as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(async (path: string) => {
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/generate`) {
+          return { options: [solverOptionA] } as never;
+        }
+        if (
+          path === `/worship-scheduling/schedules/${SCHEDULE_ID}/services/${SERVICE_ID}/assignments`
+        ) {
+          currentDetail = makeDetail(
+            WorshipScheduleStatus.COLLECTING,
+            2,
+            [],
+            'Lucas foi escalado(a) em Culto Domingo Noite apesar da indisponibilidade obrigatória.',
+          );
+          return {
+            service: currentDetail.services[0]!,
+            diagnostics: currentDetail.diagnostics!,
+          } as never;
+        }
+        throw new Error(`Unexpected POST ${path}`);
+      }) as ApiClient['post'],
+      put: vi.fn(async (path: string) => {
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/assignments`) {
+          currentDetail = makeDetail(WorshipScheduleStatus.COLLECTING, 1);
+          return currentDetail as never;
+        }
+        throw new Error(`Unexpected PUT ${path}`);
+      }) as ApiClient['put'],
+      patch: vi.fn(async (path: string) => {
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          currentDetail = {
+            ...currentDetail,
+            schedule: {
+              ...currentDetail.schedule,
+              status: WorshipScheduleStatus.PUBLISHED,
+            },
+          };
+          return currentDetail as never;
+        }
+        throw new Error(`Unexpected PATCH ${path}`);
+      }) as ApiClient['patch'],
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    await user.click(await screen.findByRole('tab', { name: 'Montar Escala' }));
+    await user.click(screen.getByRole('button', { name: 'Gerar opções (A / B / C)' }));
+
+    expect(await screen.findByText('Opção A — Equilibrada (Recomendada)')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Usar Opção A' }));
+    expect(await screen.findByText(/Opção A aplicada à escala/i)).toBeInTheDocument();
+
+    // Manual conflicting assignment shows non-blocking alert
+    await user.selectOptions(
+      screen.getByLabelText('Função para adicionar em Culto Domingo Noite'),
+      FN_GUITAR_ID,
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Membro para adicionar em Culto Domingo Noite'),
+      MEMBER_GUITAR_ID,
+    );
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+
+    expect(
+      await screen.findByText(
+        'Lucas foi escalado(a) em Culto Domingo Noite apesar da indisponibilidade obrigatória.',
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Publicar escala' }));
+    expect(await screen.findByText('Publicada')).toBeInTheDocument();
+  });
+});

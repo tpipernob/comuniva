@@ -25,9 +25,7 @@ export function createMockSupabaseSession(email = 'membro@igreja.com'): Session 
   };
 }
 
-export function createMockAuthSessionDto(
-  overrides: Partial<AuthSessionDto> = {},
-): AuthSessionDto {
+export function createMockAuthSessionDto(overrides: Partial<AuthSessionDto> = {}): AuthSessionDto {
   return {
     user: overrides.user ?? {
       id: '550e8400-e29b-41d4-a716-446655440001',
@@ -142,6 +140,9 @@ export function createFakeApiClient(getHandler: ApiClient['get']): ApiClient {
     post: vi.fn(async () => {
       throw new Error('Unexpected POST call in test');
     }) as ApiClient['post'],
+    put: vi.fn(async () => {
+      throw new Error('Unexpected PUT call in test');
+    }) as ApiClient['put'],
     patch: vi.fn(async () => {
       throw new Error('Unexpected PATCH call in test');
     }) as ApiClient['patch'],
