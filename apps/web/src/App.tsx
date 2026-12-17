@@ -6,6 +6,7 @@ import { ProtectedRoute } from '@/features/auth/protected-route';
 import { HomePage } from '@/features/home/home-page';
 import { MyProfilePage } from '@/features/people/my-profile-page';
 import { PeoplePage } from '@/features/people/people-page';
+import { WorshipTeamPage } from '@/features/worship-team/worship-team-page';
 
 export function AppRoutes() {
   return (
@@ -15,6 +16,7 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/people" element={<PeoplePage />} />
+        <Route path="/worship/team" element={<WorshipTeamPage />} />
         <Route path="/profile" element={<MyProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
