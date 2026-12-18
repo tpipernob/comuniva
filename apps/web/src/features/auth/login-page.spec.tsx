@@ -209,4 +209,25 @@ describe('LoginPage', () => {
     expect(await screen.findByLabelText('E-mail')).toBeInTheDocument();
     expect(screen.queryByLabelText('Código de verificação')).not.toBeInTheDocument();
   });
+
+  it('links to the public privacy policy page and renders it without authentication', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(null);
+    const fakeApi = createFakeApiClient(async () => createMockAuthSessionDto() as never);
+
+    renderAuthApp({
+      initialEntries: ['/login'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    const privacyLink = await screen.findByRole('link', { name: 'Política de Privacidade' });
+    expect(privacyLink).toHaveAttribute('href', '/privacy');
+
+    await user.click(privacyLink);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Política de Privacidade' }),
+    ).toBeInTheDocument();
+  });
 });

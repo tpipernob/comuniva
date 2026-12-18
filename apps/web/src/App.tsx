@@ -4,6 +4,7 @@ import { AuthProvider } from '@/features/auth/auth-context';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProtectedRoute } from '@/features/auth/protected-route';
 import { HomePage } from '@/features/home/home-page';
+import { PrivacyPolicyPage } from '@/features/legal/privacy-policy-page';
 import { MyProfilePage } from '@/features/people/my-profile-page';
 import { PeoplePage } from '@/features/people/people-page';
 import { WorshipRepertoirePage } from '@/features/worship-repertoire/worship-repertoire-page';
@@ -15,6 +16,7 @@ export function AppRoutes() {
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/auth/callback" element={<AuthCallbackPage />} />
+      <Route path="/privacy" element={<PrivacyPolicyPage />} />
       <Route element={<ProtectedRoute />}>
         <Route path="/" element={<HomePage />} />
         <Route path="/people" element={<PeoplePage />} />

@@ -1,7 +1,7 @@
 import { normalizeEmail } from '@comuniva/shared';
 import { Loader2, Mail } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -348,6 +348,15 @@ export function LoginPage() {
             Sem senhas para lembrar. No primeiro acesso, sua conta de membro é criada
             automaticamente.
           </p>
+
+          <div className="text-center">
+            <Link
+              to="/privacy"
+              className="text-xs text-muted underline underline-offset-4 hover:text-ink"
+            >
+              Política de Privacidade
+            </Link>
+          </div>
         </CardContent>
       </Card>
     </main>
