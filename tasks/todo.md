@@ -1,18 +1,18 @@
-# Task List: Worship Scheduling, Constraints & Deterministic Solver (`worship-scheduling`) — V1
+# Task List: Worship Repertoire, Song Catalog & Minister Key Memory (`worship-repertoire`) — V1
 
-Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-scheduling.md](../spec/SPEC-worship-scheduling.md)
+Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-repertoire.md](../spec/SPEC-worship-repertoire.md)
 
 ---
 
 ## Phase 1: Shared Contracts & Database Foundation
 
-### Task 1: Add `@comuniva/shared` contracts, validation schemas, WhatsApp formatters, and tests
-**Description:** Create `packages/shared/src/worship-scheduling.ts` and re-export it from `packages/shared/src/index.ts` with all `worship-scheduling` enums (`WorshipScheduleStatus`, `WorshipSlotGender`, `WorshipConstraintType`, `WorshipConstraintSeverity`, `WorshipPairMode`, `ScheduleSlotSource`, `SolverOptionKey`), Zod input/query/DTO/diagnostics/solver schemas (including conditional `superRefine` rules per constraint type, no self-pairing, duplicate slot rejection, and `serviceDate`/`startTime` validation), pure WhatsApp formatters (`formatServiceForWhatsApp` and `formatScheduleForWhatsApp` including schedule/service `notes`), and Vitest unit tests in `worship-scheduling.spec.ts`.
+### Task 1: Add `@comuniva/shared` contracts, musical key catalog, pure helpers, and tests
+**Description:** Create `packages/shared/src/worship-repertoire.ts` and re-export it from `packages/shared/src/index.ts` containing `RECENT_REPETITION_WINDOW_DAYS = 30`, `MUSICAL_KEYS` (34 keys) + `MusicalKeySchema`, `WorshipKeySuggestionSource`, `WorshipSongRepetitionDirection`, pure helpers (`slugifyWorshipTagName`, `suggestKeyForSongAndMinister`, `formatRepertoireForWhatsApp`), Zod input/query/param schemas (`CreateWorshipSongTagSchema`, `UpdateWorshipSongTagSchema`, `CreateWorshipSongSchema` with `openingLine`, `UpdateWorshipSongSchema`, `ListWorshipSongsQuerySchema` with explicit `'true'`/`'false'` parsing, `ListRepertoireServicesQuerySchema`, `AddRepertoireItemSchema`, `UpdateRepertoireItemSchema`, `ReorderRepertoireItemsSchema` rejecting duplicate `itemIds`), DTO schemas, and Vitest unit tests in `worship-repertoire.spec.ts`.
 
 **Acceptance criteria:**
-- [x] Exports all enums, DTO schemas, diagnostics/solver schemas, and input/query schemas defined in `spec/SPEC-worship-scheduling.md`.
-- [x] `CreateWorshipConstraintSchema` and `UpdateWorshipConstraintSchema` validate payload fields strictly per `WorshipConstraintType`, require `pairMode` for `PAIR_WITH_MEMBER`, and reject `targetTeamMemberId === teamMemberId`; `ReplaceDefaultSlotsSchema` and service slot inputs reject duplicate `(functionId, vocalGender)` pairs.
-- [x] `formatServiceForWhatsApp` and `formatScheduleForWhatsApp` format dates/times in `pt-BR`, preserve function ordering, and include monthly and service `notes` when present.
+- [x] Exports all enums, schemas, DTO types, and pure helpers defined in `spec/SPEC-worship-repertoire.md`.
+- [x] `chordChartUrl` and `referenceUrl` accept only valid `http://` or `https://` URLs; `openingLine` trims and normalizes empty strings to `null` (max 240 chars); `ReorderRepertoireItemsSchema` rejects empty lists and duplicate IDs.
+- [x] `suggestKeyForSongAndMinister` follows `MINISTER_MEMORY → SONG_DEFAULT → FREQUENT_KEY → NONE`; `formatRepertoireForWhatsApp` formats pt-BR output with header, ministers, service notes, song keys/links/notes, and never includes full `lyrics`.
 
 **Verification:**
 - [x] Tests pass: `pnpm --filter @comuniva/shared test`
@@ -21,20 +21,20 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 **Dependencies:** None
 
 **Files likely touched:**
-- `packages/shared/src/worship-scheduling.ts`
+- `packages/shared/src/worship-repertoire.ts`
 - `packages/shared/src/index.ts`
-- `packages/shared/src/worship-scheduling.spec.ts`
+- `packages/shared/src/worship-repertoire.spec.ts`
 
 **Estimated scope:** Medium (3 files)
 
 ---
 
-### Task 2: Add Prisma `worship-scheduling` models, `CHECK` constraints, partial unique indexes, and RLS migration
-**Description:** Add the 5 enums (`WorshipScheduleStatus`, `WorshipSlotGender`, `WorshipConstraintType`, `WorshipConstraintSeverity`, `WorshipPairMode`) and 6 models (`WorshipDefaultSlot`, `WorshipSchedule`, `WorshipScheduleService`, `WorshipServiceSlot`, `WorshipScheduleConstraint`, `WorshipServiceAssignment`) plus inverse relations on `Church`, `User`, `WorshipFunction`, and `WorshipTeamMember` in `apps/api/prisma/schema.prisma`, create the SQL migration including all `CHECK` constraints, the 3 partial unique indexes on `worship_schedule_constraints`, and `ENABLE ROW LEVEL SECURITY` on all 6 new tables without modifying prior migrations, regenerate Prisma Client, and deploy to Supabase.
+### Task 2: Add Prisma `worship-repertoire` models, `CHECK` constraints, and RLS migration
+**Description:** Add the 5 models (`WorshipSongTag`, `WorshipSong`, `WorshipSongTagAssignment`, `WorshipSongMinisterKey`, `WorshipServiceRepertoireItem`) plus inverse relations on `Church`, `User`, `WorshipTeamMember`, and `WorshipScheduleService` in `apps/api/prisma/schema.prisma`, create the SQL migration including `CHECK` constraints (valid keys, `http(s)` URLs, `position >= 1`), FK/query indexes, and `ENABLE ROW LEVEL SECURITY` on all 5 new tables without modifying prior migrations, generate Prisma Client, and deploy to Supabase.
 
 **Acceptance criteria:**
-- [x] All 6 tables have explicit `church_id` columns, FK/query indexes, unique constraints, and `ON DELETE RESTRICT`/`CASCADE`/`SET NULL` rules matching `spec/SPEC-worship-scheduling.md`.
-- [x] Migration SQL adds `year`, `month`, `start_time`, `required_count`, and constraint type-payload `CHECK` constraints, creates `worship_constraints_unavail_unique`, `worship_constraints_max_unique`, and `worship_constraints_pair_unique`, and enables RLS on all 6 `public` tables with zero permissive policies for `anon` or `authenticated`.
+- [x] All 5 tables carry explicit `church_id`, FK/query indexes, unique constraints, and `ON DELETE RESTRICT`/`CASCADE`/`SET NULL` matching `spec/SPEC-worship-repertoire.md`.
+- [x] Migration SQL adds `CHECK` constraints and enables RLS on all 5 `public` tables with zero permissive policies for `anon` or `authenticated`.
 - [x] `prisma:generate` and `prisma:migrate:deploy` succeed cleanly against Supabase without modifying prior migrations.
 
 **Verification:**
@@ -45,7 +45,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 
 **Files likely touched:**
 - `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/<timestamp>_add_worship_scheduling_module/migration.sql`
+- `apps/api/prisma/migrations/20261217195000_add_worship_repertoire_module/migration.sql`
 
 **Estimated scope:** Small (2 files)
 
@@ -53,167 +53,112 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 
 ### Checkpoint: Foundation (After Tasks 1–2)
 - [x] `@comuniva/shared` tests & build pass; `pnpm lint && pnpm typecheck` pass
-- [x] `add_worship_scheduling_module` migration applied with RLS on all 6 tables in Supabase
+- [x] `add_worship_repertoire_module` migration applied with RLS on all 5 tables in Supabase
 
 ---
 
-## Phase 2: Pure Domain Logic (Recurrence & Deterministic Solver)
+## Phase 2: Pure Domain Logic & Backend API (`apps/api`)
 
-### Task 3: Implement pure monthly weekly-recurrence expander and unit tests
-**Description:** Create `apps/api/src/modules/worship-scheduling/worship-scheduling.recurrence.ts` exporting pure functions to expand weekly recurrence rules (`weekday` `0..6`, `startTime`, `title`, `notes?`) into chronologically ordered `'YYYY-MM-DD'` service definitions within a given `(year, month)` and filter out exact `(serviceDate, startTime, title)` duplicates, along with Jest unit tests in `worship-scheduling.recurrence.spec.ts`.
+### Task 3: Implement pure 30-day repetition helpers, tag presets, and unit tests
+**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.presets.ts` (6 default thematic tags) and `worship-repertoire.helpers.ts` (`diffCalendarDays` using `Date.UTC`, `evaluateRecentSongRepetitions` within `RECENT_REPETITION_WINDOW_DAYS = 30` excluding target service and classifying `PAST`/`SAME_DAY`/`UPCOMING` sorted by proximity), with Jest unit tests in `worship-repertoire.helpers.spec.ts`.
 
 **Acceptance criteria:**
-- [x] Expands weekly rules accurately across 28/29/30/31-day months (including leap years) and multiple services on the same day.
-- [x] Deduplicates identical `(serviceDate, startTime, title)` entries deterministically and sorts by `(serviceDate ASC, startTime ASC, title ASC)`.
-- [x] Unit tests cover edge months (Feb leap/non-leap, 5-Sunday months) with zero database dependency.
+- [x] Window check strictly includes `|daysDiff| <= 30`, excludes `31` days and excludes `targetServiceId`.
+- [x] Correctly classifies `PAST`, `SAME_DAY`, and `UPCOMING` and sorts deterministically by `Math.abs(daysDiff) ASC, serviceDate ASC, startTime ASC, serviceId ASC`.
 
 **Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-scheduling.recurrence"`
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire.helpers"`
 - [x] Typecheck succeeds: `pnpm --filter @comuniva/api typecheck`
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.recurrence.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.recurrence.spec.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.presets.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.helpers.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.helpers.spec.ts`
 
-**Estimated scope:** Small (2 files)
+**Estimated scope:** Small (3 files)
 
 ---
 
-### Task 4: Implement pure deterministic solver (`worship-scheduling.solver.ts`) and unit tests
-**Description:** Implement `apps/api/src/modules/worship-scheduling/worship-scheduling.solver.ts` containing `computeEffectiveVocalQuotas`, `evaluateScheduleDiagnostics`, and `solveWorshipSchedule` in pure deterministic TypeScript (no DB, no `Date.now()`, no `Math.random()`) producing up to 3 canonically deduplicated options (`A` Balanced with zero consecutive-service penalty, `B` PRIMARY-first, `C` Rotation/Alternative) with Minister→Vocal gender deduction, distinct-service counting for `MAX_SERVICES_PER_MONTH`, `SYMMETRIC`/`DEPENDENCY` pair constraints, simultaneous combinations, and explainable diagnostics/suggestions, plus a thorough Jest suite in `worship-scheduling.solver.spec.ts`.
+### Task 4: Implement `WorshipRepertoireService` and Jest unit tests
+**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.service.ts` implementing hybrid RBAC via `WorshipTeamService.resolveActorAccess` and `WorshipSchedulingService` (`findServiceForRepertoire`, `listServicesForRepertoire`, `isMemberAssignedAsMinister`), tags CRUD + idempotent `seedDefaultTags`, songs CRUD (with `openingLine` search, `isActive` guard for ministers, transactional tag assignments), service repertoire list/detail (`COLLECTING` hidden for non-managers, 30-day non-blocking repetition computation), and repertoire item add/update/reorder/remove with automatic `upsert` of `WorshipSongMinisterKey` inside `prisma.$transaction`, plus comprehensive Jest unit tests in `worship-repertoire.service.spec.ts` achieving ≥ 80% module coverage.
 
 **Acceptance criteria:**
-- [x] `computeEffectiveVocalQuotas` deducts 1 `VOCAL(MALE/FEMALE/ANY)` slot per assigned `MINISTER` matching `Person.gender` and prevents double-assigning a `MINISTER` to `VOCAL` on the same service.
-- [x] Solver strictly enforces `HARD` constraints (`UNAVAILABLE_SERVICE`, `MAX_SERVICES_PER_MONTH` counting distinct services, `PAIR_WITH_MEMBER` `SYMMETRIC` & `DEPENDENCY`, skills, and canonical `allowedCombinations`), Option `A` explicitly does NOT penalize consecutive services, Option `B` prioritizes `PRIMARY`, Option `C` diversifies from `A`/`B`, and duplicate solutions are deduplicated.
-- [x] `evaluateScheduleDiagnostics` reports `unfilledSlots` with objective reasons, `hardViolations`, `softViolations`, `warnings` (including `VOCALIST_MISSING_GENDER`, `UNALLOWED_COMBINATION`, `MISSING_SKILL`, `REDUNDANT_MINISTER_VOCAL`, `VOCAL_QUOTA_EXCEEDED`), `suggestions`, and `memberWorkloads`; unit tests cover 20+ scenarios and bit-for-bit determinism.
+- [x] Every query and write scopes explicitly by `churchId`; `MINISTER` can create/edit active songs and create tags, but receives `403` on `isActive` changes, editing inactive songs, `seed-defaults`, or tag update/delete.
+- [x] `MINISTER` edits repertoire only for `PUBLISHED` services where assigned as `MINISTER`; non-managers never see `COLLECTING` services or draft occurrences in repetition alerts.
+- [x] Adding/updating an item with `musicalKey` and `ministerTeamMemberId` (auto-resolved if 1 minister assigned) updates `worship_song_minister_keys`; deleting renumbers `position` `1..N`; coverage ≥ 80%.
 
 **Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-scheduling.solver"`
+- [x] Tests & coverage pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire" && pnpm --filter @comuniva/api test:cov`
 - [x] Typecheck & lint succeed: `pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint`
 
-**Dependencies:** Task 1
+**Dependencies:** Task 2, Task 3
 
 **Files likely touched:**
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.solver.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.solver.spec.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.spec.ts`
 
 **Estimated scope:** Small (2 files)
 
 ---
 
-### Checkpoint: Pure Domain Logic (After Tasks 3–4)
-- [x] Recurrence and deterministic solver test suites pass cleanly; `pnpm lint && pnpm typecheck` pass.
-
----
-
-## Phase 3: Backend API (`apps/api`)
-
-### Task 5: Implement `WorshipSchedulingService` (Part 1: default slots, schedules, services & repertoire facade)
-**Description:** Create `apps/api/src/modules/worship-scheduling/worship-scheduling.service.ts` implementing authorization via `WorshipTeamService.resolveActorAccess`, church default slots (`getDefaultSlots`, `replaceDefaultSlots`), monthly schedules CRUD (`listSchedules`, `createSchedule` with optional recurrence batch + `DEFAULT`/`PREVIOUS_SCHEDULE`/`NONE` slot seeding, `getScheduleDetail`, `updateSchedule`, `deleteSchedule` returning `409` if `PUBLISHED`), services CRUD + batch recurrence + `applyDefaultSlots`, and the exported facade methods for `worship-repertoire` (`findServiceForRepertoire`, `listServicesForRepertoire`, `isMemberAssignedAsMinister`), with Jest unit tests in `worship-scheduling.service.spec.ts`.
+### Task 5: Implement `WorshipRepertoireController`, `WorshipRepertoireModule`, and `AppModule` wiring
+**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.ts` exposing all 15 REST routes under `/api/v1/worship-repertoire` (omitting `@Roles(...)`, declaring static routes `/tags/seed-defaults` and `/items/reorder` before `:id`/`:itemId`, validating via `ZodValidationPipe`, and adding Swagger decorators), create `worship-repertoire.module.ts` importing `WorshipTeamModule` and `WorshipSchedulingModule`, register it in `apps/api/src/app.module.ts`, and add `worship-repertoire.controller.spec.ts`.
 
 **Acceptance criteria:**
-- [x] All queries and mutations filter explicitly by `churchId`, validate `serviceDate` belongs to `(year, month)`, force `vocalGender = ANY` for non-`VOCAL` functions, and execute multi-write operations inside `prisma.$transaction`.
-- [x] `getScheduleDetail` hides draft `assignments` and `diagnostics` for non-managers when `status === COLLECTING` and returns only the actor's constraints (`myConstraints`).
-- [x] `findServiceForRepertoire`, `listServicesForRepertoire`, and `isMemberAssignedAsMinister` return accurate church-scoped `RepertoireServiceContext` data and minister eligibility.
+- [x] All 15 routes from `spec/SPEC-worship-repertoire.md` are registered with proper HTTP verbs, `@HttpCode(HttpStatus.OK)` on `tags/seed-defaults`, and Zod validation on body/query/params.
+- [x] `worship-repertoire.controller.spec.ts` verifies delegation for every route.
 
 **Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-scheduling.service"`
-- [x] Typecheck succeeds: `pnpm --filter @comuniva/api typecheck`
-
-**Dependencies:** Task 2, Task 3, Task 4
-
-**Files likely touched:**
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.service.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.service.spec.ts`
-
-**Estimated scope:** Small (2 files)
-
----
-
-### Task 6: Complete `WorshipSchedulingService` (Part 2: constraints, solver invocation & free editing)
-**Description:** Extend `WorshipSchedulingService` with constraints CRUD (`listConstraints`, `createConstraint`, `updateConstraint`, `deleteConstraint` supporting both self-service for active team members and leader-on-behalf-of-member creation/editing with `403` for third-party non-managers and `409` on duplicate constraints), solver generation (`generateOptions` calling `solveWorshipSchedule` without mutating DB), and free assignment editing (`replaceAssignments`, `addServiceAssignment`, `removeServiceAssignment` returning updated `diagnostics` with non-blocking alerts), expanding `worship-scheduling.service.spec.ts` to reach ≥ 80% coverage across the module.
-
-**Acceptance criteria:**
-- [x] Members can list/create/update/delete only their own constraints (`403` for other members); managers can manage constraints for any active team member in the church (`404` for inactive/foreign member or service).
-- [x] `generateOptions` returns 1–3 deduplicated solver options without persisting changes; `replaceAssignments` and single-assignment add/remove allow free manual edits without blocking conflicts and always return recalculated `evaluateScheduleDiagnostics`.
-- [x] Coverage on `worship-scheduling` service/solver/recurrence meets or exceeds 80%.
-
-**Verification:**
-- [x] Tests & coverage pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-scheduling" && pnpm --filter @comuniva/api test:cov`
-- [x] Typecheck & lint succeed: `pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint`
-
-**Dependencies:** Task 5
-
-**Files likely touched:**
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.service.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.service.spec.ts`
-
-**Estimated scope:** Small (2 files)
-
----
-
-### Task 7: Implement `WorshipSchedulingController`, `WorshipSchedulingModule`, and `AppModule` wiring
-**Description:** Create `apps/api/src/modules/worship-scheduling/worship-scheduling.controller.ts` exposing all 20 REST endpoints under `/api/v1/worship-scheduling` (omitting `@Roles(...)` so `WorshipTeamRole.LEADER` with global `ChurchRole.MEMBER` is authorized via `WorshipTeamService.resolveActorAccess`, using `ZodValidationPipe` on `@Body`, `@Query`, and UUID `@Param`s, plus Swagger decorators and proper HTTP status codes), create `worship-scheduling.module.ts` importing `WorshipTeamModule` and exporting `WorshipSchedulingService`, register it in `apps/api/src/app.module.ts`, and add `worship-scheduling.controller.spec.ts`.
-
-**Acceptance criteria:**
-- [x] All 20 REST routes specified in `spec/SPEC-worship-scheduling.md` are registered with correct HTTP methods, `@HttpCode(HttpStatus.OK)` on action POSTs (`apply-default-slots`, `generate`), `ZodValidationPipe`, and Swagger metadata.
-- [x] `WorshipSchedulingModule` imports `WorshipTeamModule`, exports `WorshipSchedulingService`, and is registered in `AppModule`.
-- [x] `worship-scheduling.controller.spec.ts` verifies delegation and parameter passing for every endpoint.
-
-**Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-scheduling"`
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire"`
 - [x] Build & checks succeed: `pnpm --filter @comuniva/api build && pnpm lint && pnpm typecheck`
 
-**Dependencies:** Task 6
+**Dependencies:** Task 4
 
 **Files likely touched:**
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.controller.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.controller.spec.ts`
-- `apps/api/src/modules/worship-scheduling/worship-scheduling.module.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.spec.ts`
+- `apps/api/src/modules/worship-repertoire/worship-repertoire.module.ts`
 - `apps/api/src/app.module.ts`
 
 **Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 8: Write Supertest E2E test suite (`apps/api/test/worship-scheduling.e2e-spec.ts`)
-**Description:** Create `apps/api/test/worship-scheduling.e2e-spec.ts` booting `AppModule` with a deterministic `InMemoryPrismaService` (supporting `@db.Date` mapping, `$transaction` callbacks, and constraint uniqueness/P2002) + stub `AuthTokenVerifier` to verify OpenAPI routes, hybrid RBAC, `COLLECTING` vs `PUBLISHED` draft privacy, leader constraints on behalf of members, solver A/B/C generation, free manual assignment edits with non-blocking alerts, and multi-church (`churchA` vs `churchB`) isolation.
+### Task 6: Write Supertest E2E test suite (`apps/api/test/worship-repertoire.e2e-spec.ts`)
+**Description:** Create `apps/api/test/worship-repertoire.e2e-spec.ts` booting `AppModule` with a deterministic `InMemoryPrismaService` + stub `AuthTokenVerifier` to verify full RBAC (leader vs assigned minister vs unassigned minister vs member vs non-team), `openingLine` search, `COLLECTING` vs `PUBLISHED` visibility, automatic key memory per minister, non-blocking 30-day repetition alert, reorder/delete renumbering, and `churchA` vs `churchB` isolation (`404`).
 
 **Acceptance criteria:**
-- [x] Verifies `WorshipTeamRole.LEADER` (with global `ChurchRole.MEMBER`) manages schedules/slots/constraints/solver/assignments while non-team accounts get `403` and common active members can only manage their own constraints (`403` on others' constraints or admin routes).
-- [x] Verifies `COLLECTING` hides draft assignments/diagnostics from non-managers, `PUBLISHED` reveals them, `DELETE` on `PUBLISHED` returns `409`, and manual edits violating `HARD`/`SOFT`/vocal quotas succeed with alerts in `diagnostics`.
-- [x] Verifies strict `churchA` vs `churchB` isolation returning `404` without data leakage.
+- [x] All RBAC boundaries, key memory upserts per minister, 30-day repetition alerts, `COLLECTING` privacy, and multi-church `404` isolation pass end-to-end.
 
 **Verification:**
 - [x] E2E tests pass: `pnpm --filter @comuniva/api test:e2e`
 - [x] Full API tests & coverage pass: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov`
 
-**Dependencies:** Task 7
+**Dependencies:** Task 5
 
 **Files likely touched:**
-- `apps/api/test/worship-scheduling.e2e-spec.ts`
+- `apps/api/test/worship-repertoire.e2e-spec.ts`
 
 **Estimated scope:** Small (1 file)
 
 ---
 
-### Checkpoint: Backend API (After Tasks 5–8)
-- [x] `pnpm --filter @comuniva/api test`, `test:cov` (≥ 80% on `worship-scheduling`), and `test:e2e` pass
+### Checkpoint: Backend API (After Tasks 3–6)
+- [x] `pnpm --filter @comuniva/api test`, `test:cov` (≥ 80% on `worship-repertoire`), and `test:e2e` pass
 - [x] `pnpm build && pnpm lint && pnpm typecheck` pass
 
 ---
 
-## Phase 4: Mobile-First Web UI (`apps/web`)
+## Phase 3: Mobile-First Web UI (`apps/web`) & Full Verification
 
-### Task 9: Add `worship-scheduling` API client, hooks, `pt-BR` helpers, and `AppShell`/`HomePage` entry points
-**Description:** Create `worship-scheduling-helpers.ts` (`pt-BR` labels for status, constraint types, severities, pair modes, weekdays, month names, diagnostics summaries, and date/time formatting), `worship-scheduling-api.ts` (typed calls with Zod parsing for all scheduling endpoints), and `worship-scheduling-hooks.ts` (TanStack Query queries & mutations with clean cache invalidation); add **Escalas** (`/worship/schedules`) navigation link to `AppShell` and **Escalas de Louvor** card to `HomePage` (updating footer text to reference only remaining `repertório musical` without adding mount-time network calls on `/`).
+### Task 7: Add `worship-repertoire` API client, hooks, `pt-BR` helpers, and `AppShell`/`HomePage` entry points
+**Description:** Create `worship-repertoire-helpers.ts` (`pt-BR` labels for key suggestion sources, 30-day repetition alert badges, month/service formatting), `worship-repertoire-api.ts` (typed calls with Zod parsing for all 15 endpoints), and `worship-repertoire-hooks.ts` (TanStack Query queries & mutations with clean invalidation); add **Repertório** (`/worship/repertoire`) link to `AppShell` and **Repertório de Louvor** card to `HomePage` (without adding mount-time network calls on `/`).
 
 **Acceptance criteria:**
-- [x] `worship-scheduling-api.ts` and `worship-scheduling-hooks.ts` cover all endpoints using `@comuniva/shared` schemas and invalidate schedule/constraints/default-slots queries cleanly on mutations.
-- [x] `AppShell` displays **Escalas** (`/worship/schedules`) and `HomePage` displays the **Escalas de Louvor** card in `pt-BR`.
-- [x] Existing `apps/web` tests (including `auth-flow.spec.tsx`) continue passing unchanged.
+- [x] API client and hooks cover all 15 endpoints with `@comuniva/shared` schemas and invalidate tags, songs, services list, and service detail cleanly.
+- [x] `AppShell` and `HomePage` expose `/worship/repertoire` in `pt-BR` and existing tests (`auth-flow.spec.tsx`, etc.) pass unchanged.
 
 **Verification:**
 - [x] Tests & checks pass: `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
@@ -221,9 +166,9 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 **Dependencies:** Task 1
 
 **Files likely touched:**
-- `apps/web/src/features/worship-scheduling/worship-scheduling-helpers.ts`
-- `apps/web/src/features/worship-scheduling/worship-scheduling-api.ts`
-- `apps/web/src/features/worship-scheduling/worship-scheduling-hooks.ts`
+- `apps/web/src/features/worship-repertoire/worship-repertoire-helpers.ts`
+- `apps/web/src/features/worship-repertoire/worship-repertoire-api.ts`
+- `apps/web/src/features/worship-repertoire/worship-repertoire-hooks.ts`
 - `apps/web/src/components/layout/app-shell.tsx`
 - `apps/web/src/features/home/home-page.tsx`
 
@@ -231,68 +176,64 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 
 ---
 
-### Task 10: Implement scheduling modal sheets (`ScheduleCreate`, `ServiceEditor`, `DefaultSlots`, `Constraint`)
-**Description:** Build mobile-first accessible modal sheets in `pt-BR` for creating/editing a monthly schedule (`schedule-create-sheet.tsx`: year, month, optional visual deadline, notes, optional weekly recurrence presets, slot source `DEFAULT`/`PREVIOUS_SCHEDULE`/`NONE`), managing single or batch-recurrence services and per-service slots (`service-editor-sheet.tsx`, clarifying Minister→Vocal M/F quota deduction), configuring church default slots (`default-slots-sheet.tsx`), and creating/editing constraints (`constraint-sheet.tsx`: member selector when manager, type, `Obrigatória`/`Preferência` severity, `Sempre juntos`/`Só vou se X for` pair mode, and optional reason).
+### Task 8: Implement repertoire modal sheets (`SongEditor`, `SongLyrics`, `TagsManager`, `RepertoireItem`)
+**Description:** Build mobile-first accessible modal sheets in `pt-BR` (`Escape`/backdrop close, 390px+): `song-editor-sheet.tsx` (título, artista, **primeira frase**, tom padrão, multi-select tons frequentes, links cifra/referência, tags + criação rápida inline, letra, observações), `song-lyrics-sheet.tsx` (leitura limpa da letra + links externos seguros + tons memorizados), `tags-manager-sheet.tsx` (presets, criar, renomear, excluir tags), and `repertoire-item-sheet.tsx` (busca por título/artista/**primeira frase** + filtro por tag + badge de repetição 30 dias + seleção de ministro + pré-preenchimento automático via `suggestKeyForSongAndMinister` + observação).
 
 **Acceptance criteria:**
-- [x] All 4 sheets validate with `@comuniva/shared` schemas, surface `409`/`422` API messages in `pt-BR`, and support `Escape` close, backdrop close, and 390px mobile scrolling.
-- [x] `service-editor-sheet.tsx` and `default-slots-sheet.tsx` expose `MALE`/`FEMALE`/`ANY` inputs only for `VOCAL` category functions (forcing `ANY` otherwise) and explain that `MINISTER` deducts 1 vocal slot of their gender.
-- [x] `constraint-sheet.tsx` enforces type-specific fields and disables self-pairing cleanly.
+- [x] All 4 sheets validate with `@comuniva/shared` schemas, surface `409`/`422`/`403` errors in `pt-BR`, and render external links safely (`target="_blank" rel="noopener noreferrer"`).
+- [x] `repertoire-item-sheet.tsx` highlights 30-day repetition warnings without blocking selection and pre-fills suggested key with clear source badge.
 
 **Verification:**
 - [x] Build & checks succeed: `pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
 
-**Dependencies:** Task 9
+**Dependencies:** Task 7
 
 **Files likely touched:**
-- `apps/web/src/features/worship-scheduling/schedule-create-sheet.tsx`
-- `apps/web/src/features/worship-scheduling/service-editor-sheet.tsx`
-- `apps/web/src/features/worship-scheduling/default-slots-sheet.tsx`
-- `apps/web/src/features/worship-scheduling/constraint-sheet.tsx`
+- `apps/web/src/features/worship-repertoire/song-editor-sheet.tsx`
+- `apps/web/src/features/worship-repertoire/song-lyrics-sheet.tsx`
+- `apps/web/src/features/worship-repertoire/tags-manager-sheet.tsx`
+- `apps/web/src/features/worship-repertoire/repertoire-item-sheet.tsx`
 
 **Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 11: Implement solver panel, free assignments editor, `WorshipSchedulingPage`, and `App.tsx` route
-**Description:** Build `solver-options-panel.tsx` (comparing Options A/B/C with score metrics, conflicts, suggestions, and **Usar esta opção** action), `schedule-assignments-editor.tsx` (free per-service assignment editor with member/function add & remove, real-time non-blocking diagnostic alerts, and 1-click **Copiar culto p/ WhatsApp**), `worship-scheduling-page.tsx` (`/worship/schedules`: non-member state, visual deadline banner, member self-constraint + `COLLECTING`/`PUBLISHED` view + month/service WhatsApp copy, and manager 3-tab workflow with publish/unpublish toggle), and register `/worship/schedules` under `ProtectedRoute` in `App.tsx`.
+### Task 9: Implement `WorshipRepertoirePage` (`/worship/repertoire`) and register route in `App.tsx`
+**Description:** Build `worship-repertoire-page.tsx` with non-team empty state, 2 tabs (**Repertório dos Cultos** & **Catálogo de Músicas**), month selector, service list, ordered setlist with up/down reorder buttons, edit/remove, **Ver letra**, external links, non-blocking 30-day repetition alerts, 1-click **Copiar p/ WhatsApp** (`formatRepertoireForWhatsApp`), and catalog search/filters (title, artist, **primeira frase**, tag, key, active/archived for managers), plus `<Route path="/worship/repertoire">` under `ProtectedRoute` in `App.tsx`.
 
 **Acceptance criteria:**
-- [x] Non-member sees friendly message with shortcuts and fires zero admin/schedule queries; active member manages own constraints, sees `COLLECTING` placeholder until published, and views/copies `PUBLISHED` schedule.
-- [x] Manager switches cleanly across **Cultos e Vagas**, **Restrições da Equipe**, and **Montar Escala**, runs A/B/C solver, applies an option, edits assignments freely while seeing non-blocking conflict banners, publishes/unpublishes, and copies month or single service (with `notes`) for WhatsApp.
-- [x] Route `/worship/schedules` is registered in `App.tsx` under `ProtectedRoute`.
+- [x] Non-member sees friendly message without firing repertoire queries; member sees read-only `PUBLISHED` repertoires & active catalog; assigned minister edits own services & creates/edits songs (no archive/tag admin); leader has full controls.
+- [x] Route `/worship/repertoire` is registered under `ProtectedRoute` in `App.tsx`.
 
 **Verification:**
 - [x] Build & checks succeed: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
 
-**Dependencies:** Task 10
+**Dependencies:** Task 8
 
 **Files likely touched:**
-- `apps/web/src/features/worship-scheduling/solver-options-panel.tsx`
-- `apps/web/src/features/worship-scheduling/schedule-assignments-editor.tsx`
-- `apps/web/src/features/worship-scheduling/worship-scheduling-page.tsx`
+- `apps/web/src/features/worship-repertoire/worship-repertoire-page.tsx`
 - `apps/web/src/App.tsx`
 
-**Estimated scope:** Medium (4 files)
+**Estimated scope:** Small (2 files)
 
 ---
 
-### Task 12: Write RTL tests (`worship-scheduling-page.spec.tsx`) and run full monorepo verification
-**Description:** Write comprehensive Vitest + React Testing Library tests in `apps/web/src/features/worship-scheduling/worship-scheduling-page.spec.tsx` covering non-member, active member (`COLLECTING` vs `PUBLISHED`, visual deadline, creating/removing constraints with severity & pair mode, WhatsApp copy), and manager full flow (creating month with batch recurrence, adjusting default/service slots, creating constraint on behalf of member, generating A/B/C options, applying Option A, free manual edit showing non-blocking diagnostic alert, publishing, and copying formatted WhatsApp output with notes); format all touched files with Prettier, run full monorepo verification, and check off verified criteria across `spec/SPEC-worship-scheduling.md`, `tasks/plan.md`, and `tasks/todo.md`.
+### Task 10: Write RTL test suite (`worship-repertoire-page.spec.tsx`) and run full monorepo verification
+**Description:** Create Vitest + React Testing Library suite `apps/web/src/features/worship-repertoire/worship-repertoire-page.spec.tsx` covering non-team user, common member (`PUBLISHED` read-only + lyrics view + WhatsApp copy), assigned minister (creates/edits song with `openingLine`, adds song to own service with memorized key suggestion & 30d alert, reorders, copies WhatsApp, cannot archive song), and leader (seeds default tags, archives/reactivates song, edits any service); update existing layout/home spec expectations if needed; format touched files with Prettier; run full monorepo verification and check off verified Success Criteria across `spec/SPEC-worship-repertoire.md`, `tasks/plan.md`, and `tasks/todo.md`.
 
 **Acceptance criteria:**
-- [x] `worship-scheduling-page.spec.tsx` verifies non-member, member, and manager workflows with zero skipped tests.
-- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, and `prettier --check` on touched files exit `0`.
-- [x] All Success Criteria in `spec/SPEC-worship-scheduling.md` are verified and checked off.
+- [x] `worship-repertoire-page.spec.tsx` passes with zero skipped tests.
+- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:cov`, `pnpm --filter @comuniva/api test:e2e`, and `prettier --check` on touched files all exit `0`.
+- [x] All Success Criteria in `spec/SPEC-worship-repertoire.md` are verified and checked off.
 
 **Verification:**
-- [x] Full suite passes: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e`
+- [x] Full suite passes: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e`
 
-**Dependencies:** Task 8, Task 11
+**Dependencies:** Task 6, Task 9
 
 **Files likely touched:**
-- `apps/web/src/features/worship-scheduling/worship-scheduling-page.spec.tsx`
-- `spec/SPEC-worship-scheduling.md`
+- `apps/web/src/features/worship-repertoire/worship-repertoire-page.spec.tsx`
+- `spec/SPEC-worship-repertoire.md`
 - `tasks/plan.md`
 - `tasks/todo.md`
 
@@ -300,7 +241,7 @@ Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-sched
 
 ---
 
-### Checkpoint: Complete (After Tasks 9–12)
-- [x] `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e` exit `0`
-- [x] Live Supabase migration verified with RLS enabled on all 6 `worship_*` tables
-- [x] All Success Criteria in `spec/SPEC-worship-scheduling.md` checked off; ready for review, commit, and moving to `worship-repertoire`
+### Checkpoint: Complete (After Tasks 7–10)
+- [x] `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e` exit `0`
+- [x] Live Supabase migration verified with RLS enabled on all 5 `worship_*` tables
+- [x] All Success Criteria in `spec/SPEC-worship-repertoire.md` checked off
