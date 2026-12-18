@@ -13,13 +13,7 @@ const EnvSchema = z
           .map((origin) => origin.trim())
           .filter(Boolean),
       ),
-    ENABLE_SWAGGER: z
-      .string()
-      .optional()
-      .transform((value) => {
-        if (value === undefined) return true;
-        return value.toLowerCase() === 'true';
-      }),
+    ENABLE_SWAGGER: z.string().optional(),
     DATABASE_URL: z.string().min(1, 'DATABASE_URL é obrigatória.'),
     DIRECT_URL: z.string().min(1, 'DIRECT_URL é obrigatória.').optional(),
     SUPABASE_URL: z.string().url('SUPABASE_URL deve ser uma URL válida.'),
@@ -45,6 +39,10 @@ const EnvSchema = z
     const normalizedSupabaseUrl = env.SUPABASE_URL.replace(/\/+$/, '');
     return {
       ...env,
+      ENABLE_SWAGGER:
+        env.ENABLE_SWAGGER === undefined
+          ? env.NODE_ENV !== 'production'
+          : env.ENABLE_SWAGGER.toLowerCase() === 'true',
       DIRECT_URL: env.DIRECT_URL ?? env.DATABASE_URL,
       SUPABASE_URL: normalizedSupabaseUrl,
       SUPABASE_JWKS_URL:

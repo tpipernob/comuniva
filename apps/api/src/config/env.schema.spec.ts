@@ -35,6 +35,21 @@ describe('validateEnv', () => {
     expect(parsed.SUPABASE_JWKS_URL).toBe('https://custom.auth.local/jwks.json');
   });
 
+  it('defaults ENABLE_SWAGGER to false in production unless explicitly enabled', () => {
+    const defaultProd = validateEnv({
+      ...baseEnv,
+      NODE_ENV: 'production',
+    });
+    expect(defaultProd.ENABLE_SWAGGER).toBe(false);
+
+    const explicitProd = validateEnv({
+      ...baseEnv,
+      NODE_ENV: 'production',
+      ENABLE_SWAGGER: 'true',
+    });
+    expect(explicitProd.ENABLE_SWAGGER).toBe(true);
+  });
+
   it('normalizes diacritics and casing in DEFAULT_CHURCH_SLUG', () => {
     const parsed = validateEnv({
       ...baseEnv,

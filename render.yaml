@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: comuniva-api
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ENABLE_SWAGGER
+        value: "false"
+      - key: RUN_MIGRATIONS_ON_START
+        value: "true"
+      - key: DEFAULT_CHURCH_TIMEZONE
+        value: America/Sao_Paulo
+      - key: CORS_ORIGINS
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_JWKS_URL
+        sync: false
+      - key: DEFAULT_CHURCH_NAME
+        sync: false
+      - key: DEFAULT_CHURCH_SLUG
+        sync: false
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_NAME
+        sync: false
