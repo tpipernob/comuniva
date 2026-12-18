@@ -42,6 +42,11 @@ model Church {
   worshipServiceSlots              WorshipServiceSlot[]
   worshipScheduleConstraints       WorshipScheduleConstraint[]
   worshipServiceAssignments        WorshipServiceAssignment[]
+  worshipSongTags                  WorshipSongTag[]
+  worshipSongs                     WorshipSong[]
+  worshipSongTagAssignments        WorshipSongTagAssignment[]
+  worshipSongMinisterKeys          WorshipSongMinisterKey[]
+  worshipServiceRepertoireItems    WorshipServiceRepertoireItem[]
 
   @@map("churches")
 }
@@ -57,7 +62,9 @@ model User {
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships               ChurchMembership[]
   people                    Person[]
-  createdWorshipConstraints WorshipScheduleConstraint[] @relation("ConstraintCreatedByUser")
+  createdWorshipConstraints WorshipScheduleConstraint[]      @relation("ConstraintCreatedByUser")
+  createdWorshipSongs       WorshipSong[]                    @relation("SongCreatedByUser")
+  createdRepertoireItems    WorshipServiceRepertoireItem[]   @relation("RepertoireItemCreatedByUser")
 
   @@map("users")
 }
@@ -168,7 +175,9 @@ model WorshipTeamMember {
   allowedCombinations WorshipMemberAllowedCombination[]
   scheduleConstraints WorshipScheduleConstraint[]       @relation("ConstraintOwnerMember")
   targetedByConstraints WorshipScheduleConstraint[]     @relation("ConstraintTargetMember")
-  serviceAssignments  WorshipServiceAssignment[]
+  serviceAssignments    WorshipServiceAssignment[]
+  songMinisterKeys      WorshipSongMinisterKey[]
+  repertoireItems       WorshipServiceRepertoireItem[]
 
   @@unique([churchId, personId])
   @@index([churchId, isActive])
@@ -305,8 +314,9 @@ model WorshipScheduleService {
   church      Church                       @relation(fields: [churchId], references: [id], onDelete: Restrict)
   schedule    WorshipSchedule              @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
   slots       WorshipServiceSlot[]
-  assignments WorshipServiceAssignment[]
-  constraints WorshipScheduleConstraint[]
+  assignments     WorshipServiceAssignment[]
+  constraints     WorshipScheduleConstraint[]
+  repertoireItems WorshipServiceRepertoireItem[]
 
   @@index([churchId, serviceDate, startTime])
   @@index([scheduleId, serviceDate, startTime])
@@ -383,4 +393,112 @@ model WorshipServiceAssignment {
   @@index([teamMemberId])
   @@index([functionId])
   @@map("worship_service_assignments")
+}
+
+model WorshipSongTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  churchId  String   @map("church_id") @db.Uuid
+  name      String   @db.VarChar(60)
+  slug      String   @db.VarChar(60)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church      Church                     @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  assignments WorshipSongTagAssignment[]
+
+  @@unique([churchId, slug])
+  @@index([churchId, name])
+  @@map("worship_song_tags")
+}
+
+model WorshipSong {
+  id              String   @id @default(uuid()) @db.Uuid
+  churchId        String   @map("church_id") @db.Uuid
+  title           String   @db.VarChar(140)
+  artist          String?  @db.VarChar(120)
+  openingLine     String?  @map("opening_line") @db.VarChar(240)
+  defaultKey      String?  @map("default_key") @db.VarChar(6)
+  frequentKeys    String[] @default([]) @map("frequent_keys")
+  chordChartUrl   String?  @map("chord_chart_url") @db.Text
+  referenceUrl    String?  @map("reference_url") @db.Text
+  lyrics          String?  @db.Text
+  notes           String?  @db.Text
+  isActive        Boolean  @default(true) @map("is_active")
+  createdByUserId String?  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church          Church                         @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  createdByUser   User?                          @relation("SongCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  tagAssignments  WorshipSongTagAssignment[]
+  ministerKeys    WorshipSongMinisterKey[]
+  repertoireItems WorshipServiceRepertoireItem[]
+
+  @@index([churchId, isActive, title])
+  @@index([createdByUserId])
+  @@map("worship_songs")
+}
+
+model WorshipSongTagAssignment {
+  id        String   @id @default(uuid()) @db.Uuid
+  churchId  String   @map("church_id") @db.Uuid
+  songId    String   @map("song_id") @db.Uuid
+  tagId     String   @map("tag_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  church Church         @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  song   WorshipSong    @relation(fields: [songId], references: [id], onDelete: Cascade)
+  tag    WorshipSongTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([songId, tagId])
+  @@index([churchId, tagId])
+  @@index([songId])
+  @@map("worship_song_tag_assignments")
+}
+
+model WorshipSongMinisterKey {
+  id                   String   @id @default(uuid()) @db.Uuid
+  churchId             String   @map("church_id") @db.Uuid
+  songId               String   @map("song_id") @db.Uuid
+  ministerTeamMemberId String   @map("minister_team_member_id") @db.Uuid
+  preferredKey         String   @map("preferred_key") @db.VarChar(6)
+  lastUsedServiceDate  DateTime @map("last_used_service_date") @db.Date
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church             Church            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  song               WorshipSong       @relation(fields: [songId], references: [id], onDelete: Cascade)
+  ministerTeamMember WorshipTeamMember @relation(fields: [ministerTeamMemberId], references: [id], onDelete: Restrict)
+
+  @@unique([songId, ministerTeamMemberId])
+  @@index([churchId, ministerTeamMemberId])
+  @@index([songId])
+  @@map("worship_song_minister_keys")
+}
+
+model WorshipServiceRepertoireItem {
+  id                   String   @id @default(uuid()) @db.Uuid
+  churchId             String   @map("church_id") @db.Uuid
+  serviceId            String   @map("service_id") @db.Uuid
+  songId               String   @map("song_id") @db.Uuid
+  position             Int
+  musicalKey           String?  @map("musical_key") @db.VarChar(6)
+  ministerTeamMemberId String?  @map("minister_team_member_id") @db.Uuid
+  notes                String?  @db.VarChar(300)
+  createdByUserId      String?  @map("created_by_user_id") @db.Uuid
+  createdAt            DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church             Church                 @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  service            WorshipScheduleService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  song               WorshipSong            @relation(fields: [songId], references: [id], onDelete: Restrict)
+  ministerTeamMember WorshipTeamMember?     @relation(fields: [ministerTeamMemberId], references: [id], onDelete: Restrict)
+  createdByUser      User?                  @relation("RepertoireItemCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([serviceId, songId])
+  @@index([churchId, serviceId, position])
+  @@index([churchId, songId])
+  @@index([ministerTeamMemberId])
+  @@index([createdByUserId])
+  @@map("worship_service_repertoire_items")
 }

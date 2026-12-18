@@ -1,0 +1,1179 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ErrorCode,
+  WorshipScheduleStatus,
+  WorshipTeamRole,
+  RECENT_REPETITION_WINDOW_DAYS,
+  slugifyWorshipTagName,
+  type AddRepertoireItemInput,
+  type CreateWorshipSongInput,
+  type CreateWorshipSongTagInput,
+  type DeleteWorshipTagResponseDto,
+  type ListRepertoireServicesQuery,
+  type ListWorshipSongsQuery,
+  type MusicalKey,
+  type ReorderRepertoireItemsInput,
+  type SeedDefaultWorshipTagsResponseDto,
+  type UpdateRepertoireItemInput,
+  type UpdateWorshipSongInput,
+  type UpdateWorshipSongTagInput,
+  type WorshipServiceRepertoireDetailDto,
+  type WorshipServiceRepertoireItemDto,
+  type WorshipServiceRepertoireListResponseDto,
+  type WorshipServiceRepertoireSummaryDto,
+  type WorshipSongDto,
+  type WorshipSongMinisterKeyDto,
+  type WorshipSongTagDto,
+  type WorshipSongTagRefDto,
+  type WorshipSongTagsResponseDto,
+  type WorshipSongsResponseDto,
+} from '@comuniva/shared';
+import {
+  Prisma,
+  WorshipScheduleStatus as PrismaWorshipScheduleStatus,
+  type WorshipServiceRepertoireItem,
+  type WorshipSong,
+  type WorshipSongMinisterKey,
+  type WorshipSongTag,
+} from '@prisma/client';
+import { PrismaService } from '../../common/database/prisma.service';
+import { AppException } from '../../common/errors/app.exception';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import {
+  WorshipSchedulingService,
+  type RepertoireServiceContext,
+} from '../worship-scheduling/worship-scheduling.service';
+import { WorshipTeamService, type WorshipActorAccess } from '../worship-team/worship-team.service';
+import {
+  addUtcDaysToDateOnly,
+  evaluateRecentSongRepetitions,
+  formatUtcDateOnly,
+  type SongOccurrenceEntry,
+} from './worship-repertoire.helpers';
+import { DEFAULT_WORSHIP_TAG_PRESETS } from './worship-repertoire.presets';
+
+type TagWithAssignments = WorshipSongTag & {
+  assignments: Array<{
+    song: {
+      isActive: boolean;
+    };
+  }>;
+};
+
+type SongWithDetails = WorshipSong & {
+  tagAssignments: Array<{
+    tag: WorshipSongTag;
+  }>;
+  ministerKeys: Array<
+    WorshipSongMinisterKey & {
+      ministerTeamMember: {
+        id: string;
+        person: {
+          fullName: string;
+          displayName: string | null;
+        };
+      };
+    }
+  >;
+};
+
+type RepertoireItemWithDetails = WorshipServiceRepertoireItem & {
+  song: WorshipSong & {
+    tagAssignments: Array<{
+      tag: WorshipSongTag;
+    }>;
+  };
+  ministerTeamMember: {
+    id: string;
+    person: {
+      fullName: string;
+      displayName: string | null;
+    };
+  } | null;
+};
+
+const SONG_INCLUDE = {
+  tagAssignments: {
+    include: {
+      tag: true,
+    },
+  },
+  ministerKeys: {
+    include: {
+      ministerTeamMember: {
+        select: {
+          id: true,
+          person: {
+            select: {
+              fullName: true,
+              displayName: true,
+            },
+          },
+        },
+      },
+    },
+  },
+} as const;
+
+const REPERTOIRE_ITEM_INCLUDE = {
+  song: {
+    include: {
+      tagAssignments: {
+        include: {
+          tag: true,
+        },
+      },
+    },
+  },
+  ministerTeamMember: {
+    select: {
+      id: true,
+      person: {
+        select: {
+          fullName: true,
+          displayName: true,
+        },
+      },
+    },
+  },
+} as const;
+
+@Injectable()
+export class WorshipRepertoireService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly worshipTeamService: WorshipTeamService,
+    private readonly worshipSchedulingService: WorshipSchedulingService,
+  ) {}
+
+  async listTags(actor: AuthenticatedContext): Promise<WorshipSongTagsResponseDto> {
+    await this.requireCanViewTeam(actor);
+
+    const rows = await this.prisma.worshipSongTag.findMany({
+      where: { churchId: actor.churchId },
+      include: {
+        assignments: {
+          select: {
+            song: {
+              select: {
+                isActive: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+
+    return {
+      data: rows.map((row) => this.toTagDto(row)),
+    };
+  }
+
+  async seedDefaultTags(actor: AuthenticatedContext): Promise<SeedDefaultWorshipTagsResponseDto> {
+    await this.requireCanManage(actor);
+
+    const existing = await this.prisma.worshipSongTag.findMany({
+      where: { churchId: actor.churchId },
+      select: { slug: true },
+    });
+    const existingSlugs = new Set(existing.map((tag) => tag.slug));
+    const missing = DEFAULT_WORSHIP_TAG_PRESETS.filter((preset) => !existingSlugs.has(preset.slug));
+
+    if (missing.length > 0) {
+      await this.prisma.worshipSongTag.createMany({
+        data: missing.map((preset) => ({
+          churchId: actor.churchId,
+          name: preset.name,
+          slug: preset.slug,
+        })),
+        skipDuplicates: true,
+      });
+    }
+
+    const { data } = await this.listTags(actor);
+    return {
+      createdCount: missing.length,
+      data,
+    };
+  }
+
+  async createTag(
+    actor: AuthenticatedContext,
+    input: CreateWorshipSongTagInput,
+  ): Promise<WorshipSongTagDto> {
+    await this.requireCanAuthorCatalog(actor);
+    const slug = slugifyWorshipTagName(input.name);
+
+    try {
+      const created = await this.prisma.worshipSongTag.create({
+        data: {
+          churchId: actor.churchId,
+          name: input.name,
+          slug,
+        },
+        include: {
+          assignments: {
+            select: {
+              song: {
+                select: {
+                  isActive: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      return this.toTagDto(created);
+    } catch (error) {
+      if (this.isPrismaUniqueViolation(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Já existe uma tag temática com esse nome nesta igreja.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateTag(
+    actor: AuthenticatedContext,
+    tagId: string,
+    input: UpdateWorshipSongTagInput,
+  ): Promise<WorshipSongTagDto> {
+    await this.requireCanManage(actor);
+
+    const existing = await this.prisma.worshipSongTag.findFirst({
+      where: { id: tagId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Tag temática não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const slug = slugifyWorshipTagName(input.name);
+
+    try {
+      const updated = await this.prisma.worshipSongTag.update({
+        where: { id: existing.id },
+        data: {
+          name: input.name,
+          slug,
+        },
+        include: {
+          assignments: {
+            select: {
+              song: {
+                select: {
+                  isActive: true,
+                },
+              },
+            },
+          },
+        },
+      });
+
+      return this.toTagDto(updated);
+    } catch (error) {
+      if (this.isPrismaUniqueViolation(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Já existe outra tag temática com esse nome nesta igreja.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async deleteTag(
+    actor: AuthenticatedContext,
+    tagId: string,
+  ): Promise<DeleteWorshipTagResponseDto> {
+    await this.requireCanManage(actor);
+
+    const existing = await this.prisma.worshipSongTag.findFirst({
+      where: { id: tagId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Tag temática não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.prisma.worshipSongTag.delete({
+      where: { id: existing.id },
+    });
+
+    return { deletedTagId: existing.id };
+  }
+
+  async listSongs(
+    actor: AuthenticatedContext,
+    query: ListWorshipSongsQuery,
+  ): Promise<WorshipSongsResponseDto> {
+    const access = await this.requireCanViewTeam(actor);
+
+    const isActiveFilter = access.canManageWorshipTeam ? query.isActive : true;
+    const andFilters: Prisma.WorshipSongWhereInput[] = [];
+
+    if (query.search) {
+      andFilters.push({
+        OR: [
+          { title: { contains: query.search, mode: 'insensitive' } },
+          { artist: { contains: query.search, mode: 'insensitive' } },
+          { openingLine: { contains: query.search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (query.key) {
+      andFilters.push({
+        OR: [{ defaultKey: query.key }, { frequentKeys: { has: query.key } }],
+      });
+    }
+
+    const rows = await this.prisma.worshipSong.findMany({
+      where: {
+        churchId: actor.churchId,
+        ...(isActiveFilter !== undefined ? { isActive: isActiveFilter } : {}),
+        ...(query.tagId ? { tagAssignments: { some: { tagId: query.tagId } } } : {}),
+        ...(andFilters.length > 0 ? { AND: andFilters } : {}),
+      },
+      include: SONG_INCLUDE,
+      orderBy: [{ title: 'asc' }, { id: 'asc' }],
+    });
+
+    return {
+      data: rows.map((row) => this.toSongDto(row)),
+    };
+  }
+
+  async getSongById(actor: AuthenticatedContext, songId: string): Promise<WorshipSongDto> {
+    const access = await this.requireCanViewTeam(actor);
+
+    const song = await this.prisma.worshipSong.findFirst({
+      where: { id: songId, churchId: actor.churchId },
+      include: SONG_INCLUDE,
+    });
+
+    if (!song || (!access.canManageWorshipTeam && !song.isActive)) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Música não encontrada no catálogo desta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    return this.toSongDto(song);
+  }
+
+  async createSong(
+    actor: AuthenticatedContext,
+    input: CreateWorshipSongInput,
+  ): Promise<WorshipSongDto> {
+    await this.requireCanAuthorCatalog(actor);
+
+    const tagIds = input.tagIds ?? [];
+    if (tagIds.length > 0) {
+      await this.assertTagsInChurch(actor.churchId, tagIds);
+    }
+
+    const createdId = await this.prisma.$transaction(async (tx) => {
+      const created = await tx.worshipSong.create({
+        data: {
+          churchId: actor.churchId,
+          title: input.title,
+          artist: input.artist ?? null,
+          openingLine: input.openingLine ?? null,
+          defaultKey: input.defaultKey ?? null,
+          frequentKeys: input.frequentKeys ?? [],
+          chordChartUrl: input.chordChartUrl ?? null,
+          referenceUrl: input.referenceUrl ?? null,
+          lyrics: input.lyrics ?? null,
+          notes: input.notes ?? null,
+          createdByUserId: actor.userId,
+        },
+      });
+
+      if (tagIds.length > 0) {
+        await tx.worshipSongTagAssignment.createMany({
+          data: tagIds.map((tagId) => ({
+            churchId: actor.churchId,
+            songId: created.id,
+            tagId,
+          })),
+        });
+      }
+
+      return created.id;
+    });
+
+    const loaded = await this.prisma.worshipSong.findFirst({
+      where: { id: createdId, churchId: actor.churchId },
+      include: SONG_INCLUDE,
+    });
+
+    return this.toSongDto(loaded!);
+  }
+
+  async updateSong(
+    actor: AuthenticatedContext,
+    songId: string,
+    input: UpdateWorshipSongInput,
+  ): Promise<WorshipSongDto> {
+    const access = await this.requireCanAuthorCatalog(actor);
+
+    const existing = await this.prisma.worshipSong.findFirst({
+      where: { id: songId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Música não encontrada no catálogo desta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!access.canManageWorshipTeam) {
+      if (input.isActive !== undefined) {
+        throw new AppException(
+          ErrorCode.FORBIDDEN,
+          'Apenas líderes do louvor podem arquivar ou reativar músicas.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+      if (!existing.isActive) {
+        throw new AppException(
+          ErrorCode.FORBIDDEN,
+          'Apenas líderes do louvor podem editar músicas arquivadas.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+    }
+
+    if (input.tagIds !== undefined && input.tagIds.length > 0) {
+      await this.assertTagsInChurch(actor.churchId, input.tagIds);
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.worshipSong.update({
+        where: { id: existing.id },
+        data: {
+          ...(input.title !== undefined ? { title: input.title } : {}),
+          ...(input.artist !== undefined ? { artist: input.artist } : {}),
+          ...(input.openingLine !== undefined ? { openingLine: input.openingLine } : {}),
+          ...(input.defaultKey !== undefined ? { defaultKey: input.defaultKey } : {}),
+          ...(input.frequentKeys !== undefined ? { frequentKeys: input.frequentKeys } : {}),
+          ...(input.chordChartUrl !== undefined ? { chordChartUrl: input.chordChartUrl } : {}),
+          ...(input.referenceUrl !== undefined ? { referenceUrl: input.referenceUrl } : {}),
+          ...(input.lyrics !== undefined ? { lyrics: input.lyrics } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        },
+      });
+
+      if (input.tagIds !== undefined) {
+        await tx.worshipSongTagAssignment.deleteMany({
+          where: { churchId: actor.churchId, songId: existing.id },
+        });
+        if (input.tagIds.length > 0) {
+          await tx.worshipSongTagAssignment.createMany({
+            data: input.tagIds.map((tagId) => ({
+              churchId: actor.churchId,
+              songId: existing.id,
+              tagId,
+            })),
+          });
+        }
+      }
+    });
+
+    const loaded = await this.prisma.worshipSong.findFirst({
+      where: { id: existing.id, churchId: actor.churchId },
+      include: SONG_INCLUDE,
+    });
+
+    return this.toSongDto(loaded!);
+  }
+
+  async listServices(
+    actor: AuthenticatedContext,
+    query: ListRepertoireServicesQuery,
+  ): Promise<WorshipServiceRepertoireListResponseDto> {
+    const access = await this.requireCanViewTeam(actor);
+
+    const services = await this.worshipSchedulingService.listServicesForRepertoire(
+      actor.churchId,
+      query,
+    );
+
+    const visibleServices = access.canManageWorshipTeam
+      ? services
+      : services.filter((service) => service.scheduleStatus === WorshipScheduleStatus.PUBLISHED);
+
+    if (visibleServices.length === 0) {
+      return { data: [] };
+    }
+
+    const items = await this.prisma.worshipServiceRepertoireItem.findMany({
+      where: {
+        churchId: actor.churchId,
+        serviceId: { in: visibleServices.map((service) => service.serviceId) },
+      },
+      include: {
+        song: {
+          select: { title: true },
+        },
+      },
+      orderBy: [{ position: 'asc' }, { id: 'asc' }],
+    });
+
+    const titlesByServiceId = new Map<string, string[]>();
+    for (const item of items) {
+      const list = titlesByServiceId.get(item.serviceId) ?? [];
+      list.push(item.song.title);
+      titlesByServiceId.set(item.serviceId, list);
+    }
+
+    const summaries: WorshipServiceRepertoireSummaryDto[] = visibleServices.map((service) => {
+      const songTitles = titlesByServiceId.get(service.serviceId) ?? [];
+      const canEdit =
+        access.canManageWorshipTeam ||
+        (service.scheduleStatus === WorshipScheduleStatus.PUBLISHED &&
+          access.isTeamMemberActive &&
+          access.teamRole === WorshipTeamRole.MINISTER &&
+          Boolean(
+            access.teamMemberId &&
+            service.ministers.some((minister) => minister.teamMemberId === access.teamMemberId),
+          ));
+
+      return {
+        serviceId: service.serviceId,
+        scheduleId: service.scheduleId,
+        year: service.year,
+        month: service.month,
+        scheduleStatus: service.scheduleStatus,
+        title: service.title,
+        serviceDate: service.serviceDate,
+        startTime: service.startTime,
+        notes: service.notes,
+        ministers: service.ministers,
+        canEdit,
+        itemCount: songTitles.length,
+        songTitles,
+      };
+    });
+
+    return { data: summaries };
+  }
+
+  async getServiceRepertoireDetail(
+    actor: AuthenticatedContext,
+    serviceId: string,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+
+    if (
+      service.scheduleStatus !== WorshipScheduleStatus.PUBLISHED &&
+      !access.canManageWorshipTeam
+    ) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'O repertório deste culto ficará visível após a publicação da escala.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, canEdit);
+  }
+
+  async addRepertoireItem(
+    actor: AuthenticatedContext,
+    serviceId: string,
+    input: AddRepertoireItemInput,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+
+    if (!canEdit) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou o ministro escalado deste culto podem editar o repertório.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const song = await this.prisma.worshipSong.findFirst({
+      where: { id: input.songId, churchId: actor.churchId },
+    });
+    if (!song) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Música não encontrada no catálogo desta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (!song.isActive) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'A música selecionada está arquivada e não pode ser adicionada ao culto.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    let effectiveMinisterId: string | null = null;
+    if (input.ministerTeamMemberId !== undefined) {
+      if (input.ministerTeamMemberId !== null) {
+        await this.assertActiveTeamMemberInChurch(actor.churchId, input.ministerTeamMemberId);
+        effectiveMinisterId = input.ministerTeamMemberId;
+      }
+    } else if (service.ministers.length === 1) {
+      effectiveMinisterId = service.ministers[0]!.teamMemberId;
+    }
+
+    const serviceDateObj = new Date(`${service.serviceDate}T00:00:00.000Z`);
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const currentItems = await tx.worshipServiceRepertoireItem.findMany({
+          where: { churchId: actor.churchId, serviceId: service.serviceId },
+          select: { position: true },
+          orderBy: [{ position: 'desc' }],
+          take: 1,
+        });
+        const nextPosition = (currentItems[0]?.position ?? 0) + 1;
+
+        await tx.worshipServiceRepertoireItem.create({
+          data: {
+            churchId: actor.churchId,
+            serviceId: service.serviceId,
+            songId: song.id,
+            position: nextPosition,
+            musicalKey: input.musicalKey ?? null,
+            ministerTeamMemberId: effectiveMinisterId,
+            notes: input.notes ?? null,
+            createdByUserId: actor.userId,
+          },
+        });
+
+        if (input.musicalKey && effectiveMinisterId) {
+          await tx.worshipSongMinisterKey.upsert({
+            where: {
+              songId_ministerTeamMemberId: {
+                songId: song.id,
+                ministerTeamMemberId: effectiveMinisterId,
+              },
+            },
+            update: {
+              preferredKey: input.musicalKey,
+              lastUsedServiceDate: serviceDateObj,
+            },
+            create: {
+              churchId: actor.churchId,
+              songId: song.id,
+              ministerTeamMemberId: effectiveMinisterId,
+              preferredKey: input.musicalKey,
+              lastUsedServiceDate: serviceDateObj,
+            },
+          });
+        }
+      });
+    } catch (error) {
+      if (this.isPrismaUniqueViolation(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Esta música já faz parte do repertório deste culto.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
+  }
+
+  async updateRepertoireItem(
+    actor: AuthenticatedContext,
+    serviceId: string,
+    itemId: string,
+    input: UpdateRepertoireItemInput,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+
+    if (!canEdit) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou o ministro escalado deste culto podem editar o repertório.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const existing = await this.prisma.worshipServiceRepertoireItem.findFirst({
+      where: { id: itemId, churchId: actor.churchId, serviceId: service.serviceId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Item de repertório não encontrado neste culto.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (input.ministerTeamMemberId !== undefined && input.ministerTeamMemberId !== null) {
+      await this.assertActiveTeamMemberInChurch(actor.churchId, input.ministerTeamMemberId);
+    }
+
+    const nextMusicalKey = input.musicalKey !== undefined ? input.musicalKey : existing.musicalKey;
+    const nextMinisterId =
+      input.ministerTeamMemberId !== undefined
+        ? input.ministerTeamMemberId
+        : existing.ministerTeamMemberId;
+    const serviceDateObj = new Date(`${service.serviceDate}T00:00:00.000Z`);
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.worshipServiceRepertoireItem.update({
+        where: { id: existing.id },
+        data: {
+          ...(input.musicalKey !== undefined ? { musicalKey: input.musicalKey } : {}),
+          ...(input.ministerTeamMemberId !== undefined
+            ? { ministerTeamMemberId: input.ministerTeamMemberId }
+            : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        },
+      });
+
+      if (nextMusicalKey && nextMinisterId) {
+        await tx.worshipSongMinisterKey.upsert({
+          where: {
+            songId_ministerTeamMemberId: {
+              songId: existing.songId,
+              ministerTeamMemberId: nextMinisterId,
+            },
+          },
+          update: {
+            preferredKey: nextMusicalKey,
+            lastUsedServiceDate: serviceDateObj,
+          },
+          create: {
+            churchId: actor.churchId,
+            songId: existing.songId,
+            ministerTeamMemberId: nextMinisterId,
+            preferredKey: nextMusicalKey,
+            lastUsedServiceDate: serviceDateObj,
+          },
+        });
+      }
+    });
+
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
+  }
+
+  async reorderRepertoireItems(
+    actor: AuthenticatedContext,
+    serviceId: string,
+    input: ReorderRepertoireItemsInput,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+
+    if (!canEdit) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou o ministro escalado deste culto podem reordenar o repertório.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const currentItems = await this.prisma.worshipServiceRepertoireItem.findMany({
+      where: { churchId: actor.churchId, serviceId: service.serviceId },
+      select: { id: true },
+    });
+
+    const currentIds = new Set(currentItems.map((item) => item.id));
+    if (
+      input.itemIds.length !== currentItems.length ||
+      input.itemIds.some((id) => !currentIds.has(id))
+    ) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'A lista de ordenação deve conter exatamente os itens atuais do repertório.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (let index = 0; index < input.itemIds.length; index += 1) {
+        await tx.worshipServiceRepertoireItem.update({
+          where: { id: input.itemIds[index]! },
+          data: { position: index + 1 },
+        });
+      }
+    });
+
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
+  }
+
+  async removeRepertoireItem(
+    actor: AuthenticatedContext,
+    serviceId: string,
+    itemId: string,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+
+    if (!canEdit) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou o ministro escalado deste culto podem remover itens do repertório.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const existing = await this.prisma.worshipServiceRepertoireItem.findFirst({
+      where: { id: itemId, churchId: actor.churchId, serviceId: service.serviceId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Item de repertório não encontrado neste culto.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.worshipServiceRepertoireItem.delete({
+        where: { id: existing.id },
+      });
+
+      const remaining = await tx.worshipServiceRepertoireItem.findMany({
+        where: { churchId: actor.churchId, serviceId: service.serviceId },
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      });
+
+      for (let index = 0; index < remaining.length; index += 1) {
+        const item = remaining[index]!;
+        if (item.position !== index + 1) {
+          await tx.worshipServiceRepertoireItem.update({
+            where: { id: item.id },
+            data: { position: index + 1 },
+          });
+        }
+      }
+    });
+
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
+  }
+
+  // --- Authorization & internal helpers ---
+
+  private async requireCanViewTeam(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
+    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    if (!access.canViewWorshipTeam) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Acesso restrito aos membros da equipe de louvor.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return access;
+  }
+
+  private async requireCanManage(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
+    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    if (!access.canManageWorshipTeam) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes do ministério de louvor podem realizar esta operação.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return access;
+  }
+
+  private async requireCanAuthorCatalog(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
+    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    const canAuthor =
+      access.canManageWorshipTeam ||
+      (access.isTeamMemberActive && access.teamRole === WorshipTeamRole.MINISTER);
+
+    if (!canAuthor) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou ministros ativos do louvor podem cadastrar ou editar músicas.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return access;
+  }
+
+  private async canEditServiceRepertoire(
+    access: WorshipActorAccess,
+    churchId: string,
+    service: RepertoireServiceContext,
+  ): Promise<boolean> {
+    if (access.canManageWorshipTeam) {
+      return true;
+    }
+
+    if (service.scheduleStatus !== WorshipScheduleStatus.PUBLISHED) {
+      return false;
+    }
+
+    if (
+      !access.isTeamMemberActive ||
+      access.teamRole !== WorshipTeamRole.MINISTER ||
+      !access.teamMemberId
+    ) {
+      return false;
+    }
+
+    return this.worshipSchedulingService.isMemberAssignedAsMinister(
+      churchId,
+      service.serviceId,
+      access.teamMemberId,
+    );
+  }
+
+  private async findServiceForRepertoireOrThrow(
+    churchId: string,
+    serviceId: string,
+  ): Promise<RepertoireServiceContext> {
+    const service = await this.worshipSchedulingService.findServiceForRepertoire(
+      churchId,
+      serviceId,
+    );
+    if (!service) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Culto não encontrado nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return service;
+  }
+
+  private async assertTagsInChurch(churchId: string, tagIds: string[]): Promise<void> {
+    const found = await this.prisma.worshipSongTag.findMany({
+      where: { churchId, id: { in: tagIds } },
+      select: { id: true },
+    });
+    if (found.length !== tagIds.length) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Uma ou mais tags informadas não pertencem a esta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+  }
+
+  private async assertActiveTeamMemberInChurch(
+    churchId: string,
+    teamMemberId: string,
+  ): Promise<void> {
+    const member = await this.prisma.worshipTeamMember.findFirst({
+      where: { id: teamMemberId, churchId },
+      include: { person: { select: { isActive: true } } },
+    });
+    if (!member) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Membro da equipe de louvor não encontrado nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (!member.isActive || !member.person.isActive) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'O ministro selecionado não está ativo na equipe de louvor.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+  }
+
+  private async loadServiceRepertoireDetail(
+    churchId: string,
+    service: RepertoireServiceContext,
+    access: WorshipActorAccess,
+    canEdit: boolean,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const windowStart = addUtcDaysToDateOnly(service.serviceDate, -RECENT_REPETITION_WINDOW_DAYS);
+    const windowEnd = addUtcDaysToDateOnly(service.serviceDate, RECENT_REPETITION_WINDOW_DAYS);
+
+    const [items, windowOccurrences] = await Promise.all([
+      this.prisma.worshipServiceRepertoireItem.findMany({
+        where: { churchId, serviceId: service.serviceId },
+        include: REPERTOIRE_ITEM_INCLUDE,
+        orderBy: [{ position: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.worshipServiceRepertoireItem.findMany({
+        where: {
+          churchId,
+          serviceId: { not: service.serviceId },
+          service: {
+            serviceDate: {
+              gte: windowStart,
+              lte: windowEnd,
+            },
+            ...(!access.canManageWorshipTeam
+              ? { schedule: { status: PrismaWorshipScheduleStatus.PUBLISHED } }
+              : {}),
+          },
+        },
+        include: {
+          service: {
+            select: {
+              id: true,
+              title: true,
+              serviceDate: true,
+              startTime: true,
+            },
+          },
+          ministerTeamMember: {
+            select: {
+              person: {
+                select: {
+                  fullName: true,
+                  displayName: true,
+                },
+              },
+            },
+          },
+        },
+      }),
+    ]);
+
+    const entries: SongOccurrenceEntry[] = windowOccurrences.map((occ) => ({
+      songId: occ.songId,
+      serviceId: occ.service.id,
+      serviceTitle: occ.service.title,
+      serviceDate: formatUtcDateOnly(occ.service.serviceDate),
+      startTime: occ.service.startTime,
+      musicalKey: (occ.musicalKey as MusicalKey | null) ?? null,
+      ministerName: occ.ministerTeamMember
+        ? (occ.ministerTeamMember.person.displayName ?? occ.ministerTeamMember.person.fullName)
+        : null,
+    }));
+
+    const songRepetitionsBySongId = evaluateRecentSongRepetitions(
+      service.serviceId,
+      service.serviceDate,
+      entries,
+    );
+
+    const mappedItems: WorshipServiceRepertoireItemDto[] = (
+      items as RepertoireItemWithDetails[]
+    ).map((item) => ({
+      id: item.id,
+      serviceId: item.serviceId,
+      songId: item.songId,
+      position: item.position,
+      title: item.song.title,
+      artist: item.song.artist,
+      openingLine: item.song.openingLine,
+      musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
+      defaultKey: (item.song.defaultKey as MusicalKey | null) ?? null,
+      frequentKeys: item.song.frequentKeys as MusicalKey[],
+      chordChartUrl: item.song.chordChartUrl,
+      referenceUrl: item.song.referenceUrl,
+      hasLyrics: Boolean(item.song.lyrics && item.song.lyrics.trim().length > 0),
+      notes: item.notes,
+      ministerTeamMemberId: item.ministerTeamMemberId,
+      ministerName: item.ministerTeamMember
+        ? (item.ministerTeamMember.person.displayName ?? item.ministerTeamMember.person.fullName)
+        : null,
+      tags: this.mapTagRefs(item.song.tagAssignments),
+      recentRepetitions: songRepetitionsBySongId[item.songId] ?? [],
+    }));
+
+    return {
+      serviceId: service.serviceId,
+      scheduleId: service.scheduleId,
+      year: service.year,
+      month: service.month,
+      scheduleStatus: service.scheduleStatus,
+      title: service.title,
+      serviceDate: service.serviceDate,
+      startTime: service.startTime,
+      notes: service.notes,
+      ministers: service.ministers,
+      canEdit,
+      items: mappedItems,
+      songRepetitionsBySongId,
+    };
+  }
+
+  private toTagDto(row: TagWithAssignments): WorshipSongTagDto {
+    const songCount = row.assignments.filter((assignment) => assignment.song.isActive).length;
+    return {
+      id: row.id,
+      churchId: row.churchId,
+      name: row.name,
+      slug: row.slug,
+      songCount,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private mapTagRefs(tagAssignments: Array<{ tag: WorshipSongTag }>): WorshipSongTagRefDto[] {
+    return tagAssignments
+      .map((assignment) => ({
+        id: assignment.tag.id,
+        name: assignment.tag.name,
+        slug: assignment.tag.slug,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+  }
+
+  private toSongDto(row: SongWithDetails): WorshipSongDto {
+    const ministerKeys: WorshipSongMinisterKeyDto[] = row.ministerKeys
+      .map((entry) => ({
+        id: entry.id,
+        songId: entry.songId,
+        ministerTeamMemberId: entry.ministerTeamMemberId,
+        ministerName:
+          entry.ministerTeamMember.person.displayName ?? entry.ministerTeamMember.person.fullName,
+        preferredKey: entry.preferredKey as MusicalKey,
+        lastUsedServiceDate: formatUtcDateOnly(entry.lastUsedServiceDate),
+      }))
+      .sort((a, b) => a.ministerName.localeCompare(b.ministerName, 'pt-BR'));
+
+    return {
+      id: row.id,
+      churchId: row.churchId,
+      title: row.title,
+      artist: row.artist,
+      openingLine: row.openingLine,
+      defaultKey: (row.defaultKey as MusicalKey | null) ?? null,
+      frequentKeys: row.frequentKeys as MusicalKey[],
+      chordChartUrl: row.chordChartUrl,
+      referenceUrl: row.referenceUrl,
+      lyrics: row.lyrics,
+      notes: row.notes,
+      isActive: row.isActive,
+      tags: this.mapTagRefs(row.tagAssignments),
+      ministerKeys,
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
+    };
+  }
+
+  private isPrismaUniqueViolation(error: unknown): boolean {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+  }
+}
