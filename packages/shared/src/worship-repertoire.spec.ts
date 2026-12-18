@@ -1,0 +1,271 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AddRepertoireItemSchema,
+  CreateWorshipSongSchema,
+  CreateWorshipSongTagSchema,
+  ListRepertoireServicesQuerySchema,
+  ListWorshipSongsQuerySchema,
+  MUSICAL_KEYS,
+  MusicalKeySchema,
+  ReorderRepertoireItemsSchema,
+  UpdateWorshipSongSchema,
+  WorshipKeySuggestionSource,
+  WorshipScheduleStatus,
+  formatRepertoireForWhatsApp,
+  slugifyWorshipTagName,
+  suggestKeyForSongAndMinister,
+  type WorshipServiceRepertoireDetailDto,
+} from './index';
+
+const SERVICE_ID = '550e8400-e29b-41d4-a716-446655440001';
+const SCHEDULE_ID = '550e8400-e29b-41d4-a716-446655440002';
+const SONG_ID_1 = '550e8400-e29b-41d4-a716-446655440010';
+const SONG_ID_2 = '550e8400-e29b-41d4-a716-446655440011';
+const ITEM_ID_1 = '550e8400-e29b-41d4-a716-446655440020';
+const ITEM_ID_2 = '550e8400-e29b-41d4-a716-446655440021';
+const MINISTER_ID_1 = '550e8400-e29b-41d4-a716-446655440030';
+const MINISTER_ID_2 = '550e8400-e29b-41d4-a716-446655440031';
+const PERSON_ID_1 = '550e8400-e29b-41d4-a716-446655440040';
+const TAG_ID_1 = '550e8400-e29b-41d4-a716-446655440050';
+
+describe('worship-repertoire shared contracts', () => {
+  it('supports all 34 musical keys and rejects invalid key strings', () => {
+    expect(MUSICAL_KEYS).toHaveLength(34);
+    expect(MusicalKeySchema.safeParse('C#m').success).toBe(true);
+    expect(MusicalKeySchema.safeParse('Bb').success).toBe(true);
+    expect(MusicalKeySchema.safeParse('H').success).toBe(false);
+    expect(MusicalKeySchema.safeParse('G7sus4').success).toBe(false);
+  });
+
+  it('slugifies pt-BR worship tag names accurately', () => {
+    expect(slugifyWorshipTagName('Adoração / Lenta')).toBe('adoracao-lenta');
+    expect(slugifyWorshipTagName('Celebração')).toBe('celebracao');
+    expect(slugifyWorshipTagName('Santa Ceia')).toBe('santa-ceia');
+    expect(slugifyWorshipTagName('Morte de Cristo')).toBe('morte-de-cristo');
+    expect(CreateWorshipSongTagSchema.safeParse({ name: '   !!!   ' }).success).toBe(false);
+  });
+
+  it('validates CreateWorshipSongSchema including openingLine, http(s) URLs and deduplication', () => {
+    const parsed = CreateWorshipSongSchema.parse({
+      title: '  Quão Grande É o Meu Deus  ',
+      artist: '  ',
+      openingLine: '  Com esplendor de um Rei, vestido em majestade  ',
+      defaultKey: 'A',
+      frequentKeys: ['A', 'G', 'A', 'F#m'],
+      chordChartUrl: 'https://docs.google.com/document/d/cifra',
+      referenceUrl: 'http://youtube.com/watch?v=123',
+      lyrics: 'Com esplendor de um Rei...',
+      notes: '  ',
+      tagIds: [TAG_ID_1, TAG_ID_1],
+    });
+
+    expect(parsed.title).toBe('Quão Grande É o Meu Deus');
+    expect(parsed.artist).toBeNull();
+    expect(parsed.openingLine).toBe('Com esplendor de um Rei, vestido em majestade');
+    expect(parsed.frequentKeys).toEqual(['A', 'G', 'F#m']);
+    expect(parsed.notes).toBeNull();
+    expect(parsed.tagIds).toEqual([TAG_ID_1]);
+
+    expect(
+      CreateWorshipSongSchema.safeParse({
+        title: 'Música Teste',
+        chordChartUrl: 'javascript:alert(1)',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateWorshipSongSchema.safeParse({
+        title: 'Música Teste',
+        referenceUrl: 'ftp://files.local/audio.mp3',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateWorshipSongSchema.safeParse({
+        title: 'Música Teste',
+        openingLine: 'x'.repeat(241),
+      }).success,
+    ).toBe(false);
+
+    expect(
+      UpdateWorshipSongSchema.parse({
+        openingLine: '',
+        isActive: false,
+      }),
+    ).toEqual({
+      openingLine: null,
+      isActive: false,
+    });
+  });
+
+  it('parses query booleans and integers explicitly without coercion pitfalls', () => {
+    expect(ListWorshipSongsQuerySchema.parse({ isActive: 'false', search: ' rei ' })).toEqual({
+      isActive: false,
+      search: 'rei',
+    });
+    expect(ListWorshipSongsQuerySchema.parse({ isActive: 'true' })).toEqual({
+      isActive: true,
+    });
+    expect(ListWorshipSongsQuerySchema.safeParse({ isActive: '1' }).success).toBe(false);
+
+    expect(ListRepertoireServicesQuerySchema.parse({ year: '2026', month: '5' })).toEqual({
+      year: 2026,
+      month: 5,
+    });
+    expect(ListRepertoireServicesQuerySchema.safeParse({ month: '13' }).success).toBe(false);
+  });
+
+  it('validates AddRepertoireItemSchema and rejects duplicate itemIds in ReorderRepertoireItemsSchema', () => {
+    expect(
+      AddRepertoireItemSchema.parse({
+        songId: SONG_ID_1,
+        musicalKey: '',
+        ministerTeamMemberId: '',
+        notes: '  Começar só piano  ',
+      }),
+    ).toEqual({
+      songId: SONG_ID_1,
+      musicalKey: null,
+      ministerTeamMemberId: null,
+      notes: 'Começar só piano',
+    });
+
+    expect(
+      ReorderRepertoireItemsSchema.safeParse({
+        itemIds: [ITEM_ID_1, ITEM_ID_2],
+      }).success,
+    ).toBe(true);
+
+    expect(
+      ReorderRepertoireItemsSchema.safeParse({
+        itemIds: [ITEM_ID_1, ITEM_ID_1],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      ReorderRepertoireItemsSchema.safeParse({
+        itemIds: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('suggests keys in deterministic priority: MINISTER_MEMORY -> SONG_DEFAULT -> FREQUENT_KEY -> NONE', () => {
+    const song = {
+      defaultKey: 'G' as const,
+      frequentKeys: ['A', 'Bb'] as Array<'A' | 'Bb'>,
+      ministerKeys: [{ ministerTeamMemberId: MINISTER_ID_1, preferredKey: 'E' as const }],
+    };
+
+    expect(suggestKeyForSongAndMinister(song, MINISTER_ID_1)).toEqual({
+      suggestedKey: 'E',
+      source: WorshipKeySuggestionSource.MINISTER_MEMORY,
+    });
+
+    expect(suggestKeyForSongAndMinister(song, MINISTER_ID_2)).toEqual({
+      suggestedKey: 'G',
+      source: WorshipKeySuggestionSource.SONG_DEFAULT,
+    });
+
+    expect(
+      suggestKeyForSongAndMinister(
+        { defaultKey: null, frequentKeys: ['A', 'Bb'], ministerKeys: [] },
+        MINISTER_ID_2,
+      ),
+    ).toEqual({
+      suggestedKey: 'A',
+      source: WorshipKeySuggestionSource.FREQUENT_KEY,
+    });
+
+    expect(
+      suggestKeyForSongAndMinister({ defaultKey: null, frequentKeys: [], ministerKeys: [] }, null),
+    ).toEqual({
+      suggestedKey: null,
+      source: WorshipKeySuggestionSource.NONE,
+    });
+  });
+
+  it('formats service repertoire for WhatsApp without including full lyrics', () => {
+    const detail: WorshipServiceRepertoireDetailDto = {
+      serviceId: SERVICE_ID,
+      scheduleId: SCHEDULE_ID,
+      year: 2026,
+      month: 5,
+      scheduleStatus: WorshipScheduleStatus.PUBLISHED,
+      title: 'Culto Domingo Noite',
+      serviceDate: '2026-05-03',
+      startTime: '19:00',
+      notes: 'Santa Ceia',
+      ministers: [
+        {
+          teamMemberId: MINISTER_ID_1,
+          personId: PERSON_ID_1,
+          memberName: 'Ana Paula',
+        },
+      ],
+      canEdit: true,
+      songRepetitionsBySongId: {},
+      items: [
+        {
+          id: ITEM_ID_2,
+          serviceId: SERVICE_ID,
+          songId: SONG_ID_2,
+          position: 2,
+          title: 'Santo Pra Sempre',
+          artist: null,
+          openingLine: 'As muitas gerações rendidas...',
+          musicalKey: null,
+          defaultKey: 'G',
+          frequentKeys: ['G'],
+          chordChartUrl: null,
+          referenceUrl: 'https://youtube.com/watch?v=abc',
+          hasLyrics: true,
+          notes: null,
+          ministerTeamMemberId: MINISTER_ID_1,
+          ministerName: 'Ana Paula',
+          tags: [],
+          recentRepetitions: [],
+        },
+        {
+          id: ITEM_ID_1,
+          serviceId: SERVICE_ID,
+          songId: SONG_ID_1,
+          position: 1,
+          title: 'A Casa É Sua',
+          artist: 'Casa Worship',
+          openingLine: 'Você é bem-vindo aqui...',
+          musicalKey: 'G',
+          defaultKey: 'G',
+          frequentKeys: ['G', 'A'],
+          chordChartUrl: 'https://docs.google.com/cifra-casa',
+          referenceUrl: 'https://youtube.com/watch?v=xyz',
+          hasLyrics: true,
+          notes: 'Começar só voz e teclado',
+          ministerTeamMemberId: MINISTER_ID_1,
+          ministerName: 'Ana Paula',
+          tags: [],
+          recentRepetitions: [],
+        },
+      ],
+    };
+
+    const output = formatRepertoireForWhatsApp(detail);
+    expect(output).toContain('*Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*');
+    expect(output).toContain('Ministro(s): Ana Paula');
+    expect(output).toContain('_Obs. do culto: Santa Ceia_');
+    expect(output).toContain('1. *A Casa É Sua* — Casa Worship (Tom: G)');
+    expect(output).toContain('   Cifra: https://docs.google.com/cifra-casa');
+    expect(output).toContain('   Referência: https://youtube.com/watch?v=xyz');
+    expect(output).toContain('   Obs.: Começar só voz e teclado');
+    expect(output).toContain('2. *Santo Pra Sempre*');
+    expect(output).toContain('   Referência: https://youtube.com/watch?v=abc');
+    expect(output).not.toContain('LETRA COMPLETA');
+
+    const emptyOutput = formatRepertoireForWhatsApp({
+      ...detail,
+      ministers: [],
+      notes: null,
+      items: [],
+    });
+    expect(emptyOutput).toContain('_Nenhuma música cadastrada ainda._');
+  });
+});
