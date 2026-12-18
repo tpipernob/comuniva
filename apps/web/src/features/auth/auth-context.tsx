@@ -77,9 +77,25 @@ export interface AuthProviderProps {
   children: ReactNode;
   authClient?: AuthClient;
   apiClient?: ApiClient;
+  meRetryDelayMs?: number;
 }
 
-export function AuthProvider({ children, authClient, apiClient }: AuthProviderProps) {
+function shouldRetryAuthMe(failureCount: number, error: unknown): boolean {
+  if (failureCount >= 10) {
+    return false;
+  }
+  if (error instanceof ApiClientError && error.status < 500) {
+    return false;
+  }
+  return true;
+}
+
+export function AuthProvider({
+  children,
+  authClient,
+  apiClient,
+  meRetryDelayMs = 5000,
+}: AuthProviderProps) {
   const queryClient = useQueryClient();
 
   const resolvedAuthClient = useMemo(() => authClient ?? getSupabaseClient().auth, [authClient]);
@@ -135,7 +151,8 @@ export function AuthProvider({ children, authClient, apiClient }: AuthProviderPr
     queryKey: ['auth', 'me', accessToken],
     queryFn: () => resolvedApiClient.get('/auth/me', AuthSessionDtoSchema),
     enabled: supabaseReady && Boolean(accessToken),
-    retry: false,
+    retry: shouldRetryAuthMe,
+    retryDelay: meRetryDelayMs,
   });
 
   const signOut = useCallback(async () => {

@@ -22,7 +22,11 @@ export function AuthCallbackPage() {
 
   const code = searchParams.get('code');
   const hashParams = useMemo(() => parseHashParams(location.hash), [location.hash]);
-  const hasHashToken = Boolean(hashParams.get('access_token'));
+  const hasHashToken = Boolean(
+    hashParams.get('access_token') ||
+      (typeof window !== 'undefined' &&
+        parseHashParams(window.location.hash).get('access_token')),
+  );
 
   const urlError = searchParams.get('error') ?? hashParams.get('error');
   const urlErrorDescription =
@@ -31,6 +35,21 @@ export function AuthCallbackPage() {
   const exchangedCodeRef = useRef<string | null>(null);
   const [isExchanging, setIsExchanging] = useState(Boolean(code && !urlError));
   const [exchangeError, setExchangeError] = useState<string | null>(null);
+  const [fallbackToLogin, setFallbackToLogin] = useState(false);
+
+  useEffect(() => {
+    if (status !== 'unauthenticated' || isExchanging || urlError) {
+      setFallbackToLogin(false);
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      setFallbackToLogin(true);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [status, isExchanging, urlError]);
 
   useEffect(() => {
     if (!code || urlError || exchangedCodeRef.current === code) {
@@ -112,7 +131,7 @@ export function AuthCallbackPage() {
     return <AuthErrorCard onSignedOut={() => navigate('/login', { replace: true })} />;
   }
 
-  if (status === 'unauthenticated' && !code && !hasHashToken && !isExchanging) {
+  if (status === 'unauthenticated' && (( !code && !hasHashToken && !isExchanging ) || fallbackToLogin)) {
     return <Navigate to="/login" replace />;
   }
 

@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,6 +10,17 @@ export interface AuthLoadingScreenProps {
 }
 
 export function AuthLoadingScreen({ message = 'Verificando sua sessão...' }: AuthLoadingScreenProps) {
+  const [showWakeHint, setShowWakeHint] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setShowWakeHint(true);
+    }, 4000);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, []);
+
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
       <div
@@ -19,6 +30,11 @@ export function AuthLoadingScreen({ message = 'Verificando sua sessão...' }: Au
       >
         <Loader2 className="h-6 w-6 animate-spin text-primary" aria-hidden="true" />
         <p className="text-sm font-medium text-ink">{message}</p>
+        {showWakeHint ? (
+          <p className="text-xs leading-relaxed text-muted">
+            Se o servidor estava em espera, o primeiro acesso pode levar até 1 minuto...
+          </p>
+        ) : null}
       </div>
     </main>
   );

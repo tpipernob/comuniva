@@ -200,4 +200,40 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
 
     expect(await screen.findByText('Ministério de Louvor')).toBeInTheDocument();
   });
+
+  it('retries transient 503/network cold-start errors on /auth/me and authenticates once API recovers', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({
+      user: {
+        id: '550e8400-e29b-41d4-a716-446655440030',
+        email: 'membro@igreja.com',
+        name: 'Lucas Teclado',
+        avatarUrl: null,
+      },
+    });
+    let attempts = 0;
+    const fakeApi = createFakeApiClient(async (path) => {
+      if (path === '/auth/me') {
+        attempts += 1;
+        if (attempts === 1) {
+          throw new ApiClientError(503, ErrorCode.INTERNAL_ERROR, 'Waking up');
+        }
+        if (attempts === 2) {
+          throw new TypeError('Failed to fetch');
+        }
+        return sessionDto as never;
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+
+    renderAuthApp({
+      initialEntries: ['/'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+      meRetryDelayMs: 10,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Olá, Lucas Teclado' })).toBeInTheDocument();
+    expect(attempts).toBe(3);
+  });
 });

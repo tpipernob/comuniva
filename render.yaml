@@ -14,7 +14,7 @@ services:
       - key: ENABLE_SWAGGER
         value: "false"
       - key: RUN_MIGRATIONS_ON_START
-        value: "true"
+        value: "false"
       - key: DEFAULT_CHURCH_TIMEZONE
         value: America/Sao_Paulo
       - key: CORS_ORIGINS

@@ -156,12 +156,14 @@ export interface RenderAuthAppOptions {
   initialEntries?: string[];
   authClient: AuthClient;
   apiClient: ApiClient;
+  meRetryDelayMs?: number;
 }
 
 export function renderAuthApp({
   initialEntries = ['/'],
   authClient,
   apiClient,
+  meRetryDelayMs,
 }: RenderAuthAppOptions) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -175,7 +177,11 @@ export function renderAuthApp({
   return render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={initialEntries}>
-        <AuthProvider authClient={authClient} apiClient={apiClient}>
+        <AuthProvider
+          authClient={authClient}
+          apiClient={apiClient}
+          {...(meRetryDelayMs !== undefined ? { meRetryDelayMs } : {})}
+        >
           <AppRoutes />
         </AuthProvider>
       </MemoryRouter>
