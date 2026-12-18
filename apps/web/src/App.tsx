@@ -19,6 +19,8 @@ export function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/people" element={<PeoplePage />} />
         <Route path="/worship/team" element={<WorshipTeamPage />} />
+        <Route path="/worship/team/me" element={<Navigate to="/worship/team" replace />} />
+        <Route path="/me" element={<Navigate to="/worship/team" replace />} />
         <Route path="/worship/schedules" element={<WorshipSchedulingPage />} />
         <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
         <Route path="/profile" element={<MyProfilePage />} />

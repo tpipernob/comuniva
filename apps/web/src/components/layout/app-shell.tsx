@@ -1,6 +1,6 @@
 import { ChurchRole } from '@comuniva/shared';
-import { Calendar, Home, ListMusic, LogOut, Music, UserCircle, Users } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Calendar, Home, ListMusic, LogOut, Menu, Music, UserCircle, Users, X } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
@@ -13,8 +13,33 @@ export interface AppShellProps {
 export function AppShell({ children }: AppShellProps) {
   const { church, role, signOut } = useAuth();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const canManagePeople = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+
+  const navItems = [
+    { to: '/', label: 'Início', icon: Home, end: true },
+    ...(canManagePeople ? [{ to: '/people', label: 'Pessoas', icon: Users, end: false }] : []),
+    { to: '/worship/team', label: 'Louvor', icon: Music, end: false },
+    { to: '/worship/schedules', label: 'Escalas', icon: Calendar, end: false },
+    { to: '/worship/repertoire', label: 'Repertório', icon: ListMusic, end: false },
+    { to: '/profile', label: 'Meu Perfil', icon: UserCircle, end: false },
+  ];
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsMobileMenuOpen(false);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isMobileMenuOpen]);
 
   async function handleSignOut() {
     setIsSigningOut(true);
@@ -42,113 +67,66 @@ export function AppShell({ children }: AppShellProps) {
             </div>
           </div>
 
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={isSigningOut}
-            onClick={() => {
-              void handleSignOut();
-            }}
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-            <span>{isSigningOut ? 'Saindo...' : 'Sair'}</span>
-          </Button>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-9 px-0 md:hidden"
+              aria-label={isMobileMenuOpen ? 'Fechar menu de navegação' : 'Abrir menu de navegação'}
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="primary-navigation"
+              onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+            >
+              {isMobileMenuOpen ? (
+                <X className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Menu className="h-4 w-4" aria-hidden="true" />
+              )}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={isSigningOut}
+              onClick={() => {
+                void handleSignOut();
+              }}
+            >
+              <LogOut className="h-4 w-4" aria-hidden="true" />
+              <span>{isSigningOut ? 'Saindo...' : 'Sair'}</span>
+            </Button>
+          </div>
         </div>
 
-        <nav aria-label="Navegação principal" className="border-t border-border bg-surface px-4">
-          <div className="mx-auto flex max-w-3xl items-center gap-1 overflow-x-auto">
-            <NavLink
-              to="/"
-              end
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
-                  isActive
-                    ? 'border-primary font-medium text-primary'
-                    : 'border-transparent text-muted hover:text-ink',
-                )
-              }
-            >
-              <Home className="h-4 w-4" aria-hidden="true" />
-              <span>Início</span>
-            </NavLink>
-
-            {canManagePeople ? (
+        <nav
+          id="primary-navigation"
+          aria-label="Navegação principal"
+          className={cn(
+            'border-t border-border bg-surface px-4',
+            isMobileMenuOpen ? 'block' : 'hidden md:block',
+          )}
+        >
+          <div className="mx-auto grid max-w-3xl grid-cols-2 gap-1.5 py-2 md:flex md:items-center md:gap-1 md:py-0">
+            {navItems.map(({ to, label, icon: Icon, end }) => (
               <NavLink
-                to="/people"
+                key={to}
+                to={to}
+                end={end}
+                onClick={() => setIsMobileMenuOpen(false)}
                 className={({ isActive }) =>
                   cn(
-                    'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
+                    'inline-flex min-h-11 shrink-0 items-center gap-2 rounded-md px-3 text-sm transition-colors md:rounded-none md:border-b-2 md:bg-transparent md:hover:bg-transparent',
                     isActive
-                      ? 'border-primary font-medium text-primary'
-                      : 'border-transparent text-muted hover:text-ink',
+                      ? 'bg-primary/10 font-medium text-primary md:border-primary'
+                      : 'text-muted hover:bg-surface-muted hover:text-ink md:border-transparent',
                   )
                 }
               >
-                <Users className="h-4 w-4" aria-hidden="true" />
-                <span>Pessoas</span>
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>{label}</span>
               </NavLink>
-            ) : null}
-
-            <NavLink
-              to="/worship/team"
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
-                  isActive
-                    ? 'border-primary font-medium text-primary'
-                    : 'border-transparent text-muted hover:text-ink',
-                )
-              }
-            >
-              <Music className="h-4 w-4" aria-hidden="true" />
-              <span>Louvor</span>
-            </NavLink>
-
-            <NavLink
-              to="/worship/schedules"
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
-                  isActive
-                    ? 'border-primary font-medium text-primary'
-                    : 'border-transparent text-muted hover:text-ink',
-                )
-              }
-            >
-              <Calendar className="h-4 w-4" aria-hidden="true" />
-              <span>Escalas</span>
-            </NavLink>
-
-            <NavLink
-              to="/worship/repertoire"
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
-                  isActive
-                    ? 'border-primary font-medium text-primary'
-                    : 'border-transparent text-muted hover:text-ink',
-                )
-              }
-            >
-              <ListMusic className="h-4 w-4" aria-hidden="true" />
-              <span>Repertório</span>
-            </NavLink>
-
-            <NavLink
-              to="/profile"
-              className={({ isActive }) =>
-                cn(
-                  'inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm transition-colors',
-                  isActive
-                    ? 'border-primary font-medium text-primary'
-                    : 'border-transparent text-muted hover:text-ink',
-                )
-              }
-            >
-              <UserCircle className="h-4 w-4" aria-hidden="true" />
-              <span>Meu Perfil</span>
-            </NavLink>
+            ))}
           </div>
         </nav>
       </header>

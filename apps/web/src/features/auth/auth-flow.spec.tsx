@@ -89,11 +89,7 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('naoverificado@igreja.com'));
     const fakeApi = createFakeApiClient(async () => {
-      throw new ApiClientError(
-        403,
-        ErrorCode.EMAIL_NOT_VERIFIED,
-        'E-mail ainda não verificado.',
-      );
+      throw new ApiClientError(403, ErrorCode.EMAIL_NOT_VERIFIED, 'E-mail ainda não verificado.');
     });
 
     renderAuthApp({
@@ -137,16 +133,17 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
       fakeAuth.triggerAuthChange('SIGNED_IN', supabaseSession);
       return { data: { session: supabaseSession }, error: null };
     });
-    const fakeApi = createFakeApiClient(async () =>
-      createMockAuthSessionDto({
-        user: {
-          id: '550e8400-e29b-41d4-a716-446655440020',
-          email: 'novo@igreja.com',
-          name: 'Novo Membro',
-          avatarUrl: null,
-        },
-        role: ChurchRole.ADMIN,
-      }) as never,
+    const fakeApi = createFakeApiClient(
+      async () =>
+        createMockAuthSessionDto({
+          user: {
+            id: '550e8400-e29b-41d4-a716-446655440020',
+            email: 'novo@igreja.com',
+            name: 'Novo Membro',
+            avatarUrl: null,
+          },
+          role: ChurchRole.ADMIN,
+        }) as never,
     );
 
     renderAuthApp({
@@ -180,5 +177,27 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
     await user.click(screen.getByRole('button', { name: 'Voltar para o login' }));
 
     expect(await screen.findByRole('button', { name: 'Entrar com Google' })).toBeInTheDocument();
+  });
+
+  it('redirects authenticated users from /me to /worship/team', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const fakeApi = createFakeApiClient(async (path) => {
+      if (path === '/auth/me') {
+        return sessionDto as never;
+      }
+      if (path === '/worship-team/me') {
+        return { canManage: false, membership: null } as never;
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+
+    renderAuthApp({
+      initialEntries: ['/me'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    expect(await screen.findByText('Ministério de Louvor')).toBeInTheDocument();
   });
 });
