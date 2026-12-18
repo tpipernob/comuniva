@@ -3,7 +3,7 @@ services:
     name: comuniva-api
     runtime: docker
     plan: free
-    region: virginia
+    region: ohio
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     healthCheckPath: /api/v1/health
