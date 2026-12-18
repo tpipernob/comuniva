@@ -30,12 +30,18 @@ describe('validateEnv', () => {
     });
 
     expect(parsed.PORT).toBe(8080);
-    expect(parsed.CORS_ORIGINS).toEqual([
-      'https://app.comuniva.org',
-      'https://admin.comuniva.org',
-    ]);
+    expect(parsed.CORS_ORIGINS).toEqual(['https://app.comuniva.org', 'https://admin.comuniva.org']);
     expect(parsed.ENABLE_SWAGGER).toBe(false);
     expect(parsed.SUPABASE_JWKS_URL).toBe('https://custom.auth.local/jwks.json');
+  });
+
+  it('normalizes diacritics and casing in DEFAULT_CHURCH_SLUG', () => {
+    const parsed = validateEnv({
+      ...baseEnv,
+      DEFAULT_CHURCH_SLUG: '  Igreja-Missionária-de-Paranavaí  ',
+    });
+
+    expect(parsed.DEFAULT_CHURCH_SLUG).toBe('igreja-missionaria-de-paranavai');
   });
 
   it('throws a clear error when required DATABASE_URL or SUPABASE_URL is missing', () => {

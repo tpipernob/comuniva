@@ -25,7 +25,18 @@ const EnvSchema = z
     SUPABASE_URL: z.string().url('SUPABASE_URL deve ser uma URL válida.'),
     SUPABASE_JWKS_URL: z.string().url('SUPABASE_JWKS_URL deve ser uma URL válida.').optional(),
     DEFAULT_CHURCH_NAME: z.string().trim().min(2).max(120).default('Igreja Local'),
-    DEFAULT_CHURCH_SLUG: z.string().trim().min(2).max(80).default('igreja-local'),
+    DEFAULT_CHURCH_SLUG: z
+      .string()
+      .trim()
+      .min(2)
+      .max(80)
+      .default('igreja-local')
+      .transform((value) =>
+        value
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase(),
+      ),
     DEFAULT_CHURCH_TIMEZONE: z.string().trim().min(1).max(64).default('America/Sao_Paulo'),
     SEED_ADMIN_EMAIL: z.string().email().optional(),
     SEED_ADMIN_NAME: z.string().trim().min(1).max(120).default('Administrador'),

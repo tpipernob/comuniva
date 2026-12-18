@@ -201,6 +201,7 @@ model WorshipMemberSkill {
   @@unique([teamMemberId, functionId])
   @@index([churchId, functionId, priority])
   @@index([teamMemberId])
+  @@index([functionId])
   @@map("worship_member_skills")
 }
 
@@ -367,6 +368,7 @@ model WorshipScheduleConstraint {
   createdByUser    User?                   @relation("ConstraintCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
 
   @@index([churchId, scheduleId, teamMemberId])
+  @@index([teamMemberId])
   @@index([scheduleId, type])
   @@index([serviceId])
   @@index([targetTeamMemberId])
@@ -453,6 +455,7 @@ model WorshipSongTagAssignment {
   @@unique([songId, tagId])
   @@index([churchId, tagId])
   @@index([songId])
+  @@index([tagId])
   @@map("worship_song_tag_assignments")
 }
 
@@ -473,6 +476,7 @@ model WorshipSongMinisterKey {
   @@unique([songId, ministerTeamMemberId])
   @@index([churchId, ministerTeamMemberId])
   @@index([songId])
+  @@index([ministerTeamMemberId])
   @@map("worship_song_minister_keys")
 }
 
@@ -498,6 +502,7 @@ model WorshipServiceRepertoireItem {
   @@unique([serviceId, songId])
   @@index([churchId, serviceId, position])
   @@index([churchId, songId])
+  @@index([songId])
   @@index([ministerTeamMemberId])
   @@index([createdByUserId])
   @@map("worship_service_repertoire_items")
