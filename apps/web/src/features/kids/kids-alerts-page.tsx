@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { HolyricsStatusBanner } from './holyrics-status-banner';
 import {
   KIDS_ALERT_REASON_LABELS,
   KIDS_ALERT_STATUS_LABELS,
@@ -159,6 +160,7 @@ export function KidsAlertsPage() {
 
       {canView ? (
         <>
+          <HolyricsStatusBanner enabled={canView} />
           {feedback ? <Alert variant={feedback.variant}>{feedback.message}</Alert> : null}
 
           <div className="flex items-center gap-2">

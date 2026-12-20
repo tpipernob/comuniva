@@ -6,6 +6,7 @@ import { GlobalExceptionFilter } from './common/errors/global-exception.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.schema';
+import { HolyricsBridgeModule } from './modules/holyrics-bridge/holyrics-bridge.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { KidsCheckinModule } from './modules/kids-checkin/kids-checkin.module';
 import { PeopleModule } from './modules/people/people.module';
@@ -23,6 +24,7 @@ import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
     IdentityModule,
     PeopleModule,
     KidsCheckinModule,
+    HolyricsBridgeModule,
     WorshipTeamModule,
     WorshipSchedulingModule,
     WorshipRepertoireModule,

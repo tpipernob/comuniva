@@ -1485,7 +1485,15 @@ export class KidsCheckinService {
         displayedBySource: 'HOLYRICS_BRIDGE',
       },
     });
-    return result.count > 0;
+    if (result.count > 0) {
+      return true;
+    }
+
+    const existing = await this.prisma.kidsParentAlert.findFirst({
+      where: { id: alertId, churchId },
+      select: { status: true },
+    });
+    return existing !== null;
   }
 
   // --- Internal helpers ---

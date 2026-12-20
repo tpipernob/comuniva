@@ -1,5 +1,7 @@
 import {
   ChurchRole,
+  HolyricsBridgeConnectionState,
+  HolyricsTargetStatus,
   KidsAlertDisplayMode,
   KidsAlertStatus,
   KidsTeamRole,
@@ -70,6 +72,25 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
         if (path.startsWith('/kids/alerts')) {
           return { data: [MEDIA_ALERT] } as never;
         }
+        if (path === '/holyrics-bridge/status') {
+          return {
+            overallState: HolyricsBridgeConnectionState.ONLINE,
+            activeCount: 1,
+            onlineCount: 1,
+            bridges: [
+              {
+                id: '550e8400-e29b-41d4-a716-446655440070',
+                name: 'PC Projeção',
+                connectionState: HolyricsBridgeConnectionState.ONLINE,
+                lastSeenAt: '2026-12-20T12:40:00.000Z',
+                lastHolyricsStatus: HolyricsTargetStatus.CONNECTED,
+                lastErrorMessage: null,
+                agentVersion: '0.1.0',
+              },
+            ],
+            serverTime: '2026-12-20T12:40:05.000Z',
+          } as never;
+        }
         throw new Error(`Unexpected GET ${path}`);
       }) as ApiClient['get'],
       post: vi.fn(),
@@ -87,6 +108,7 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
     expect(
       await screen.findByText('Ministério Infantil (Jardim) — Código #04, favor comparecer'),
     ).toBeInTheDocument();
+    expect(await screen.findByText('Telão Holyrics: Conectado')).toBeInTheDocument();
     expect(screen.queryByText(/Uso interno/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
 

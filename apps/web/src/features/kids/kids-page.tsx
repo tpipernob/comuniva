@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { getTodayIsoLocal } from '@/features/people/people-helpers';
 import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
+import { HolyricsBridgeSection } from './holyrics-bridge-section';
 import {
   KIDS_ALERT_DISPLAY_MODE_LABELS,
   KIDS_SESSION_STATUS_LABELS,
@@ -679,6 +680,8 @@ export function KidsPage() {
                   </CardContent>
                 </Card>
               ) : null}
+
+              {canEditSettings ? <HolyricsBridgeSection /> : null}
 
               <Card>
                 <CardHeader>

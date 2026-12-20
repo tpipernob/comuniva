@@ -233,6 +233,7 @@ describe('KidsPage (/kids)', () => {
         if (path === '/kids/rooms') return { data: [ROOM] } as never;
         if (path === `/kids/sessions/${SESSION_ID}`) return DETAIL as never;
         if (path === '/kids/team') return { members: [], eligiblePeople: [] } as never;
+        if (path === '/holyrics-bridge') return { data: [] } as never;
         if (path === '/kids/settings') {
           return {
             churchId: CHURCH_ID,

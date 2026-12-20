@@ -1,4 +1,5 @@
 export * from './errors';
+export * from './holyrics-bridge';
 export * from './identity';
 export * from './kids-checkin';
 export * from './pagination';

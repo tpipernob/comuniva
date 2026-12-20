@@ -72,6 +72,8 @@ model Church {
   kidsCheckinSessions              KidsCheckinSession[]
   kidsCheckins                     KidsCheckin[]
   kidsParentAlerts                 KidsParentAlert[]
+  holyricsBridges                  HolyricsBridge[]
+  holyricsBridgeTestAlerts         HolyricsBridgeTestAlert[]
 
   @@map("churches")
 }
@@ -96,6 +98,8 @@ model User {
   checkedOutKids            KidsCheckin[]                    @relation("KidsCheckinCheckedOutByUser")
   triggeredKidsAlerts       KidsParentAlert[]                @relation("KidsAlertTriggeredByUser")
   resolvedKidsAlerts        KidsParentAlert[]                @relation("KidsAlertResolvedByUser")
+  createdHolyricsBridges    HolyricsBridge[]                 @relation("HolyricsBridgeCreatedByUser")
+  requestedHolyricsTests    HolyricsBridgeTestAlert[]        @relation("HolyricsTestAlertRequestedByUser")
 
   @@map("users")
 }
@@ -811,4 +815,66 @@ model KidsParentAlert {
   @@index([triggeredByUserId])
   @@index([resolvedByUserId])
   @@map("kids_parent_alerts")
+}
+
+enum HolyricsTargetStatus {
+  UNKNOWN
+  CONNECTED
+  UNREACHABLE
+
+  @@map("holyrics_target_status")
+}
+
+enum HolyricsTestAlertStatus {
+  PENDING
+  DISPLAYED
+  EXPIRED
+
+  @@map("holyrics_test_alert_status")
+}
+
+model HolyricsBridge {
+  id                 String               @id @default(uuid()) @db.Uuid
+  churchId           String               @map("church_id") @db.Uuid
+  name               String               @db.VarChar(80)
+  tokenPrefix        String               @map("token_prefix") @db.VarChar(20)
+  tokenHash          String               @unique @map("token_hash") @db.VarChar(64)
+  isActive           Boolean              @default(true) @map("is_active")
+  lastSeenAt         DateTime?            @map("last_seen_at") @db.Timestamptz(6)
+  lastHolyricsStatus HolyricsTargetStatus @default(UNKNOWN) @map("last_holyrics_status")
+  lastErrorMessage   String?              @map("last_error_message") @db.VarChar(240)
+  agentVersion       String?              @map("agent_version") @db.VarChar(32)
+  createdByUserId    String?              @map("created_by_user_id") @db.Uuid
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church                    @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  createdByUser User?                     @relation("HolyricsBridgeCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  testAlerts    HolyricsBridgeTestAlert[]
+
+  @@index([churchId, isActive, name])
+  @@index([createdByUserId])
+  @@map("holyrics_bridges")
+}
+
+model HolyricsBridgeTestAlert {
+  id                String                  @id @default(uuid()) @db.Uuid
+  churchId          String                  @map("church_id") @db.Uuid
+  bridgeId          String                  @map("bridge_id") @db.Uuid
+  displayMessage    String                  @map("display_message") @db.VarChar(240)
+  durationSeconds   Int                     @default(15) @map("duration_seconds")
+  status            HolyricsTestAlertStatus @default(PENDING)
+  requestedByUserId String?                 @map("requested_by_user_id") @db.Uuid
+  displayedAt       DateTime?               @map("displayed_at") @db.Timestamptz(6)
+  expiresAt         DateTime                @map("expires_at") @db.Timestamptz(6)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  church          Church         @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  bridge          HolyricsBridge @relation(fields: [bridgeId], references: [id], onDelete: Cascade)
+  requestedByUser User?          @relation("HolyricsTestAlertRequestedByUser", fields: [requestedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, bridgeId, status, expiresAt])
+  @@index([bridgeId])
+  @@index([requestedByUserId])
+  @@map("holyrics_bridge_test_alerts")
 }
