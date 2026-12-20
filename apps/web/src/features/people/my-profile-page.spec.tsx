@@ -1,5 +1,13 @@
-import { ChurchRole, ErrorCode, PersonGender, type MyPersonProfileDto } from '@comuniva/shared';
-import { screen, waitFor } from '@testing-library/react';
+import {
+  ChurchRole,
+  ErrorCode,
+  GuardianRelationship,
+  PersonAffiliation,
+  PersonGender,
+  type MyDependentDto,
+  type MyPersonProfileDto,
+} from '@comuniva/shared';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -26,6 +34,8 @@ function makeProfile(overrides: Partial<MyPersonProfileDto> = {}): MyPersonProfi
     fullName: 'Maria Silva',
     displayName: 'Mari',
     gender: PersonGender.FEMALE,
+    birthDate: null,
+    affiliation: PersonAffiliation.CHURCH,
     email: 'membro@igreja.com',
     phone: '(11) 98888-7777',
     isActive: true,
@@ -51,6 +61,7 @@ describe('MyProfilePage (/profile)', () => {
       get: vi.fn(async (path) => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: null } as never;
+        if (path === '/people/me/dependents') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: postMock as ApiClient['post'],
@@ -95,6 +106,7 @@ describe('MyProfilePage (/profile)', () => {
           displayName: 'Mari',
           phone: '(11) 99999-1111',
           gender: PersonGender.FEMALE,
+          birthDate: null,
         },
         expect.anything(),
       );
@@ -119,6 +131,7 @@ describe('MyProfilePage (/profile)', () => {
       get: vi.fn(async (path) => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: initial } as never;
+        if (path === '/people/me/dependents') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: vi.fn(async () => {
@@ -160,6 +173,7 @@ describe('MyProfilePage (/profile)', () => {
           displayName: 'Mariana',
           phone: '(11) 97777-0000',
           gender: PersonGender.FEMALE,
+          birthDate: null,
         },
         expect.anything(),
       );
@@ -205,6 +219,7 @@ describe('MyProfilePage (/profile)', () => {
       get: vi.fn(async (path) => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: null } as never;
+        if (path === '/people/me/dependents') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: vi.fn(async () => {
@@ -236,5 +251,127 @@ describe('MyProfilePage (/profile)', () => {
         'Já existe um cadastro inativo com este e-mail. Procure a liderança para reativá-lo.',
       ),
     ).toBeInTheDocument();
+  });
+
+  it('lists dependents with coGuardians, handles POSSIBLE_DUPLICATE_DEPENDENT confirmation, and edits a dependent', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const profile = makeProfile();
+
+    const CHILD_ID = '550e8400-e29b-41d4-a716-446655440050';
+    const existingChild: MyDependentDto = {
+      linkId: '550e8400-e29b-41d4-a716-446655440090',
+      dependentPersonId: CHILD_ID,
+      fullName: 'Pedro Henrique Silva',
+      displayName: 'Pedrinho',
+      birthDate: '2020-05-10',
+      gender: PersonGender.MALE,
+      affiliation: PersonAffiliation.CHURCH,
+      isActive: true,
+      relationship: GuardianRelationship.PARENT,
+      isPrimary: true,
+      canPickup: true,
+      coGuardians: [
+        {
+          linkId: '550e8400-e29b-41d4-a716-446655440091',
+          guardianPersonId: '550e8400-e29b-41d4-a716-446655440060',
+          fullName: 'Carlos Silva',
+          displayName: 'Carlão',
+          phone: '11999991111',
+          relationship: GuardianRelationship.PARENT,
+          isPrimary: true,
+          canPickup: true,
+        },
+      ],
+    };
+
+    const postMock = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiClientError(
+          409,
+          ErrorCode.CONFLICT,
+          'Encontramos um cadastro com a mesma data de nascimento e nome semelhante nesta igreja.',
+          { reason: 'POSSIBLE_DUPLICATE_DEPENDENT' },
+        ),
+      )
+      .mockResolvedValueOnce({
+        ...existingChild,
+        dependentPersonId: '550e8400-e29b-41d4-a716-446655440055',
+        fullName: 'Lucas Silva',
+        displayName: null,
+        coGuardians: [],
+      });
+
+    const patchMock = vi.fn(async () => ({ ...existingChild, displayName: 'Pedro' }));
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/people/me') return { person: profile } as never;
+        if (path === '/people/me/dependents') return { data: [existingChild] } as never;
+        throw new Error(`Unexpected GET ${path}`);
+      }),
+      post: postMock as ApiClient['post'],
+      patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/profile'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('Meus Filhos e Dependentes')).toBeInTheDocument();
+    expect(await screen.findByText('Pedro Henrique Silva')).toBeInTheDocument();
+    expect(screen.getByText('Também vinculado a: Carlão')).toBeInTheDocument();
+
+    // Add child -> trigger POSSIBLE_DUPLICATE_DEPENDENT -> confirmNotDuplicate: true
+    await user.click(screen.getByRole('button', { name: 'Adicionar filho(a)' }));
+    await user.type(
+      screen.getByLabelText('Nome completo', { selector: '#dependent-full-name' }),
+      'Lucas Silva',
+    );
+    await user.type(
+      screen.getByLabelText('Data de nascimento', { selector: '#dependent-birth-date' }),
+      '2021-03-10',
+    );
+    await user.click(screen.getByRole('button', { name: 'Adicionar dependente' }));
+
+    expect(await screen.findByText('Possível cadastro já existente')).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole('button', { name: 'É outra criança, cadastrar mesmo assim' }),
+    );
+    await waitFor(() => {
+      expect(postMock).toHaveBeenLastCalledWith(
+        '/people/me/dependents',
+        expect.objectContaining({
+          fullName: 'Lucas Silva',
+          birthDate: '2021-03-10',
+          confirmNotDuplicate: true,
+        }),
+        expect.anything(),
+      );
+    });
+    expect(await screen.findByText('Dependente cadastrado com sucesso.')).toBeInTheDocument();
+
+    // Edit existing dependent
+    await user.click(screen.getByRole('button', { name: 'Editar' }));
+    const editDialog = await screen.findByRole('dialog');
+    const displayInput = within(editDialog).getByLabelText('Apelido (como gosta de ser chamado)');
+    await user.clear(displayInput);
+    await user.type(displayInput, 'Pedro');
+    await user.click(within(editDialog).getByRole('button', { name: 'Salvar alterações' }));
+    await waitFor(() => {
+      expect(patchMock).toHaveBeenCalledWith(
+        `/people/me/dependents/${CHILD_ID}`,
+        expect.objectContaining({ displayName: 'Pedro' }),
+        expect.anything(),
+      );
+    });
   });
 });

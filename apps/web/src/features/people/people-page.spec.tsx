@@ -1,10 +1,13 @@
 import {
   ChurchRole,
   ErrorCode,
+  GuardianRelationship,
+  PersonAffiliation,
   PersonGender,
   type LinkableUserDto,
   type PaginatedPeopleResponse,
   type PersonDto,
+  type PersonGuardianDto,
 } from '@comuniva/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,6 +37,8 @@ function makePerson(overrides: Partial<PersonDto> = {}): PersonDto {
     fullName: 'João Pedro Silva',
     displayName: 'JP',
     gender: PersonGender.MALE,
+    birthDate: null,
+    affiliation: PersonAffiliation.CHURCH,
     email: 'jp@igreja.com',
     phone: '(11) 99999-0000',
     notes: 'Toca guitarra e violão',
@@ -150,6 +155,10 @@ describe('PeoplePage (/people)', () => {
     expect(screen.getByText('Conta: jp@igreja.com')).toBeInTheDocument();
     expect(screen.getByText('21 pessoas encontradas')).toBeInTheDocument();
 
+    expect(getMock).toHaveBeenCalledWith(
+      expect.stringContaining('affiliation=CHURCH'),
+      expect.anything(),
+    );
     expect(getMock).toHaveBeenCalledWith(
       expect.stringContaining('isActive=true'),
       expect.anything(),
@@ -336,5 +345,140 @@ describe('PeoplePage (/people)', () => {
       );
     });
     expect(await screen.findByText('João Pedro Silva foi desativada.')).toBeInTheDocument();
+  });
+
+  it('filters by affiliation (CHURCH default → VISITOR → all), displays Visitante badge/age, and manages guardians sheet', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.LEADER });
+
+    const LINK_ID = '550e8400-e29b-41d4-a716-446655440070';
+    const child = makePerson({
+      id: PERSON_2_ID,
+      fullName: 'Pedro Visitante',
+      displayName: null,
+      birthDate: '2020-05-10',
+      affiliation: PersonAffiliation.VISITOR,
+      userId: null,
+      linkedUser: null,
+      email: null,
+      notes: null,
+    });
+    const guardian = makePerson({ id: PERSON_1_ID, fullName: 'Carlos Silva' });
+
+    const guardianLink: PersonGuardianDto = {
+      id: LINK_ID,
+      churchId: CHURCH_ID,
+      dependentPersonId: child.id,
+      guardianPersonId: guardian.id,
+      relationship: GuardianRelationship.PARENT,
+      isPrimary: true,
+      canPickup: true,
+      notes: 'Pai',
+      dependent: {
+        id: child.id,
+        fullName: child.fullName,
+        displayName: child.displayName,
+        gender: child.gender,
+        birthDate: child.birthDate,
+        phone: child.phone,
+        affiliation: child.affiliation,
+        isActive: true,
+      },
+      guardian: {
+        id: guardian.id,
+        fullName: guardian.fullName,
+        displayName: guardian.displayName,
+        gender: guardian.gender,
+        birthDate: guardian.birthDate,
+        phone: guardian.phone,
+        affiliation: guardian.affiliation,
+        isActive: true,
+      },
+      createdAt: '2026-12-19T12:00:00.000Z',
+      updatedAt: '2026-12-19T12:00:00.000Z',
+    };
+
+    let currentLinks: PersonGuardianDto[] = [];
+
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path === `/people/${child.id}/guardians`) {
+        return { guardians: currentLinks, dependents: [] } as never;
+      }
+      if (path.includes('pageSize=100')) {
+        return makePaginated([child, guardian]) as never;
+      }
+      if (path.includes('affiliation=VISITOR')) {
+        return makePaginated([child]) as never;
+      }
+      if (path.startsWith('/people')) {
+        return makePaginated([guardian]) as never;
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const postMock = vi.fn(async (path: string) => {
+      if (path === `/people/${child.id}/guardians`) {
+        currentLinks = [guardianLink];
+        return guardianLink as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const deleteMock = vi.fn(async (path: string) => {
+      if (path === `/people/${child.id}/guardians/${LINK_ID}`) {
+        currentLinks = [];
+        return undefined as never;
+      }
+      throw new Error(`Unexpected DELETE ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: deleteMock as ApiClient['delete'],
+    };
+
+    renderAuthApp({
+      initialEntries: ['/people'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('Carlos Silva')).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Vínculo'), PersonAffiliation.VISITOR);
+    expect(await screen.findByText('Pedro Visitante')).toBeInTheDocument();
+    expect(screen.getByText('Visitante')).toBeInTheDocument();
+    expect(screen.getByText('10/05/2020')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Família' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await user.selectOptions(within(dialog).getByLabelText('Pessoa responsável'), guardian.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Vincular responsável' }));
+
+    expect(
+      await within(dialog).findByText('Responsável vinculado com sucesso.'),
+    ).toBeInTheDocument();
+    expect(postMock).toHaveBeenCalledWith(
+      `/people/${child.id}/guardians`,
+      expect.objectContaining({
+        guardianPersonId: guardian.id,
+        relationship: GuardianRelationship.PARENT,
+        isPrimary: true,
+        canPickup: true,
+      }),
+      expect.anything(),
+    );
+
+    await user.click(
+      within(dialog).getByRole('button', { name: `Desvincular ${guardian.fullName}` }),
+    );
+    expect(await within(dialog).findByText('Vínculo removido com sucesso.')).toBeInTheDocument();
+    expect(deleteMock).toHaveBeenCalledWith(`/people/${child.id}/guardians/${LINK_ID}`);
   });
 });

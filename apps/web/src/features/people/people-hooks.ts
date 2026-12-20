@@ -1,21 +1,32 @@
 import type {
+  CreateMyDependentInput,
   CreateMyPersonProfileInput,
+  CreatePersonGuardianInput,
   CreatePersonInput,
   LinkableUsersQuery,
   ListPeopleQuery,
+  UpdateMyDependentInput,
   UpdateMyPersonProfileInput,
+  UpdatePersonGuardianInput,
   UpdatePersonInput,
 } from '@comuniva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
 import {
+  createMyDependent,
   createMyProfile,
   createPerson,
   getMyProfile,
+  linkPersonGuardian,
   listLinkableUsers,
+  listMyDependents,
   listPeople,
+  listPersonGuardians,
+  unlinkPersonGuardian,
+  updateMyDependent,
   updateMyProfile,
   updatePerson,
+  updatePersonGuardian,
 } from './people-api';
 
 export const peopleKeys = {
@@ -25,6 +36,8 @@ export const peopleKeys = {
   linkableUsers: (query: LinkableUsersQuery) =>
     [...peopleKeys.all, 'linkable-users', query] as const,
   me: () => [...peopleKeys.all, 'me'] as const,
+  myDependents: () => [...peopleKeys.all, 'me', 'dependents'] as const,
+  guardians: (personId: string) => [...peopleKeys.all, 'guardians', personId] as const,
 };
 
 export function usePeopleListQuery(query: Partial<ListPeopleQuery>, enabled = true) {
@@ -50,6 +63,24 @@ export function useMyProfileQuery() {
   return useQuery({
     queryKey: peopleKeys.me(),
     queryFn: () => getMyProfile(apiClient),
+  });
+}
+
+export function useMyDependentsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.myDependents(),
+    queryFn: () => listMyDependents(apiClient),
+    enabled,
+  });
+}
+
+export function usePersonGuardiansQuery(personId: string | null, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.guardians(personId ?? ''),
+    queryFn: () => listPersonGuardians(apiClient, personId!),
+    enabled: enabled && personId !== null,
   });
 }
 
@@ -100,6 +131,79 @@ export function useUpdateMyProfileMutation() {
     onSuccess: async (person) => {
       queryClient.setQueryData(peopleKeys.me(), { person });
       await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+    },
+  });
+}
+
+export function useCreateMyDependentMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateMyDependentInput) => createMyDependent(apiClient, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() });
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+    },
+  });
+}
+
+export function useUpdateMyDependentMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ dependentId, input }: { dependentId: string; input: UpdateMyDependentInput }) =>
+      updateMyDependent(apiClient, dependentId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() });
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+    },
+  });
+}
+
+export function useLinkPersonGuardianMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ personId, input }: { personId: string; input: CreatePersonGuardianInput }) =>
+      linkPersonGuardian(apiClient, personId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useUpdatePersonGuardianMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      personId,
+      linkId,
+      input,
+    }: {
+      personId: string;
+      linkId: string;
+      input: UpdatePersonGuardianInput;
+    }) => updatePersonGuardian(apiClient, personId, linkId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useUnlinkPersonGuardianMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ personId, linkId }: { personId: string; linkId: string }) =>
+      unlinkPersonGuardian(apiClient, personId, linkId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
     },
   });
 }

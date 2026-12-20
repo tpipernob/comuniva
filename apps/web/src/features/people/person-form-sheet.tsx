@@ -1,5 +1,6 @@
 import {
   CreatePersonSchema,
+  PersonAffiliation,
   PersonGender,
   UpdatePersonSchema,
   type LinkableUserDto,
@@ -48,6 +49,10 @@ function InnerPersonForm({
   const [fullName, setFullName] = useState(person?.fullName ?? '');
   const [displayName, setDisplayName] = useState(person?.displayName ?? '');
   const [gender, setGender] = useState<'' | PersonGender>(person?.gender ?? '');
+  const [birthDate, setBirthDate] = useState(person?.birthDate ?? '');
+  const [affiliation, setAffiliation] = useState<PersonAffiliation>(
+    person?.affiliation ?? PersonAffiliation.CHURCH,
+  );
   const [email, setEmail] = useState(person?.email ?? '');
   const [phone, setPhone] = useState(person?.phone ?? '');
   const [userId, setUserId] = useState(person?.userId ?? '');
@@ -78,6 +83,8 @@ function InnerPersonForm({
         fullName,
         displayName,
         gender: gender || null,
+        birthDate: birthDate || null,
+        affiliation,
         email,
         phone,
         notes,
@@ -110,6 +117,8 @@ function InnerPersonForm({
       fullName,
       displayName,
       gender: gender || null,
+      birthDate: birthDate || null,
+      affiliation,
       email,
       phone,
       notes,
@@ -185,6 +194,37 @@ function InnerPersonForm({
             <option value="">Não informado</option>
             <option value={PersonGender.MALE}>Masculino</option>
             <option value={PersonGender.FEMALE}>Feminino</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="person-birth-date" className="text-sm font-medium text-ink">
+            Data de nascimento
+          </label>
+          <Input
+            id="person-birth-date"
+            type="date"
+            value={birthDate}
+            onChange={(event) => setBirthDate(event.target.value)}
+            disabled={isSubmitting}
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="person-affiliation" className="text-sm font-medium text-ink">
+            Vínculo com a igreja
+          </label>
+          <select
+            id="person-affiliation"
+            value={affiliation}
+            onChange={(event) => setAffiliation(event.target.value as PersonAffiliation)}
+            disabled={isSubmitting}
+            className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value={PersonAffiliation.CHURCH}>Da igreja</option>
+            <option value={PersonAffiliation.VISITOR}>Visitante</option>
           </select>
         </div>
       </div>

@@ -1,10 +1,19 @@
 import { HttpStatus } from '@nestjs/common';
-import { ChurchRole, ErrorCode, PersonGender } from '@comuniva/shared';
+import {
+  ChurchRole,
+  ErrorCode,
+  GuardianRelationship,
+  PersonAffiliation,
+  PersonGender,
+} from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  GuardianRelationship as PrismaGuardianRelationship,
+  PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
   Prisma,
   type Person,
+  type PersonGuardian,
   type User,
 } from '@prisma/client';
 import type { PrismaService } from '../../common/database/prisma.service';
@@ -40,10 +49,29 @@ function makePerson(overrides: Partial<Person> = {}): Person {
     fullName: 'João Pedro Silva',
     displayName: 'JP',
     gender: PrismaPersonGender.MALE,
+    birthDate: null,
+    affiliation: PrismaPersonAffiliation.CHURCH,
     email: 'membro@igreja.com',
     phone: '11999990000',
     notes: 'Nota privada da liderança',
     isActive: true,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeGuardianLink(overrides: Partial<PersonGuardian> = {}): PersonGuardian {
+  const now = new Date('2026-12-19T12:00:00.000Z');
+  return {
+    id: '550e8400-e29b-41d4-a716-446655440090',
+    churchId: CHURCH_ID,
+    dependentPersonId: '550e8400-e29b-41d4-a716-446655440050',
+    guardianPersonId: PERSON_ID,
+    relationship: PrismaGuardianRelationship.PARENT,
+    isPrimary: true,
+    canPickup: true,
+    notes: 'Nota interna do vínculo',
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -62,7 +90,10 @@ function makeActor(overrides: Partial<AuthenticatedContext> = {}): Authenticated
 }
 
 function createPrismaMock() {
-  return {
+  const mock = {
+    church: {
+      findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Sao_Paulo' }),
+    },
     person: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -72,6 +103,13 @@ function createPrismaMock() {
       update: jest.fn(),
       updateMany: jest.fn(),
     },
+    personGuardian: {
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     user: {
       findUnique: jest.fn(),
     },
@@ -79,7 +117,12 @@ function createPrismaMock() {
       findUnique: jest.fn(),
       findMany: jest.fn(),
     },
+    $transaction: jest.fn(),
   };
+  mock.$transaction.mockImplementation(async (callback: (tx: typeof mock) => unknown) =>
+    callback(mock),
+  );
+  return mock;
 }
 
 describe('PeopleService', () => {
@@ -554,16 +597,21 @@ describe('PeopleService', () => {
       expect('notes' in (resolved as object)).toBe(false);
     });
 
-    it('listActiveSummariesInChurch filters active people by churchId and search without exposing notes', async () => {
-      const person = makePerson({ userId: USER_ID });
+    it('listActiveSummariesInChurch filters active people by churchId, search, and optional affiliation without exposing notes', async () => {
+      const person = makePerson({ userId: USER_ID, affiliation: PrismaPersonAffiliation.VISITOR });
       prisma.person.findMany.mockResolvedValue([person]);
 
-      const result = await service.listActiveSummariesInChurch(CHURCH_ID, '  João  ');
+      const result = await service.listActiveSummariesInChurch(
+        CHURCH_ID,
+        '  João  ',
+        PersonAffiliation.VISITOR,
+      );
 
       expect(prisma.person.findMany).toHaveBeenCalledWith({
         where: {
           churchId: CHURCH_ID,
           isActive: true,
+          affiliation: PrismaPersonAffiliation.VISITOR,
           OR: [
             { fullName: { contains: 'João', mode: 'insensitive' } },
             { displayName: { contains: 'João', mode: 'insensitive' } },
@@ -573,7 +621,377 @@ describe('PeopleService', () => {
       });
       expect(result).toHaveLength(1);
       expect(result[0]?.fullName).toBe('João Pedro Silva');
+      expect(result[0]?.affiliation).toBe(PersonAffiliation.VISITOR);
       expect('notes' in (result[0] as object)).toBe(false);
+    });
+
+    it('supports createPersonForModule, updatePersonBasicForModule, and guardian facade methods without exposing notes', async () => {
+      const child = makePerson({
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        fullName: 'Pedro Silva',
+        birthDate: new Date(Date.UTC(2020, 4, 10)),
+        affiliation: PrismaPersonAffiliation.VISITOR,
+      });
+      const guardian = makePerson({ id: PERSON_ID, fullName: 'João Pedro Silva' });
+      const link = {
+        ...makeGuardianLink({ dependentPersonId: child.id, guardianPersonId: guardian.id }),
+        dependentPerson: child,
+        guardianPerson: guardian,
+      };
+
+      prisma.person.create.mockResolvedValue({ ...child, user: null });
+      const created = await service.createPersonForModule(CHURCH_ID, {
+        fullName: 'Pedro Silva',
+        birthDate: '2020-05-10',
+        affiliation: PersonAffiliation.VISITOR,
+        userId: null,
+      });
+      expect(created.affiliation).toBe(PersonAffiliation.VISITOR);
+      expect(created.birthDate).toBe('2020-05-10');
+      expect('notes' in created).toBe(false);
+
+      prisma.person.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.updatePersonBasicForModule(CHURCH_ID, child.id, {
+          affiliation: PersonAffiliation.CHURCH,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+      prisma.person.findFirst.mockResolvedValueOnce(child);
+      prisma.person.update.mockResolvedValueOnce({
+        ...child,
+        affiliation: PrismaPersonAffiliation.CHURCH,
+      });
+      const updated = await service.updatePersonBasicForModule(CHURCH_ID, child.id, {
+        affiliation: PersonAffiliation.CHURCH,
+        birthDate: '2020-05-11',
+      });
+      expect(updated.affiliation).toBe(PersonAffiliation.CHURCH);
+      expect('notes' in updated).toBe(false);
+
+      expect(await service.listGuardiansForDependentsInChurch(CHURCH_ID, [])).toEqual([]);
+      prisma.personGuardian.findMany.mockResolvedValueOnce([link]);
+      const guardians = await service.listGuardiansForDependentsInChurch(CHURCH_ID, [child.id]);
+      expect(guardians).toHaveLength(1);
+      expect('notes' in (guardians[0] as object)).toBe(false);
+
+      prisma.personGuardian.findMany.mockResolvedValueOnce([link]);
+      const dependents = await service.listDependentsForGuardianInChurch(CHURCH_ID, guardian.id);
+      expect(dependents).toHaveLength(1);
+      expect('notes' in (dependents[0] as object)).toBe(false);
+
+      prisma.person.findFirst.mockResolvedValueOnce(child).mockResolvedValueOnce(guardian);
+      prisma.personGuardian.create.mockResolvedValueOnce(link);
+      const linked = await service.linkGuardianInChurch(CHURCH_ID, child.id, {
+        guardianPersonId: guardian.id,
+      });
+      expect(linked.id).toBe(link.id);
+
+      prisma.personGuardian.deleteMany.mockResolvedValueOnce({ count: 1 });
+      await expect(
+        service.unlinkGuardianInChurch(CHURCH_ID, child.id, link.id),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe('people-family: birthDate, affiliation, /me/dependents, and guardians', () => {
+    it('filters by affiliation, rejects future birthDate with 422, and promotes VISITOR to CHURCH', async () => {
+      const visitor = makePerson({
+        affiliation: PrismaPersonAffiliation.VISITOR,
+        birthDate: new Date(Date.UTC(2021, 0, 15)),
+      });
+      prisma.person.findMany.mockResolvedValue([{ ...visitor, user: null }]);
+      prisma.person.count.mockResolvedValue(1);
+
+      const listRes = await service.list(CHURCH_ID, {
+        page: 1,
+        pageSize: 20,
+        affiliation: PersonAffiliation.VISITOR,
+      });
+      expect(prisma.person.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            churchId: CHURCH_ID,
+            affiliation: PrismaPersonAffiliation.VISITOR,
+          }),
+        }),
+      );
+      expect(listRes.data[0]?.affiliation).toBe(PersonAffiliation.VISITOR);
+      expect(listRes.data[0]?.birthDate).toBe('2021-01-15');
+
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'Bebê Futuro',
+          birthDate: '2999-01-01',
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      prisma.person.findFirst.mockResolvedValueOnce(visitor);
+      prisma.person.update.mockResolvedValueOnce({
+        ...visitor,
+        affiliation: PrismaPersonAffiliation.CHURCH,
+        user: null,
+      });
+      const promoted = await service.update(CHURCH_ID, visitor.id, {
+        affiliation: PersonAffiliation.CHURCH,
+      });
+      expect(promoted.affiliation).toBe(PersonAffiliation.CHURCH);
+    });
+
+    it('handles listMyDependents for unlinked user, inactive profile, and active parent with coGuardians', async () => {
+      const actor = makeActor();
+      prisma.person.findUnique.mockResolvedValue(null);
+      expect(await service.listMyDependents(actor)).toEqual({ data: [] });
+
+      prisma.person.findUnique.mockResolvedValueOnce(
+        makePerson({ userId: USER_ID, isActive: false }),
+      );
+      await expect(service.listMyDependents(actor)).rejects.toMatchObject({
+        code: ErrorCode.FORBIDDEN,
+        status: HttpStatus.FORBIDDEN,
+      });
+
+      const parent = makePerson({ id: PERSON_ID, userId: USER_ID, isActive: true });
+      const otherParent = makePerson({
+        id: '550e8400-e29b-41d4-a716-446655440060',
+        fullName: 'Maria Silva',
+        displayName: 'Mari',
+        phone: '11988880000',
+      });
+      const child = makePerson({
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        fullName: 'Lucas Silva',
+        displayName: 'Luquinhas',
+        birthDate: new Date(Date.UTC(2020, 4, 10)),
+      });
+      const myLink = makeGuardianLink({
+        id: '550e8400-e29b-41d4-a716-446655440091',
+        dependentPersonId: child.id,
+        guardianPersonId: parent.id,
+      });
+      const coLink = {
+        ...makeGuardianLink({
+          id: '550e8400-e29b-41d4-a716-446655440092',
+          dependentPersonId: child.id,
+          guardianPersonId: otherParent.id,
+        }),
+        guardianPerson: otherParent,
+      };
+
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.personGuardian.findMany.mockResolvedValueOnce([
+        {
+          ...myLink,
+          dependentPerson: {
+            ...child,
+            guardianLinks: [{ ...myLink, guardianPerson: parent }, coLink],
+          },
+        },
+      ]);
+
+      const res = await service.listMyDependents(actor);
+      expect(res.data).toHaveLength(1);
+      expect(res.data[0]?.coGuardians).toHaveLength(1);
+      expect(res.data[0]?.coGuardians[0]?.fullName).toBe('Maria Silva');
+      expect('notes' in (res.data[0] as object)).toBe(false);
+      expect('notes' in (res.data[0]?.coGuardians[0] as object)).toBe(false);
+    });
+
+    it('handles createMyDependent privacy-safe duplicate alerts, confirmation, and errors', async () => {
+      const actor = makeActor();
+
+      // Actor without profile -> 404
+      prisma.person.findUnique.mockResolvedValue(null);
+      await expect(
+        service.createMyDependent(actor, {
+          fullName: 'Lucas Silva',
+          birthDate: '2020-05-10',
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND, status: HttpStatus.NOT_FOUND });
+
+      const parent = makePerson({ id: PERSON_ID, userId: USER_ID, isActive: true });
+      const existingChild = makePerson({
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        fullName: 'Lucas Gabriel Silva',
+        birthDate: new Date(Date.UTC(2020, 4, 10)),
+      });
+
+      // Already linked -> 409 ALREADY_LINKED_DEPENDENT even with confirmNotDuplicate
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.person.findMany.mockResolvedValueOnce([
+        { ...existingChild, guardianLinks: [{ id: 'link-1' }] },
+      ]);
+      await expect(
+        service.createMyDependent(actor, {
+          fullName: 'Lucas Silva',
+          birthDate: '2020-05-10',
+          confirmNotDuplicate: true,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        details: { reason: 'ALREADY_LINKED_DEPENDENT' },
+      });
+
+      // Possible duplicate -> 409 without leaking other family PII/IDs
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.person.findMany.mockResolvedValueOnce([{ ...existingChild, guardianLinks: [] }]);
+      try {
+        await service.createMyDependent(actor, {
+          fullName: 'Lucas Silva',
+          birthDate: '2020-05-10',
+        });
+        fail('Expected duplicate conflict');
+      } catch (err) {
+        const appErr = err as AppException;
+        expect(appErr.code).toBe(ErrorCode.CONFLICT);
+        expect(appErr.details).toEqual({ reason: 'POSSIBLE_DUPLICATE_DEPENDENT' });
+        expect(appErr.message).not.toContain(existingChild.id);
+        expect(appErr.message).not.toContain('Gabriel');
+      }
+
+      // Confirm not duplicate -> creates transactionally
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.person.findMany.mockResolvedValueOnce([{ ...existingChild, guardianLinks: [] }]);
+      const newChild = makePerson({
+        id: '550e8400-e29b-41d4-a716-446655440055',
+        fullName: 'Lucas Silva',
+        birthDate: new Date(Date.UTC(2020, 4, 10)),
+      });
+      prisma.person.create.mockResolvedValueOnce(newChild);
+      prisma.personGuardian.create.mockResolvedValueOnce(
+        makeGuardianLink({ dependentPersonId: newChild.id, guardianPersonId: parent.id }),
+      );
+
+      const created = await service.createMyDependent(actor, {
+        fullName: 'Lucas Silva',
+        birthDate: '2020-05-10',
+        confirmNotDuplicate: true,
+        relationship: GuardianRelationship.PARENT,
+      });
+      expect(created.dependentPersonId).toBe(newChild.id);
+      expect(created.coGuardians).toEqual([]);
+    });
+
+    it('updates own dependent and rejects unlinked (404) or inactive dependent (403)', async () => {
+      const actor = makeActor();
+      const parent = makePerson({ id: PERSON_ID, userId: USER_ID, isActive: true });
+      const childId = '550e8400-e29b-41d4-a716-446655440050';
+
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.personGuardian.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.updateMyDependent(actor, childId, { displayName: 'Lu' }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.personGuardian.findFirst.mockResolvedValueOnce({
+        ...makeGuardianLink({ dependentPersonId: childId, guardianPersonId: parent.id }),
+        dependentPerson: makePerson({ id: childId, isActive: false }),
+      });
+      await expect(
+        service.updateMyDependent(actor, childId, { displayName: 'Lu' }),
+      ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN });
+
+      const activeChild = makePerson({
+        id: childId,
+        fullName: 'Lucas Silva',
+        birthDate: new Date(Date.UTC(2020, 4, 10)),
+        isActive: true,
+      });
+      const existingLink = makeGuardianLink({
+        dependentPersonId: childId,
+        guardianPersonId: parent.id,
+      });
+      prisma.person.findUnique.mockResolvedValueOnce(parent);
+      prisma.personGuardian.findFirst.mockResolvedValueOnce({
+        ...existingLink,
+        dependentPerson: activeChild,
+      });
+      prisma.person.update.mockResolvedValueOnce({ ...activeChild, displayName: 'Lu' });
+      prisma.personGuardian.update.mockResolvedValueOnce({
+        ...existingLink,
+        relationship: PrismaGuardianRelationship.RELATIVE,
+      });
+      prisma.personGuardian.findMany.mockResolvedValueOnce([]);
+
+      const updated = await service.updateMyDependent(actor, childId, {
+        displayName: 'Lu',
+        birthDate: '2020-05-10',
+        relationship: GuardianRelationship.RELATIVE,
+      });
+      expect(updated.displayName).toBe('Lu');
+      expect(updated.relationship).toBe(GuardianRelationship.RELATIVE);
+    });
+
+    it('manages leadership guardian links with self-link 422, duplicate 409, cross-church 404, update, and unlink', async () => {
+      const childId = '550e8400-e29b-41d4-a716-446655440050';
+      const guardianId = PERSON_ID;
+      const child = makePerson({ id: childId, fullName: 'Lucas Silva' });
+      const guardian = makePerson({ id: guardianId, fullName: 'João Pedro Silva' });
+      const link = {
+        ...makeGuardianLink({ dependentPersonId: childId, guardianPersonId: guardianId }),
+        dependentPerson: child,
+        guardianPerson: guardian,
+      };
+
+      prisma.person.findFirst.mockResolvedValueOnce(null);
+      await expect(service.listPersonGuardians(CHURCH_ID, childId)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+
+      prisma.person.findFirst.mockResolvedValueOnce({ id: childId });
+      prisma.personGuardian.findMany.mockResolvedValueOnce([link]).mockResolvedValueOnce([]);
+      const listed = await service.listPersonGuardians(CHURCH_ID, childId);
+      expect(listed.guardians).toHaveLength(1);
+      expect(listed.dependents).toEqual([]);
+
+      await expect(
+        service.linkGuardian(CHURCH_ID, childId, { guardianPersonId: childId }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      prisma.person.findFirst.mockResolvedValueOnce({ id: childId }).mockResolvedValueOnce(null);
+      await expect(
+        service.linkGuardian(CHURCH_ID, childId, { guardianPersonId: guardianId }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+      prisma.person.findFirst
+        .mockResolvedValueOnce({ id: childId })
+        .mockResolvedValueOnce({ id: guardianId });
+      prisma.personGuardian.create.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Unique', {
+          code: 'P2002',
+          clientVersion: '6.0.0',
+        }),
+      );
+      await expect(
+        service.linkGuardian(CHURCH_ID, childId, { guardianPersonId: guardianId }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT, status: HttpStatus.CONFLICT });
+
+      prisma.personGuardian.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.updateGuardianLink(CHURCH_ID, childId, link.id, { canPickup: false }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+      prisma.personGuardian.findFirst.mockResolvedValueOnce({ id: link.id });
+      prisma.personGuardian.update.mockResolvedValueOnce({ ...link, canPickup: false });
+      const updatedLink = await service.updateGuardianLink(CHURCH_ID, childId, link.id, {
+        canPickup: false,
+      });
+      expect(updatedLink.canPickup).toBe(false);
+
+      prisma.personGuardian.deleteMany.mockResolvedValueOnce({ count: 0 });
+      await expect(service.unlinkGuardian(CHURCH_ID, childId, link.id)).rejects.toMatchObject({
+        code: ErrorCode.NOT_FOUND,
+      });
+
+      prisma.personGuardian.deleteMany.mockResolvedValueOnce({ count: 1 });
+      await expect(service.unlinkGuardian(CHURCH_ID, childId, link.id)).resolves.toBeUndefined();
     });
   });
 });

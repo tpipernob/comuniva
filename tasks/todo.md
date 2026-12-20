@@ -1,247 +1,154 @@
-# Task List: Worship Repertoire, Song Catalog & Minister Key Memory (`worship-repertoire`) — V1
+# Task List: People Family, Birth Date & Affiliation (`people-family`) — V2
 
-Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-worship-repertoire.md](../spec/SPEC-worship-repertoire.md)
+Source plan: [tasks/plan.md](./plan.md) · Source spec: [spec/SPEC-people-family.md](../spec/SPEC-people-family.md)
 
 ---
 
 ## Phase 1: Shared Contracts & Database Foundation
 
-### Task 1: Add `@comuniva/shared` contracts, musical key catalog, pure helpers, and tests
-**Description:** Create `packages/shared/src/worship-repertoire.ts` and re-export it from `packages/shared/src/index.ts` containing `RECENT_REPETITION_WINDOW_DAYS = 30`, `MUSICAL_KEYS` (34 keys) + `MusicalKeySchema`, `WorshipKeySuggestionSource`, `WorshipSongRepetitionDirection`, pure helpers (`slugifyWorshipTagName`, `suggestKeyForSongAndMinister`, `formatRepertoireForWhatsApp`), Zod input/query/param schemas (`CreateWorshipSongTagSchema`, `UpdateWorshipSongTagSchema`, `CreateWorshipSongSchema` with `openingLine`, `UpdateWorshipSongSchema`, `ListWorshipSongsQuerySchema` with explicit `'true'`/`'false'` parsing, `ListRepertoireServicesQuerySchema`, `AddRepertoireItemSchema`, `UpdateRepertoireItemSchema`, `ReorderRepertoireItemsSchema` rejecting duplicate `itemIds`), DTO schemas, and Vitest unit tests in `worship-repertoire.spec.ts`.
+### Task 1: Add `@comuniva/shared` `people-family` contracts, pure helpers, and tests
+**Description:** Extend `packages/shared/src/people.ts` with `PersonAffiliation`, `GuardianRelationship`, local calendar date check + `BirthDateSchema`, pure helpers (`calculateAgeInYears`, `isBirthDateNotInFuture`, `normalizePersonNameForMatch`, `isLikelySamePersonName`), backward-compatible `birthDate` & `affiliation` fields on existing DTO/input/query schemas, new family/guardian DTO and input schemas (`GuardianLinkPersonSummaryDto`, `PersonGuardianDto`, `PersonGuardiansResponseDto`, `PersonGuardianSummary`, `MyDependentGuardianDto`, `MyDependentDto`, `MyDependentsResponseDto`, `CreateMyDependentSchema`, `UpdateMyDependentSchema`, `CreatePersonGuardianSchema`, `UpdatePersonGuardianSchema`, `UpdatePersonBasicInput`), and Vitest tests in `packages/shared/src/people.spec.ts`.
 
 **Acceptance criteria:**
-- [x] Exports all enums, schemas, DTO types, and pure helpers defined in `spec/SPEC-worship-repertoire.md`.
-- [x] `chordChartUrl` and `referenceUrl` accept only valid `http://` or `https://` URLs; `openingLine` trims and normalizes empty strings to `null` (max 240 chars); `ReorderRepertoireItemsSchema` rejects empty lists and duplicate IDs.
-- [x] `suggestKeyForSongAndMinister` follows `MINISTER_MEMORY → SONG_DEFAULT → FREQUENT_KEY → NONE`; `formatRepertoireForWhatsApp` formats pt-BR output with header, ministers, service notes, song keys/links/notes, and never includes full `lyrics`.
+- [x] All enums, schemas, DTOs, and pure helpers from `spec/SPEC-people-family.md` exported from `@comuniva/shared`.
+- [x] No import from `worship-scheduling.ts` inside `people.ts` (unidirectional boundary preserved).
+- [x] `notes` stripped from `MyPersonProfileDtoSchema`, `PersonSummarySchema`, `MyDependentDtoSchema`, `MyDependentGuardianDtoSchema`, and `PersonGuardianSummarySchema`.
 
 **Verification:**
 - [x] Tests pass: `pnpm --filter @comuniva/shared test`
-- [x] Build & checks succeed: `pnpm --filter @comuniva/shared build && pnpm lint && pnpm typecheck`
-
-**Dependencies:** None
+- [x] Build succeeds: `pnpm --filter @comuniva/shared build`
 
 **Files likely touched:**
-- `packages/shared/src/worship-repertoire.ts`
-- `packages/shared/src/index.ts`
-- `packages/shared/src/worship-repertoire.spec.ts`
-
-**Estimated scope:** Medium (3 files)
+- `packages/shared/src/people.ts`
+- `packages/shared/src/people.spec.ts`
 
 ---
 
-### Task 2: Add Prisma `worship-repertoire` models, `CHECK` constraints, and RLS migration
-**Description:** Add the 5 models (`WorshipSongTag`, `WorshipSong`, `WorshipSongTagAssignment`, `WorshipSongMinisterKey`, `WorshipServiceRepertoireItem`) plus inverse relations on `Church`, `User`, `WorshipTeamMember`, and `WorshipScheduleService` in `apps/api/prisma/schema.prisma`, create the SQL migration including `CHECK` constraints (valid keys, `http(s)` URLs, `position >= 1`), FK/query indexes, and `ENABLE ROW LEVEL SECURITY` on all 5 new tables without modifying prior migrations, generate Prisma Client, and deploy to Supabase.
+### Task 2: Add Prisma `people-family` schema updates and additive RLS migration
+**Description:** Add `PersonAffiliation` and `GuardianRelationship` enums, `birthDate` and `affiliation` (`@default(CHURCH)`) columns + indexes on `Person`, `PersonGuardian` model with unique/FK indexes, and inverse relation on `Church` in `apps/api/prisma/schema.prisma`. Create additive migration `apps/api/prisma/migrations/20261220154000_add_people_family_delta/migration.sql` with `CHECK` constraints (no `CURRENT_DATE`) and `ENABLE ROW LEVEL SECURITY` on `public.person_guardians` without permissive policies.
 
 **Acceptance criteria:**
-- [x] All 5 tables carry explicit `church_id`, FK/query indexes, unique constraints, and `ON DELETE RESTRICT`/`CASCADE`/`SET NULL` matching `spec/SPEC-worship-repertoire.md`.
-- [x] Migration SQL adds `CHECK` constraints and enables RLS on all 5 `public` tables with zero permissive policies for `anon` or `authenticated`.
-- [x] `prisma:generate` and `prisma:migrate:deploy` succeed cleanly against Supabase without modifying prior migrations.
+- [x] Zero edits to existing migrations.
+- [x] `CHECK ("birth_date" IS NULL OR "birth_date" >= DATE '1900-01-01')` and `CHECK ("dependent_person_id" <> "guardian_person_id")` present.
+- [x] `ALTER TABLE "public"."person_guardians" ENABLE ROW LEVEL SECURITY;` present without permissive policies.
 
 **Verification:**
-- [x] Prisma client & migration succeed: `pnpm --filter @comuniva/api prisma:generate && pnpm --filter @comuniva/api prisma:migrate:deploy`
-- [x] Build & checks succeed: `pnpm --filter @comuniva/api build && pnpm lint && pnpm typecheck`
-
-**Dependencies:** Task 1
+- [x] `pnpm --filter @comuniva/api prisma:generate`
+- [x] `pnpm --filter @comuniva/api prisma:migrate:deploy`
 
 **Files likely touched:**
 - `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/20261217195000_add_worship_repertoire_module/migration.sql`
-
-**Estimated scope:** Small (2 files)
+- `apps/api/prisma/migrations/20261220154000_add_people_family_delta/migration.sql`
 
 ---
 
 ### Checkpoint: Foundation (After Tasks 1–2)
-- [x] `@comuniva/shared` tests & build pass; `pnpm lint && pnpm typecheck` pass
-- [x] `add_worship_repertoire_module` migration applied with RLS on all 5 tables in Supabase
+- [x] `@comuniva/shared` tests & build pass
+- [x] Prisma client generated and `add_people_family_delta` migration deployed on Supabase
 
 ---
 
-## Phase 2: Pure Domain Logic & Backend API (`apps/api`)
+## Phase 2: Backend API (`apps/api`)
 
-### Task 3: Implement pure 30-day repetition helpers, tag presets, and unit tests
-**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.presets.ts` (6 default thematic tags) and `worship-repertoire.helpers.ts` (`diffCalendarDays` using `Date.UTC`, `evaluateRecentSongRepetitions` within `RECENT_REPETITION_WINDOW_DAYS = 30` excluding target service and classifying `PAST`/`SAME_DAY`/`UPCOMING` sorted by proximity), with Jest unit tests in `worship-repertoire.helpers.spec.ts`.
+### Task 3: Update `PeopleService` with `birthDate`, `affiliation`, `/me/dependents`, `/:id/guardians`, and facade methods
+**Description:** Update `list`, `create`, `update`, `createMyProfile`, `updateMyProfile`, and mappers in `apps/api/src/modules/people/people.service.ts`. Add church-timezone future-date guard, `/me/dependents` (`listMyDependents`, `createMyDependent` with privacy-safe duplicate detection, `updateMyDependent`), leadership guardian management (`listPersonGuardians`, `linkGuardian`, `updateGuardianLink`, `unlinkGuardian`), optional `affiliation` parameter on `listActiveSummariesInChurch`, and 6 new facade methods (`createPersonForModule`, `updatePersonBasicForModule`, `listGuardiansForDependentsInChurch`, `listDependentsForGuardianInChurch`, `linkGuardianInChurch`, `unlinkGuardianInChurch`).
 
 **Acceptance criteria:**
-- [x] Window check strictly includes `|daysDiff| <= 30`, excludes `31` days and excludes `targetServiceId`.
-- [x] Correctly classifies `PAST`, `SAME_DAY`, and `UPCOMING` and sorts deterministically by `Math.abs(daysDiff) ASC, serviceDate ASC, startTime ASC, serviceId ASC`.
-
-**Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire.helpers"`
-- [x] Typecheck succeeds: `pnpm --filter @comuniva/api typecheck`
-
-**Dependencies:** Task 1
+- [x] Omitting `?affiliation` on `list` returns all affiliations.
+- [x] `POSSIBLE_DUPLICATE_DEPENDENT` leaks zero PII/IDs; `ALREADY_LINKED_DEPENDENT` rejects even when `confirmNotDuplicate === true`.
+- [x] Self-link returns `422`, duplicate link returns `409`, cross-church returns `404`.
+- [x] `notes` never exposed in `/me*`, `PersonSummary`, or `PersonGuardianSummary`.
 
 **Files likely touched:**
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.presets.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.helpers.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.helpers.spec.ts`
-
-**Estimated scope:** Small (3 files)
+- `apps/api/src/modules/people/people.service.ts`
 
 ---
 
-### Task 4: Implement `WorshipRepertoireService` and Jest unit tests
-**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.service.ts` implementing hybrid RBAC via `WorshipTeamService.resolveActorAccess` and `WorshipSchedulingService` (`findServiceForRepertoire`, `listServicesForRepertoire`, `isMemberAssignedAsMinister`), tags CRUD + idempotent `seedDefaultTags`, songs CRUD (with `openingLine` search, `isActive` guard for ministers, transactional tag assignments), service repertoire list/detail (`COLLECTING` hidden for non-managers, 30-day non-blocking repetition computation), and repertoire item add/update/reorder/remove with automatic `upsert` of `WorshipSongMinisterKey` inside `prisma.$transaction`, plus comprehensive Jest unit tests in `worship-repertoire.service.spec.ts` achieving ≥ 80% module coverage.
+### Task 4: Update `PeopleController` with 7 new routes
+**Description:** Declare `GET me/dependents`, `POST me/dependents`, and `PATCH me/dependents/:dependentId` before `:id`, plus leadership routes `GET :id/guardians`, `POST :id/guardians`, `PATCH :id/guardians/:linkId`, and `DELETE :id/guardians/:linkId` with `@Roles(ChurchRole.ADMIN, ChurchRole.LEADER)`, `ZodValidationPipe`, and Swagger decorators.
 
 **Acceptance criteria:**
-- [x] Every query and write scopes explicitly by `churchId`; `MINISTER` can create/edit active songs and create tags, but receives `403` on `isActive` changes, editing inactive songs, `seed-defaults`, or tag update/delete.
-- [x] `MINISTER` edits repertoire only for `PUBLISHED` services where assigned as `MINISTER`; non-managers never see `COLLECTING` services or draft occurrences in repetition alerts.
-- [x] Adding/updating an item with `musicalKey` and `ministerTeamMemberId` (auto-resolved if 1 minister assigned) updates `worship_song_minister_keys`; deleting renumbers `position` `1..N`; coverage ≥ 80%.
-
-**Verification:**
-- [x] Tests & coverage pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire" && pnpm --filter @comuniva/api test:cov`
-- [x] Typecheck & lint succeed: `pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint`
-
-**Dependencies:** Task 2, Task 3
+- [x] Static `/me/dependents*` routes declared before `:id`.
+- [x] `/me/dependents*` open to all authenticated roles; `/:id/guardians*` restricted to `ADMIN` and `LEADER`.
 
 **Files likely touched:**
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.spec.ts`
-
-**Estimated scope:** Small (2 files)
+- `apps/api/src/modules/people/people.controller.ts`
 
 ---
 
-### Task 5: Implement `WorshipRepertoireController`, `WorshipRepertoireModule`, and `AppModule` wiring
-**Description:** Create `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.ts` exposing all 15 REST routes under `/api/v1/worship-repertoire` (omitting `@Roles(...)`, declaring static routes `/tags/seed-defaults` and `/items/reorder` before `:id`/`:itemId`, validating via `ZodValidationPipe`, and adding Swagger decorators), create `worship-repertoire.module.ts` importing `WorshipTeamModule` and `WorshipSchedulingModule`, register it in `apps/api/src/app.module.ts`, and add `worship-repertoire.controller.spec.ts`.
-
-**Acceptance criteria:**
-- [x] All 15 routes from `spec/SPEC-worship-repertoire.md` are registered with proper HTTP verbs, `@HttpCode(HttpStatus.OK)` on `tags/seed-defaults`, and Zod validation on body/query/params.
-- [x] `worship-repertoire.controller.spec.ts` verifies delegation for every route.
+### Task 5: Update V1 fixtures, expand unit tests (≥ 80% coverage), and add `people-family.e2e-spec.ts`
+**Description:** Update existing `PersonSummary` / `StoredPerson` fixtures in V1 specs/E2Es with `birthDate: null` and `affiliation: CHURCH`. Expand `people.controller.spec.ts` and `people.service.spec.ts`. Create `apps/api/test/people-family.e2e-spec.ts` covering father-registers → mother duplicate alert (no leak) → leader links mother → mother views/edits with `coGuardians`, homonym confirmation, future date rejection, `VISITOR` filter & promotion, leadership guardian CRUD/RBAC, and multi-church isolation.
 
 **Verification:**
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- --testPathPattern="worship-repertoire"`
-- [x] Build & checks succeed: `pnpm --filter @comuniva/api build && pnpm lint && pnpm typecheck`
-
-**Dependencies:** Task 4
-
-**Files likely touched:**
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.controller.spec.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.module.ts`
-- `apps/api/src/app.module.ts`
-
-**Estimated scope:** Medium (4 files)
-
----
-
-### Task 6: Write Supertest E2E test suite (`apps/api/test/worship-repertoire.e2e-spec.ts`)
-**Description:** Create `apps/api/test/worship-repertoire.e2e-spec.ts` booting `AppModule` with a deterministic `InMemoryPrismaService` + stub `AuthTokenVerifier` to verify full RBAC (leader vs assigned minister vs unassigned minister vs member vs non-team), `openingLine` search, `COLLECTING` vs `PUBLISHED` visibility, automatic key memory per minister, non-blocking 30-day repetition alert, reorder/delete renumbering, and `churchA` vs `churchB` isolation (`404`).
-
-**Acceptance criteria:**
-- [x] All RBAC boundaries, key memory upserts per minister, 30-day repetition alerts, `COLLECTING` privacy, and multi-church `404` isolation pass end-to-end.
-
-**Verification:**
-- [x] E2E tests pass: `pnpm --filter @comuniva/api test:e2e`
-- [x] Full API tests & coverage pass: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov`
-
-**Dependencies:** Task 5
+- [x] `pnpm --filter @comuniva/api test`
+- [x] `pnpm --filter @comuniva/api test:cov` (≥ 80% in `people`)
+- [x] `pnpm --filter @comuniva/api test:e2e`
 
 **Files likely touched:**
+- `apps/api/src/modules/worship-team/worship-team.service.spec.ts`
+- `apps/api/test/people.e2e-spec.ts`
+- `apps/api/test/worship-team.e2e-spec.ts`
+- `apps/api/test/worship-scheduling.e2e-spec.ts`
 - `apps/api/test/worship-repertoire.e2e-spec.ts`
-
-**Estimated scope:** Small (1 file)
+- `apps/api/src/modules/people/people.controller.spec.ts`
+- `apps/api/src/modules/people/people.service.spec.ts`
+- `apps/api/test/people-family.e2e-spec.ts`
 
 ---
 
-### Checkpoint: Backend API (After Tasks 3–6)
-- [x] `pnpm --filter @comuniva/api test`, `test:cov` (≥ 80% on `worship-repertoire`), and `test:e2e` pass
-- [x] `pnpm build && pnpm lint && pnpm typecheck` pass
+### Checkpoint: Backend API (After Tasks 3–5)
+- [x] Backend unit tests (≥ 80% on `people`) and all E2E suites pass
 
 ---
 
 ## Phase 3: Mobile-First Web UI (`apps/web`) & Full Verification
 
-### Task 7: Add `worship-repertoire` API client, hooks, `pt-BR` helpers, and `AppShell`/`HomePage` entry points
-**Description:** Create `worship-repertoire-helpers.ts` (`pt-BR` labels for key suggestion sources, 30-day repetition alert badges, month/service formatting), `worship-repertoire-api.ts` (typed calls with Zod parsing for all 15 endpoints), and `worship-repertoire-hooks.ts` (TanStack Query queries & mutations with clean invalidation); add **Repertório** (`/worship/repertoire`) link to `AppShell` and **Repertório de Louvor** card to `HomePage` (without adding mount-time network calls on `/`).
-
-**Acceptance criteria:**
-- [x] API client and hooks cover all 15 endpoints with `@comuniva/shared` schemas and invalidate tags, songs, services list, and service detail cleanly.
-- [x] `AppShell` and `HomePage` expose `/worship/repertoire` in `pt-BR` and existing tests (`auth-flow.spec.tsx`, etc.) pass unchanged.
-
-**Verification:**
-- [x] Tests & checks pass: `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
-
-**Dependencies:** Task 1
+### Task 6: Update `people-helpers.ts`, `people-api.ts`, and `people-hooks.ts`
+**Description:** Add pt-BR labels and date/age/error-reason helpers in `people-helpers.ts`, add `affiliation` query support and dependent/guardian API functions in `people-api.ts`, and add TanStack Query keys/hooks in `people-hooks.ts`.
 
 **Files likely touched:**
-- `apps/web/src/features/worship-repertoire/worship-repertoire-helpers.ts`
-- `apps/web/src/features/worship-repertoire/worship-repertoire-api.ts`
-- `apps/web/src/features/worship-repertoire/worship-repertoire-hooks.ts`
-- `apps/web/src/components/layout/app-shell.tsx`
-- `apps/web/src/features/home/home-page.tsx`
-
-**Estimated scope:** Medium (5 files)
+- `apps/web/src/features/people/people-helpers.ts`
+- `apps/web/src/features/people/people-api.ts`
+- `apps/web/src/features/people/people-hooks.ts`
 
 ---
 
-### Task 8: Implement repertoire modal sheets (`SongEditor`, `SongLyrics`, `TagsManager`, `RepertoireItem`)
-**Description:** Build mobile-first accessible modal sheets in `pt-BR` (`Escape`/backdrop close, 390px+): `song-editor-sheet.tsx` (título, artista, **primeira frase**, tom padrão, multi-select tons frequentes, links cifra/referência, tags + criação rápida inline, letra, observações), `song-lyrics-sheet.tsx` (leitura limpa da letra + links externos seguros + tons memorizados), `tags-manager-sheet.tsx` (presets, criar, renomear, excluir tags), and `repertoire-item-sheet.tsx` (busca por título/artista/**primeira frase** + filtro por tag + badge de repetição 30 dias + seleção de ministro + pré-preenchimento automático via `suggestKeyForSongAndMinister` + observação).
-
-**Acceptance criteria:**
-- [x] All 4 sheets validate with `@comuniva/shared` schemas, surface `409`/`422`/`403` errors in `pt-BR`, and render external links safely (`target="_blank" rel="noopener noreferrer"`).
-- [x] `repertoire-item-sheet.tsx` highlights 30-day repetition warnings without blocking selection and pre-fills suggested key with clear source badge.
-
-**Verification:**
-- [x] Build & checks succeed: `pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
-
-**Dependencies:** Task 7
+### Task 7: Update `person-form-sheet.tsx` and create `person-guardians-sheet.tsx` and `dependent-form-sheet.tsx`
+**Description:** Add `birthDate` and `affiliation` inputs to `person-form-sheet.tsx`. Create `person-guardians-sheet.tsx` for leadership guardian/dependent linking, inline editing, and unlinking. Create `dependent-form-sheet.tsx` for parents with `409 POSSIBLE_DUPLICATE_DEPENDENT` warning alert and explicit `confirmNotDuplicate: true` retry.
 
 **Files likely touched:**
-- `apps/web/src/features/worship-repertoire/song-editor-sheet.tsx`
-- `apps/web/src/features/worship-repertoire/song-lyrics-sheet.tsx`
-- `apps/web/src/features/worship-repertoire/tags-manager-sheet.tsx`
-- `apps/web/src/features/worship-repertoire/repertoire-item-sheet.tsx`
-
-**Estimated scope:** Medium (4 files)
+- `apps/web/src/features/people/person-form-sheet.tsx`
+- `apps/web/src/features/people/person-guardians-sheet.tsx`
+- `apps/web/src/features/people/dependent-form-sheet.tsx`
 
 ---
 
-### Task 9: Implement `WorshipRepertoirePage` (`/worship/repertoire`) and register route in `App.tsx`
-**Description:** Build `worship-repertoire-page.tsx` with non-team empty state, 2 tabs (**Repertório dos Cultos** & **Catálogo de Músicas**), month selector, service list, ordered setlist with up/down reorder buttons, edit/remove, **Ver letra**, external links, non-blocking 30-day repetition alerts, 1-click **Copiar p/ WhatsApp** (`formatRepertoireForWhatsApp`), and catalog search/filters (title, artist, **primeira frase**, tag, key, active/archived for managers), plus `<Route path="/worship/repertoire">` under `ProtectedRoute` in `App.tsx`.
-
-**Acceptance criteria:**
-- [x] Non-member sees friendly message without firing repertoire queries; member sees read-only `PUBLISHED` repertoires & active catalog; assigned minister edits own services & creates/edits songs (no archive/tag admin); leader has full controls.
-- [x] Route `/worship/repertoire` is registered under `ProtectedRoute` in `App.tsx`.
-
-**Verification:**
-- [x] Build & checks succeed: `pnpm --filter @comuniva/web build && pnpm lint && pnpm typecheck`
-
-**Dependencies:** Task 8
+### Task 8: Update `people-page.tsx` and `my-profile-page.tsx`
+**Description:** Add **Vínculo** filter defaulting to `Da igreja` (`CHURCH`), `Visitante` badge, age display, and **Família** button on `/people`. Add optional **Data de nascimento** field and **Meus Filhos e Dependentes** section (with `coGuardians` display, add/edit actions, query enabled only for active linked profile) on `/profile`.
 
 **Files likely touched:**
-- `apps/web/src/features/worship-repertoire/worship-repertoire-page.tsx`
-- `apps/web/src/App.tsx`
-
-**Estimated scope:** Small (2 files)
+- `apps/web/src/features/people/people-page.tsx`
+- `apps/web/src/features/people/my-profile-page.tsx`
 
 ---
 
-### Task 10: Write RTL test suite (`worship-repertoire-page.spec.tsx`) and run full monorepo verification
-**Description:** Create Vitest + React Testing Library suite `apps/web/src/features/worship-repertoire/worship-repertoire-page.spec.tsx` covering non-team user, common member (`PUBLISHED` read-only + lyrics view + WhatsApp copy), assigned minister (creates/edits song with `openingLine`, adds song to own service with memorized key suggestion & 30d alert, reorders, copies WhatsApp, cannot archive song), and leader (seeds default tags, archives/reactivates song, edits any service); update existing layout/home spec expectations if needed; format touched files with Prettier; run full monorepo verification and check off verified Success Criteria across `spec/SPEC-worship-repertoire.md`, `tasks/plan.md`, and `tasks/todo.md`.
-
-**Acceptance criteria:**
-- [x] `worship-repertoire-page.spec.tsx` passes with zero skipped tests.
-- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:cov`, `pnpm --filter @comuniva/api test:e2e`, and `prettier --check` on touched files all exit `0`.
-- [x] All Success Criteria in `spec/SPEC-worship-repertoire.md` are verified and checked off.
+### Task 9: Update/expand frontend RTL tests and run full monorepo verification
+**Description:** Update existing fixtures and assertions in `people-page.spec.tsx` and `my-profile-page.spec.tsx`, add tests covering all new `people-family` UI flows, and run the complete verification suite.
 
 **Verification:**
-- [x] Full suite passes: `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e`
-
-**Dependencies:** Task 6, Task 9
+- [x] `pnpm build`
+- [x] `pnpm lint`
+- [x] `pnpm typecheck`
+- [x] `prettier --check` on touched files (repo-wide `pnpm format:check` has pre-existing formatting warnings in untouched `.agents/`, `spec/`, and V1 files)
+- [x] `pnpm test`
+- [x] `pnpm --filter @comuniva/api test:cov`
+- [x] `pnpm --filter @comuniva/api test:e2e`
 
 **Files likely touched:**
-- `apps/web/src/features/worship-repertoire/worship-repertoire-page.spec.tsx`
-- `spec/SPEC-worship-repertoire.md`
-- `tasks/plan.md`
-- `tasks/todo.md`
-
-**Estimated scope:** Small (4 files)
+- `apps/web/src/features/people/people-page.spec.tsx`
+- `apps/web/src/features/people/my-profile-page.spec.tsx`
 
 ---
 
-### Checkpoint: Complete (After Tasks 7–10)
-- [x] `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e` exit `0`
-- [x] Live Supabase migration verified with RLS enabled on all 5 `worship_*` tables
-- [x] All Success Criteria in `spec/SPEC-worship-repertoire.md` checked off
+### Checkpoint: Complete (After Tasks 6–9)
+- [x] All Success Criteria in `spec/SPEC-people-family.md` verified with exit code `0` and zero skipped tests

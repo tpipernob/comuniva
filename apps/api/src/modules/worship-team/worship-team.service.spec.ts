@@ -2,6 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 import {
   ChurchRole,
   ErrorCode,
+  PersonAffiliation,
   PersonGender,
   WorshipFunctionCategory,
   WorshipSkillPriority,
@@ -51,6 +52,8 @@ function makePersonSummary(overrides: Partial<PersonSummary> = {}): PersonSummar
     fullName: 'João Pedro Silva',
     displayName: 'JP',
     gender: PersonGender.MALE,
+    birthDate: null,
+    affiliation: PersonAffiliation.CHURCH,
     email: 'user@igreja.com',
     phone: '11999990000',
     isActive: true,

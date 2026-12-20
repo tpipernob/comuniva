@@ -15,6 +15,7 @@ import {
 } from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
   Prisma,
   WorshipConstraintSeverity as PrismaWorshipConstraintSeverity,
@@ -66,6 +67,8 @@ interface StoredPerson {
   fullName: string;
   displayName: string | null;
   gender: PrismaPersonGender | null;
+  birthDate: Date | null;
+  affiliation: PrismaPersonAffiliation;
   email: string | null;
   phone: string | null;
   notes: string | null;
@@ -338,6 +341,8 @@ class InMemorySchedulingPrismaService {
         fullName: 'Carlos Líder',
         displayName: 'Carlão',
         gender: PrismaPersonGender.MALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'lider.louvor@igreja.com',
         phone: null,
         notes: null,
@@ -352,6 +357,8 @@ class InMemorySchedulingPrismaService {
         fullName: 'Lucas Membro',
         displayName: 'Lucas',
         gender: PrismaPersonGender.MALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'membro.louvor@igreja.com',
         phone: null,
         notes: null,
@@ -366,6 +373,8 @@ class InMemorySchedulingPrismaService {
         fullName: 'Ana Vocal',
         displayName: 'Ana',
         gender: PrismaPersonGender.FEMALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: null,
         phone: null,
         notes: null,
@@ -380,6 +389,8 @@ class InMemorySchedulingPrismaService {
         fullName: 'Membro Fora',
         displayName: null,
         gender: PrismaPersonGender.MALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'fora@igreja.com',
         phone: null,
         notes: null,
@@ -394,6 +405,8 @@ class InMemorySchedulingPrismaService {
         fullName: 'Pessoa B',
         displayName: null,
         gender: PrismaPersonGender.FEMALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'admin.b@outra.com',
         phone: null,
         notes: null,

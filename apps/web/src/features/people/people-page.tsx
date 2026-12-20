@@ -1,5 +1,5 @@
-import { PersonGender, type PersonDto } from '@comuniva/shared';
-import { Link2, Mail, Phone, Plus, Search, UserX } from 'lucide-react';
+import { PersonAffiliation, PersonGender, type PersonDto } from '@comuniva/shared';
+import { Cake, Link2, Mail, Phone, Plus, Search, UserX, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -9,13 +9,21 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
-import { canManagePeople, formatGenderLabel, getPeopleErrorMessage } from './people-helpers';
+import {
+  canManagePeople,
+  formatAgeLabel,
+  formatBirthDatePtBr,
+  formatGenderLabel,
+  getPeopleErrorMessage,
+} from './people-helpers';
 import { usePeopleListQuery, useUpdatePersonMutation } from './people-hooks';
 import { PersonFormSheet } from './person-form-sheet';
+import { PersonGuardiansSheet } from './person-guardians-sheet';
 
 type StatusFilter = 'active' | 'inactive' | 'all';
 type GenderFilter = 'all' | PersonGender;
 type AccountFilter = 'all' | 'linked' | 'unlinked';
+type AffiliationFilter = 'all' | PersonAffiliation;
 
 const PAGE_SIZE = 20;
 
@@ -26,12 +34,16 @@ export function PeoplePage() {
   const [page, setPage] = useState(1);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [affiliationFilter, setAffiliationFilter] = useState<AffiliationFilter>(
+    PersonAffiliation.CHURCH,
+  );
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<PersonDto | null>(null);
+  const [guardiansPerson, setGuardiansPerson] = useState<PersonDto | null>(null);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'danger';
     message: string;
@@ -49,6 +61,7 @@ export function PeoplePage() {
     page,
     pageSize: PAGE_SIZE,
     ...(debouncedSearch.length > 0 ? { search: debouncedSearch } : {}),
+    ...(affiliationFilter !== 'all' ? { affiliation: affiliationFilter } : {}),
     ...(genderFilter !== 'all' ? { gender: genderFilter } : {}),
     ...(statusFilter === 'active'
       ? { isActive: true }
@@ -73,6 +86,7 @@ export function PeoplePage() {
   const pagination = peopleQuery.data?.pagination;
   const hasActiveFilters =
     debouncedSearch.length > 0 ||
+    affiliationFilter !== PersonAffiliation.CHURCH ||
     statusFilter !== 'active' ||
     genderFilter !== 'all' ||
     accountFilter !== 'all';
@@ -90,6 +104,7 @@ export function PeoplePage() {
   function handleClearFilters() {
     setSearchInput('');
     setDebouncedSearch('');
+    setAffiliationFilter(PersonAffiliation.CHURCH);
     setStatusFilter('active');
     setGenderFilter('all');
     setAccountFilter('all');
@@ -153,7 +168,26 @@ export function PeoplePage() {
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex flex-col gap-1">
+              <label htmlFor="filter-affiliation" className="text-xs font-medium text-muted">
+                Vínculo
+              </label>
+              <select
+                id="filter-affiliation"
+                value={affiliationFilter}
+                onChange={(event) => {
+                  setAffiliationFilter(event.target.value as AffiliationFilter);
+                  setPage(1);
+                }}
+                className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              >
+                <option value={PersonAffiliation.CHURCH}>Da igreja</option>
+                <option value={PersonAffiliation.VISITOR}>Visitantes</option>
+                <option value="all">Todos</option>
+              </select>
+            </div>
+
             <div className="flex flex-col gap-1">
               <label htmlFor="filter-status" className="text-xs font-medium text-muted">
                 Status
@@ -270,76 +304,93 @@ export function PeoplePage() {
 
       {peopleQuery.isSuccess && people.length > 0 ? (
         <div className="flex flex-col gap-3">
-          {people.map((person) => (
-            <Card key={person.id}>
-              <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-base font-semibold text-ink">{person.fullName}</h2>
-                    {person.displayName ? (
-                      <span className="text-sm text-muted">({person.displayName})</span>
-                    ) : null}
-                    <Badge variant={person.isActive ? 'primary' : 'warning'}>
-                      {person.isActive ? 'Ativa' : 'Inativa'}
-                    </Badge>
-                    {person.gender ? (
-                      <Badge variant="outline">{formatGenderLabel(person.gender)}</Badge>
+          {people.map((person) => {
+            const ageLabel = formatAgeLabel(person.birthDate);
+            return (
+              <Card key={person.id}>
+                <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base font-semibold text-ink">{person.fullName}</h2>
+                      {person.displayName ? (
+                        <span className="text-sm text-muted">({person.displayName})</span>
+                      ) : null}
+                      <Badge variant={person.isActive ? 'primary' : 'warning'}>
+                        {person.isActive ? 'Ativa' : 'Inativa'}
+                      </Badge>
+                      {person.affiliation === PersonAffiliation.VISITOR ? (
+                        <Badge variant="warning">Visitante</Badge>
+                      ) : null}
+                      {person.gender ? (
+                        <Badge variant="outline">{formatGenderLabel(person.gender)}</Badge>
+                      ) : null}
+                      {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
+                      {person.birthDate ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Cake className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{formatBirthDatePtBr(person.birthDate)}</span>
+                        </span>
+                      ) : null}
+                      {person.email ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{person.email}</span>
+                        </span>
+                      ) : null}
+                      {person.phone ? (
+                        <span className="inline-flex items-center gap-1">
+                          <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{person.phone}</span>
+                        </span>
+                      ) : null}
+                      <span className="inline-flex items-center gap-1">
+                        {person.linkedUser ? (
+                          <>
+                            <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                            <span className="text-ink">Conta: {person.linkedUser.email}</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserX className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Sem conta vinculada</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    {person.notes ? (
+                      <p className="rounded bg-surface-muted/60 px-2.5 py-1.5 text-xs text-muted">
+                        {person.notes}
+                      </p>
                     ) : null}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-                    {person.email ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{person.email}</span>
-                      </span>
-                    ) : null}
-                    {person.phone ? (
-                      <span className="inline-flex items-center gap-1">
-                        <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{person.phone}</span>
-                      </span>
-                    ) : null}
-                    <span className="inline-flex items-center gap-1">
-                      {person.linkedUser ? (
-                        <>
-                          <Link2 className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                          <span className="text-ink">Conta: {person.linkedUser.email}</span>
-                        </>
-                      ) : (
-                        <>
-                          <UserX className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Sem conta vinculada</span>
-                        </>
-                      )}
-                    </span>
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <Button variant="outline" size="sm" onClick={() => setGuardiansPerson(person)}>
+                      <Users className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Família</span>
+                    </Button>
+                    <Button variant="outline" size="sm" onClick={() => openEditSheet(person)}>
+                      Editar
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={updatePersonMutation.isPending}
+                      onClick={() => {
+                        void handleToggleActive(person);
+                      }}
+                    >
+                      {person.isActive ? 'Desativar' : 'Reativar'}
+                    </Button>
                   </div>
-
-                  {person.notes ? (
-                    <p className="rounded bg-surface-muted/60 px-2.5 py-1.5 text-xs text-muted">
-                      {person.notes}
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <Button variant="outline" size="sm" onClick={() => openEditSheet(person)}>
-                    Editar
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={updatePersonMutation.isPending}
-                    onClick={() => {
-                      void handleToggleActive(person);
-                    }}
-                  >
-                    {person.isActive ? 'Desativar' : 'Reativar'}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+                </CardContent>
+              </Card>
+            );
+          })}
         </div>
       ) : null}
 
@@ -377,6 +428,12 @@ export function PeoplePage() {
           setSheetOpen(false);
           setFeedback({ variant: 'success', message });
         }}
+      />
+
+      <PersonGuardiansSheet
+        isOpen={guardiansPerson !== null}
+        person={guardiansPerson}
+        onClose={() => setGuardiansPerson(null)}
       />
     </AppShell>
   );

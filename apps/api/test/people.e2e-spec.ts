@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { ErrorCode, PersonGender, normalizeEmail } from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
   Prisma,
 } from '@prisma/client';
@@ -49,6 +50,8 @@ interface StoredPerson {
   fullName: string;
   displayName: string | null;
   gender: PrismaPersonGender | null;
+  birthDate: Date | null;
+  affiliation: PrismaPersonAffiliation;
   email: string | null;
   phone: string | null;
   notes: string | null;
@@ -146,6 +149,8 @@ class InMemoryPeoplePrismaService {
       fullName: 'Pessoa Secreta Igreja B',
       displayName: 'Secreta B',
       gender: PrismaPersonGender.FEMALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'usuario.b@outra.com',
       phone: '11988887777',
       notes: 'Notas confidenciais da igreja B',
@@ -350,10 +355,21 @@ class InMemoryPeoplePrismaService {
     create: async (args: {
       data: Omit<
         StoredPerson,
-        'id' | 'createdAt' | 'updatedAt' | 'displayName' | 'gender' | 'email' | 'phone' | 'notes'
+        | 'id'
+        | 'createdAt'
+        | 'updatedAt'
+        | 'displayName'
+        | 'gender'
+        | 'birthDate'
+        | 'affiliation'
+        | 'email'
+        | 'phone'
+        | 'notes'
       > & {
         displayName?: string | null;
         gender?: PrismaPersonGender | null;
+        birthDate?: Date | null;
+        affiliation?: PrismaPersonAffiliation;
         email?: string | null;
         phone?: string | null;
         notes?: string | null;
@@ -369,6 +385,8 @@ class InMemoryPeoplePrismaService {
         fullName: args.data.fullName,
         displayName: args.data.displayName ?? null,
         gender: args.data.gender ?? null,
+        birthDate: args.data.birthDate ?? null,
+        affiliation: args.data.affiliation ?? PrismaPersonAffiliation.CHURCH,
         email: args.data.email ?? null,
         phone: args.data.phone ?? null,
         notes: args.data.notes ?? null,

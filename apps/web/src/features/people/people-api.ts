@@ -1,19 +1,31 @@
 import {
   LinkableUsersResponseSchema,
+  MyDependentDtoSchema,
+  MyDependentsResponseSchema,
   MyPersonProfileDtoSchema,
   MyPersonResponseSchema,
   PaginatedPeopleResponseSchema,
   PersonDtoSchema,
+  PersonGuardianDtoSchema,
+  PersonGuardiansResponseSchema,
+  type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
+  type CreatePersonGuardianInput,
   type CreatePersonInput,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
   type ListPeopleQuery,
+  type MyDependentDto,
+  type MyDependentsResponseDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
   type PaginatedPeopleResponse,
   type PersonDto,
+  type PersonGuardianDto,
+  type PersonGuardiansResponseDto,
+  type UpdateMyDependentInput,
   type UpdateMyPersonProfileInput,
+  type UpdatePersonGuardianInput,
   type UpdatePersonInput,
 } from '@comuniva/shared';
 import type { ApiClient } from '@/lib/api-client';
@@ -31,6 +43,9 @@ export function buildPeopleListPath(query: Partial<ListPeopleQuery>): string {
   }
   if (query.gender !== undefined) {
     params.set('gender', query.gender);
+  }
+  if (query.affiliation !== undefined) {
+    params.set('affiliation', query.affiliation);
   }
   if (query.isActive !== undefined) {
     params.set('isActive', String(query.isActive));
@@ -100,4 +115,55 @@ export function updateMyProfile(
   input: UpdateMyPersonProfileInput,
 ): Promise<MyPersonProfileDto> {
   return apiClient.patch('/people/me', input, MyPersonProfileDtoSchema);
+}
+
+export function listMyDependents(apiClient: ApiClient): Promise<MyDependentsResponseDto> {
+  return apiClient.get('/people/me/dependents', MyDependentsResponseSchema);
+}
+
+export function createMyDependent(
+  apiClient: ApiClient,
+  input: CreateMyDependentInput,
+): Promise<MyDependentDto> {
+  return apiClient.post('/people/me/dependents', input, MyDependentDtoSchema);
+}
+
+export function updateMyDependent(
+  apiClient: ApiClient,
+  dependentId: string,
+  input: UpdateMyDependentInput,
+): Promise<MyDependentDto> {
+  return apiClient.patch(`/people/me/dependents/${dependentId}`, input, MyDependentDtoSchema);
+}
+
+export function listPersonGuardians(
+  apiClient: ApiClient,
+  personId: string,
+): Promise<PersonGuardiansResponseDto> {
+  return apiClient.get(`/people/${personId}/guardians`, PersonGuardiansResponseSchema);
+}
+
+export function linkPersonGuardian(
+  apiClient: ApiClient,
+  personId: string,
+  input: CreatePersonGuardianInput,
+): Promise<PersonGuardianDto> {
+  return apiClient.post(`/people/${personId}/guardians`, input, PersonGuardianDtoSchema);
+}
+
+export function updatePersonGuardian(
+  apiClient: ApiClient,
+  personId: string,
+  linkId: string,
+  input: UpdatePersonGuardianInput,
+): Promise<PersonGuardianDto> {
+  return apiClient.patch(`/people/${personId}/guardians/${linkId}`, input, PersonGuardianDtoSchema);
+}
+
+export function unlinkPersonGuardian(
+  apiClient: ApiClient,
+  personId: string,
+  linkId: string,
+): Promise<void> {
+  return apiClient.delete(`/people/${personId}/guardians/${linkId}`);
 }

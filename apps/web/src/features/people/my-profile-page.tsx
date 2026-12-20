@@ -2,8 +2,10 @@ import {
   CreateMyPersonProfileSchema,
   PersonGender,
   UpdateMyPersonProfileSchema,
+  type MyDependentDto,
   type MyPersonProfileDto,
 } from '@comuniva/shared';
+import { Cake, Plus, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -12,9 +14,16 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
-import { getPeopleErrorMessage } from './people-helpers';
+import { DependentFormSheet } from './dependent-form-sheet';
+import {
+  formatAgeLabel,
+  formatBirthDatePtBr,
+  formatRelationshipLabel,
+  getPeopleErrorMessage,
+} from './people-helpers';
 import {
   useCreateMyProfileMutation,
+  useMyDependentsQuery,
   useMyProfileQuery,
   useUpdateMyProfileMutation,
 } from './people-hooks';
@@ -25,6 +34,7 @@ interface ProfileFormProps {
   initialDisplayName: string;
   initialPhone: string;
   initialGender: '' | PersonGender;
+  initialBirthDate: string;
   accountEmail: string;
   isInactive: boolean;
   onSuccessMessage: (message: string) => void;
@@ -36,6 +46,7 @@ function ProfileForm({
   initialDisplayName,
   initialPhone,
   initialGender,
+  initialBirthDate,
   accountEmail,
   isInactive,
   onSuccessMessage,
@@ -47,6 +58,7 @@ function ProfileForm({
   const [displayName, setDisplayName] = useState(initialDisplayName);
   const [phone, setPhone] = useState(initialPhone);
   const [gender, setGender] = useState<'' | PersonGender>(initialGender);
+  const [birthDate, setBirthDate] = useState(initialBirthDate);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
@@ -65,6 +77,7 @@ function ProfileForm({
         displayName,
         phone,
         gender: gender || null,
+        birthDate: birthDate || null,
       });
 
       if (!parsed.success) {
@@ -89,6 +102,7 @@ function ProfileForm({
       displayName,
       phone,
       gender: gender || null,
+      birthDate: birthDate || null,
     });
 
     if (!parsed.success) {
@@ -152,7 +166,7 @@ function ProfileForm({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="flex flex-col gap-1.5">
           <label htmlFor="profile-phone" className="text-sm font-medium text-ink">
             Telefone / WhatsApp
@@ -183,6 +197,19 @@ function ProfileForm({
             <option value={PersonGender.FEMALE}>Feminino</option>
           </select>
         </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="profile-birth-date" className="text-sm font-medium text-ink">
+            Data de nascimento
+          </label>
+          <Input
+            id="profile-birth-date"
+            type="date"
+            value={birthDate}
+            onChange={(event) => setBirthDate(event.target.value)}
+            disabled={isInactive || isSubmitting}
+          />
+        </div>
       </div>
 
       <div className="flex justify-end pt-1">
@@ -202,21 +229,28 @@ function getFormKey(person: MyPersonProfileDto | null, fallbackName: string): st
   if (!person) {
     return `create-${fallbackName}`;
   }
-  return `edit-${person.id}-${person.fullName}-${person.displayName ?? ''}-${person.phone ?? ''}-${person.gender ?? ''}-${String(person.isActive)}`;
+  return `edit-${person.id}-${person.fullName}-${person.displayName ?? ''}-${person.phone ?? ''}-${person.gender ?? ''}-${person.birthDate ?? ''}-${String(person.isActive)}`;
 }
 
 export function MyProfilePage() {
   const { user, church } = useAuth();
   const profileQuery = useMyProfileQuery();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [dependentFeedback, setDependentFeedback] = useState<string | null>(null);
+  const [dependentSheetOpen, setDependentSheetOpen] = useState(false);
+  const [editingDependent, setEditingDependent] = useState<MyDependentDto | null>(null);
+
+  const person = profileQuery.data?.person ?? null;
+  const canManageDependents = Boolean(person && person.isActive);
+  const dependentsQuery = useMyDependentsQuery(canManageDependents);
 
   if (!user || !church) {
     return null;
   }
 
-  const person = profileQuery.data?.person ?? null;
   const isUnlinked = profileQuery.isSuccess && person === null;
   const isInactive = Boolean(person && !person.isActive);
+  const dependents = dependentsQuery.data?.data ?? [];
 
   return (
     <AppShell>
@@ -268,7 +302,7 @@ export function MyProfilePage() {
             <CardDescription>
               {isUnlinked
                 ? `Preencha seus dados básicos para concluir seu cadastro em ${church.name}.`
-                : 'Mantenha seu nome, apelido, telefone e gênero atualizados para os ministérios.'}
+                : 'Mantenha seu nome, apelido, telefone, gênero e data de nascimento atualizados para os ministérios.'}
             </CardDescription>
           </CardHeader>
 
@@ -289,6 +323,7 @@ export function MyProfilePage() {
               initialDisplayName={person?.displayName ?? ''}
               initialPhone={person?.phone ?? ''}
               initialGender={person?.gender ?? ''}
+              initialBirthDate={person?.birthDate ?? ''}
               accountEmail={person?.email ?? user.email}
               isInactive={isInactive}
               onSuccessMessage={(message) => setSuccessMessage(message)}
@@ -296,6 +331,126 @@ export function MyProfilePage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {canManageDependents ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <CardTitle className="flex items-center gap-2 text-lg">
+                  <Users className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>Meus Filhos e Dependentes</span>
+                </CardTitle>
+                <CardDescription>
+                  Cadastre e atualize os dados básicos dos seus filhos para agilizar o check-in no
+                  Ministério Infantil.
+                </CardDescription>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => {
+                  setEditingDependent(null);
+                  setDependentSheetOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                <span>Adicionar filho(a)</span>
+              </Button>
+            </div>
+          </CardHeader>
+
+          <CardContent className="flex flex-col gap-3 border-t border-border pt-5">
+            {dependentFeedback ? <Alert variant="success">{dependentFeedback}</Alert> : null}
+
+            {dependentsQuery.isPending ? (
+              <p className="py-4 text-center text-sm text-muted">Carregando dependentes...</p>
+            ) : null}
+
+            {dependentsQuery.isError ? (
+              <Alert variant="danger" title="Não foi possível carregar seus dependentes">
+                {getPeopleErrorMessage(
+                  dependentsQuery.error,
+                  'Ocorreu um erro ao buscar seus filhos e dependentes.',
+                )}
+              </Alert>
+            ) : null}
+
+            {dependentsQuery.isSuccess && dependents.length === 0 ? (
+              <p className="py-2 text-sm text-muted">
+                Nenhum filho ou dependente cadastrado ainda.
+              </p>
+            ) : null}
+
+            {dependentsQuery.isSuccess && dependents.length > 0 ? (
+              <div className="flex flex-col gap-3">
+                {dependents.map((dep) => {
+                  const ageLabel = formatAgeLabel(dep.birthDate);
+                  const coGuardianNames = dep.coGuardians
+                    .map((item) => item.displayName || item.fullName)
+                    .join(', ');
+
+                  return (
+                    <div
+                      key={dep.dependentPersonId}
+                      className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3.5 sm:flex-row sm:items-start sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-ink">{dep.fullName}</p>
+                          {dep.displayName ? (
+                            <span className="text-xs text-muted">({dep.displayName})</span>
+                          ) : null}
+                          <Badge variant="outline">
+                            {formatRelationshipLabel(dep.relationship)}
+                          </Badge>
+                          {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
+                        </div>
+
+                        {dep.birthDate ? (
+                          <p className="inline-flex items-center gap-1 text-xs text-muted">
+                            <Cake className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Nascimento: {formatBirthDatePtBr(dep.birthDate)}</span>
+                          </p>
+                        ) : null}
+
+                        {coGuardianNames ? (
+                          <p className="text-xs text-muted">
+                            Também vinculado a: {coGuardianNames}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      <div className="flex shrink-0 items-center">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setEditingDependent(dep);
+                            setDependentSheetOpen(true);
+                          }}
+                        >
+                          Editar
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
+
+      <DependentFormSheet
+        isOpen={dependentSheetOpen}
+        dependent={editingDependent}
+        onClose={() => setDependentSheetOpen(false)}
+        onSaved={(message) => {
+          setDependentSheetOpen(false);
+          setDependentFeedback(message);
+        }}
+      />
     </AppShell>
   );
 }

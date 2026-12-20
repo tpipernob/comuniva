@@ -23,6 +23,23 @@ enum PersonGender {
   @@map("person_gender")
 }
 
+enum PersonAffiliation {
+  CHURCH
+  VISITOR
+
+  @@map("person_affiliation")
+}
+
+enum GuardianRelationship {
+  PARENT
+  GRANDPARENT
+  RELATIVE
+  AUTHORIZED
+  OTHER
+
+  @@map("guardian_relationship")
+}
+
 model Church {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(120)
@@ -32,6 +49,7 @@ model Church {
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships                      ChurchMembership[]
   people                           Person[]
+  personGuardians                  PersonGuardian[]
   worshipFunctions                 WorshipFunction[]
   worshipTeamMembers               WorshipTeamMember[]
   worshipMemberSkills              WorshipMemberSkill[]
@@ -87,28 +105,58 @@ model ChurchMembership {
 }
 
 model Person {
-  id          String        @id @default(uuid()) @db.Uuid
-  churchId    String        @map("church_id") @db.Uuid
-  userId      String?       @map("user_id") @db.Uuid
-  fullName    String        @map("full_name") @db.VarChar(120)
-  displayName String?       @map("display_name") @db.VarChar(60)
+  id          String            @id @default(uuid()) @db.Uuid
+  churchId    String            @map("church_id") @db.Uuid
+  userId      String?           @map("user_id") @db.Uuid
+  fullName    String            @map("full_name") @db.VarChar(120)
+  displayName String?           @map("display_name") @db.VarChar(60)
   gender      PersonGender?
-  email       String?       @db.VarChar(255)
-  phone       String?       @db.VarChar(30)
-  notes       String?       @db.Text
-  isActive    Boolean       @default(true) @map("is_active")
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  birthDate   DateTime?         @map("birth_date") @db.Date
+  affiliation PersonAffiliation @default(CHURCH)
+  email       String?           @db.VarChar(255)
+  phone       String?           @db.VarChar(30)
+  notes       String?           @db.Text
+  isActive    Boolean           @default(true) @map("is_active")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   church             Church              @relation(fields: [churchId], references: [id], onDelete: Restrict)
   user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   worshipTeamMembers WorshipTeamMember[]
+  guardianLinks      PersonGuardian[]    @relation("DependentGuardianLinks")
+  dependentLinks     PersonGuardian[]    @relation("GuardianDependentLinks")
 
   @@unique([churchId, userId])
   @@unique([churchId, email])
   @@index([churchId, isActive, fullName])
+  @@index([churchId, affiliation, isActive, fullName])
+  @@index([churchId, birthDate])
   @@index([userId])
   @@map("people")
+}
+
+model PersonGuardian {
+  id                String               @id @default(uuid()) @db.Uuid
+  churchId          String               @map("church_id") @db.Uuid
+  dependentPersonId String               @map("dependent_person_id") @db.Uuid
+  guardianPersonId  String               @map("guardian_person_id") @db.Uuid
+  relationship      GuardianRelationship @default(PARENT)
+  isPrimary         Boolean              @default(false) @map("is_primary")
+  canPickup         Boolean              @default(true) @map("can_pickup")
+  notes             String?              @db.VarChar(240)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church          Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  dependentPerson Person @relation("DependentGuardianLinks", fields: [dependentPersonId], references: [id], onDelete: Cascade)
+  guardianPerson  Person @relation("GuardianDependentLinks", fields: [guardianPersonId], references: [id], onDelete: Cascade)
+
+  @@unique([dependentPersonId, guardianPersonId])
+  @@index([churchId, dependentPersonId])
+  @@index([churchId, guardianPersonId])
+  @@index([dependentPersonId])
+  @@index([guardianPersonId])
+  @@map("person_guardians")
 }
 
 enum WorshipFunctionCategory {

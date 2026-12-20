@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { ErrorCode, normalizeEmail } from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
   Prisma,
   WorshipFunctionCategory as PrismaWorshipFunctionCategory,
@@ -52,6 +53,8 @@ interface StoredPerson {
   fullName: string;
   displayName: string | null;
   gender: PrismaPersonGender | null;
+  birthDate: Date | null;
+  affiliation: PrismaPersonAffiliation;
   email: string | null;
   phone: string | null;
   notes: string | null;
@@ -360,6 +363,8 @@ class InMemoryRepertoirePrismaService {
       fullName: 'Carlos Líder',
       displayName: 'Carlos',
       gender: PrismaPersonGender.MALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'lider@igreja.com',
       phone: null,
       notes: null,
@@ -374,6 +379,8 @@ class InMemoryRepertoirePrismaService {
       fullName: 'Ana Paula Souza',
       displayName: 'Ana Paula',
       gender: PrismaPersonGender.FEMALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'ana@igreja.com',
       phone: null,
       notes: null,
@@ -388,6 +395,8 @@ class InMemoryRepertoirePrismaService {
       fullName: 'Bruno Silva',
       displayName: 'Bruno',
       gender: PrismaPersonGender.MALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'bruno@igreja.com',
       phone: null,
       notes: null,
@@ -402,6 +411,8 @@ class InMemoryRepertoirePrismaService {
       fullName: 'Lucas Violão',
       displayName: null,
       gender: PrismaPersonGender.MALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'lucas@igreja.com',
       phone: null,
       notes: null,
@@ -416,6 +427,8 @@ class InMemoryRepertoirePrismaService {
       fullName: 'Admin B',
       displayName: null,
       gender: PrismaPersonGender.MALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
       email: 'admin@b.com',
       phone: null,
       notes: null,

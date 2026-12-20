@@ -12,6 +12,7 @@ import {
 } from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
   Prisma,
   WorshipFunctionCategory as PrismaWorshipFunctionCategory,
@@ -58,6 +59,8 @@ interface StoredPerson {
   fullName: string;
   displayName: string | null;
   gender: PrismaPersonGender | null;
+  birthDate: Date | null;
+  affiliation: PrismaPersonAffiliation;
   email: string | null;
   phone: string | null;
   notes: string | null;
@@ -241,6 +244,8 @@ class InMemoryWorshipTeamPrismaService {
         fullName: 'Carlos Líder Louvor',
         displayName: 'Carlão',
         gender: PrismaPersonGender.MALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'lider.louvor@igreja.com',
         phone: '11999991111',
         notes: 'Nota de people',
@@ -255,6 +260,8 @@ class InMemoryWorshipTeamPrismaService {
         fullName: 'Ana Vocal',
         displayName: 'Aninha',
         gender: PrismaPersonGender.FEMALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'membro.louvor@igreja.com',
         phone: '11999992222',
         notes: null,
@@ -269,6 +276,8 @@ class InMemoryWorshipTeamPrismaService {
         fullName: 'Paulo Fora do Louvor',
         displayName: null,
         gender: PrismaPersonGender.MALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'fora@igreja.com',
         phone: null,
         notes: null,
@@ -283,6 +292,8 @@ class InMemoryWorshipTeamPrismaService {
         fullName: 'Beatriz Tecladista',
         displayName: 'Bia',
         gender: PrismaPersonGender.FEMALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'bia@igreja.com',
         phone: '11988880000',
         notes: 'Nota secreta people',
@@ -297,6 +308,8 @@ class InMemoryWorshipTeamPrismaService {
         fullName: 'Pessoa Igreja B',
         displayName: 'B',
         gender: PrismaPersonGender.FEMALE,
+        birthDate: null,
+        affiliation: PrismaPersonAffiliation.CHURCH,
         email: 'admin.b@outra.com',
         phone: null,
         notes: null,

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -12,23 +13,35 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   ChurchRole,
+  CreateMyDependentSchema,
   CreateMyPersonProfileSchema,
+  CreatePersonGuardianSchema,
   CreatePersonSchema,
   LinkableUsersQuerySchema,
   ListPeopleQuerySchema,
+  UpdateMyDependentSchema,
   UpdateMyPersonProfileSchema,
+  UpdatePersonGuardianSchema,
   UpdatePersonSchema,
   UuidParamSchema,
+  type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
+  type CreatePersonGuardianInput,
   type CreatePersonInput,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
   type ListPeopleQuery,
+  type MyDependentDto,
+  type MyDependentsResponseDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
   type PaginatedResponse,
   type PersonDto,
+  type PersonGuardianDto,
+  type PersonGuardiansResponseDto,
+  type UpdateMyDependentInput,
   type UpdateMyPersonProfileInput,
+  type UpdatePersonGuardianInput,
   type UpdatePersonInput,
 } from '@comuniva/shared';
 import { ChurchId } from '../../common/decorators/church-id.decorator';
@@ -85,6 +98,51 @@ export class PeopleController {
     return this.peopleService.updateMyProfile(actor, input);
   }
 
+  @Get('me/dependents')
+  @ApiOperation({ summary: 'Lista os filhos e dependentes vinculados à conta autenticada' })
+  @ApiResponse({ status: 200, description: 'Dependentes listados com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Cadastro de pessoa inativo' })
+  async listMyDependents(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<MyDependentsResponseDto> {
+    return this.peopleService.listMyDependents(actor);
+  }
+
+  @Post('me/dependents')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary:
+      'Cadastra um filho/dependente vinculado ao perfil autenticado com alerta anti-duplicidade',
+  })
+  @ApiResponse({ status: 201, description: 'Dependente cadastrado com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Cadastro de pessoa inativo' })
+  @ApiResponse({ status: 404, description: 'Cadastro próprio ainda não concluído em /profile' })
+  @ApiResponse({ status: 409, description: 'Dependente já vinculado ou possível duplicidade' })
+  @ApiResponse({ status: 422, description: 'Dados de entrada inválidos' })
+  async createMyDependent(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreateMyDependentSchema)) input: CreateMyDependentInput,
+  ): Promise<MyDependentDto> {
+    return this.peopleService.createMyDependent(actor, input);
+  }
+
+  @Patch('me/dependents/:dependentId')
+  @ApiOperation({ summary: 'Atualiza dados básicos de um dependente vinculado ao ator' })
+  @ApiResponse({ status: 200, description: 'Dependente atualizado com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Ator ou dependente inativo' })
+  @ApiResponse({ status: 404, description: 'Dependente não vinculado ao ator' })
+  @ApiResponse({ status: 422, description: 'Dados de entrada ou UUID inválidos' })
+  async updateMyDependent(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('dependentId', new ZodValidationPipe(UuidParamSchema)) dependentId: string,
+    @Body(new ZodValidationPipe(UpdateMyDependentSchema)) input: UpdateMyDependentInput,
+  ): Promise<MyDependentDto> {
+    return this.peopleService.updateMyDependent(actor, dependentId, input);
+  }
+
   @Get('linkable-users')
   @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
   @ApiOperation({
@@ -130,6 +188,81 @@ export class PeopleController {
     @Body(new ZodValidationPipe(CreatePersonSchema)) input: CreatePersonInput,
   ): Promise<PersonDto> {
     return this.peopleService.create(churchId, input);
+  }
+
+  @Get(':id/guardians')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({
+    summary: 'Lista responsáveis e dependentes vinculados a uma pessoa (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 200, description: 'Vínculos familiares retornados com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  @ApiResponse({ status: 404, description: 'Pessoa não encontrada nesta igreja' })
+  @ApiResponse({ status: 422, description: 'Identificador UUID inválido' })
+  async listPersonGuardians(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+  ): Promise<PersonGuardiansResponseDto> {
+    return this.peopleService.listPersonGuardians(churchId, id);
+  }
+
+  @Post(':id/guardians')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Vincula um responsável existente a uma pessoa dependente (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 201, description: 'Vínculo familiar criado com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  @ApiResponse({ status: 404, description: 'Pessoa dependente ou responsável não encontrada' })
+  @ApiResponse({ status: 409, description: 'Vínculo já existente' })
+  @ApiResponse({ status: 422, description: 'Auto-vínculo ou dados inválidos' })
+  async linkGuardian(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Body(new ZodValidationPipe(CreatePersonGuardianSchema)) input: CreatePersonGuardianInput,
+  ): Promise<PersonGuardianDto> {
+    return this.peopleService.linkGuardian(churchId, id, input);
+  }
+
+  @Patch(':id/guardians/:linkId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({
+    summary: 'Atualiza atributos de um vínculo familiar (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 200, description: 'Vínculo atualizado com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  @ApiResponse({ status: 404, description: 'Vínculo não encontrado nesta igreja' })
+  @ApiResponse({ status: 422, description: 'Dados de entrada ou UUID inválidos' })
+  async updateGuardianLink(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Param('linkId', new ZodValidationPipe(UuidParamSchema)) linkId: string,
+    @Body(new ZodValidationPipe(UpdatePersonGuardianSchema)) input: UpdatePersonGuardianInput,
+  ): Promise<PersonGuardianDto> {
+    return this.peopleService.updateGuardianLink(churchId, id, linkId, input);
+  }
+
+  @Delete(':id/guardians/:linkId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove um vínculo familiar sem apagar as pessoas (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 204, description: 'Vínculo removido com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  @ApiResponse({ status: 404, description: 'Vínculo não encontrado nesta igreja' })
+  @ApiResponse({ status: 422, description: 'Identificador UUID inválido' })
+  async unlinkGuardian(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Param('linkId', new ZodValidationPipe(UuidParamSchema)) linkId: string,
+  ): Promise<void> {
+    return this.peopleService.unlinkGuardian(churchId, id, linkId);
   }
 
   @Get(':id')
