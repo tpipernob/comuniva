@@ -1,7 +1,19 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  entry: [
+    'src/index.ts',
+    'src/errors.ts',
+    'src/identity.ts',
+    'src/pagination.ts',
+    'src/people.ts',
+    'src/worship-team.ts',
+    'src/worship-scheduling.ts',
+    'src/worship-repertoire.ts',
+    'src/kids-checkin.ts',
+    'src/holyrics-bridge.ts',
+  ],
+  bundle: false,
   format: ['cjs', 'esm'],
   dts: true,
   clean: true,

@@ -25,7 +25,7 @@ import {
   Tag,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -76,6 +76,7 @@ export function WorshipRepertoirePage() {
 
   // Filters for Catalog tab
   const [catalogSearch, setCatalogSearch] = useState('');
+  const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [catalogTagId, setCatalogTagId] = useState('');
   const [catalogKey, setCatalogKey] = useState<string>('');
   const [catalogActiveFilter, setCatalogActiveFilter] = useState<'true' | 'false' | 'all'>('true');
@@ -89,17 +90,24 @@ export function WorshipRepertoirePage() {
   const [editingItem, setEditingItem] = useState<WorshipServiceRepertoireItemDto | null>(null);
   const [copiedServiceId, setCopiedServiceId] = useState<string | null>(null);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedCatalogSearch(catalogSearch.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [catalogSearch]);
+
   const tagsQuery = useWorshipSongTagsQuery(canViewRepertoire);
   const activeSongsQuery = useWorshipSongsQuery({ isActive: true }, canViewRepertoire);
   const catalogSongsQuery = useWorshipSongsQuery(
     {
-      search: catalogSearch.trim() || undefined,
+      search: debouncedCatalogSearch || undefined,
       tagId: catalogTagId || undefined,
       key: (catalogKey || undefined) as MusicalKey | undefined,
       isActive:
         canManage && catalogActiveFilter !== 'all' ? catalogActiveFilter === 'true' : undefined,
     },
-    canViewRepertoire,
+    canViewRepertoire && activeTab === 'catalog',
   );
 
   const servicesQuery = useRepertoireServicesQuery({}, canViewRepertoire);

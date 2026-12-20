@@ -41,6 +41,9 @@ export function HomePage() {
             <img
               src={user.avatarUrl}
               alt={`Foto de ${user.name}`}
+              width={48}
+              height={48}
+              decoding="async"
               referrerPolicy="no-referrer"
               className="h-12 w-12 shrink-0 rounded-full border border-border object-cover"
             />

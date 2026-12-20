@@ -56,9 +56,12 @@ export const kidsKeys = {
   settings: () => [...kidsKeys.all, 'settings'] as const,
   team: () => [...kidsKeys.all, 'team'] as const,
   rooms: () => [...kidsKeys.all, 'rooms'] as const,
+  childrenPrefix: () => [...kidsKeys.all, 'children'] as const,
   children: (query: SearchKidsChildrenQuery) => [...kidsKeys.all, 'children', query] as const,
   sessions: () => [...kidsKeys.all, 'sessions'] as const,
+  sessionDetailPrefix: () => [...kidsKeys.all, 'session'] as const,
   sessionDetail: (sessionId: string) => [...kidsKeys.all, 'session', sessionId] as const,
+  alertsPrefix: () => [...kidsKeys.all, 'alerts'] as const,
   alerts: (query: ListKidsAlertsQuery) => [...kidsKeys.all, 'alerts', query] as const,
 };
 
@@ -187,7 +190,11 @@ export function useUpdateKidsRoomMutation() {
     mutationFn: ({ id, input }: { id: string; input: UpdateKidsRoomInput }) =>
       updateKidsRoom(apiClient, id, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.rooms() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
     },
   });
 }
@@ -213,7 +220,11 @@ export function useUpsertKidsChildProfileMutation() {
       input: UpsertKidsChildProfileInput;
     }) => upsertKidsChildProfile(apiClient, childPersonId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.myChildrenCare() }),
+      ]);
     },
   });
 }
@@ -254,7 +265,11 @@ export function useCloseKidsSessionMutation() {
     mutationFn: ({ sessionId, input }: { sessionId: string; input: CloseKidsSessionInput }) =>
       closeKidsSession(apiClient, sessionId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -266,7 +281,12 @@ export function useCreateKidsCheckinMutation() {
     mutationFn: ({ sessionId, input }: { sessionId: string; input: CreateKidsCheckinInput }) =>
       createKidsCheckin(apiClient, sessionId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -278,7 +298,12 @@ export function useQuickVisitorCheckinMutation() {
     mutationFn: ({ sessionId, input }: { sessionId: string; input: QuickVisitorCheckinInput }) =>
       quickVisitorKidsCheckin(apiClient, sessionId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -290,7 +315,12 @@ export function useChangeCheckinRoomMutation() {
     mutationFn: ({ checkinId, input }: { checkinId: string; input: ChangeCheckinRoomInput }) =>
       changeKidsCheckinRoom(apiClient, checkinId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -302,7 +332,12 @@ export function useCheckoutKidsCheckinMutation() {
     mutationFn: ({ checkinId, input }: { checkinId: string; input: CheckoutKidsCheckinInput }) =>
       checkoutKidsCheckin(apiClient, checkinId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -313,7 +348,12 @@ export function useCancelKidsCheckinMutation() {
   return useMutation({
     mutationFn: (checkinId: string) => cancelKidsCheckin(apiClient, checkinId),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
     },
   });
 }
@@ -325,7 +365,11 @@ export function useTriggerKidsAlertMutation() {
     mutationFn: ({ checkinId, input }: { checkinId: string; input: CreateKidsAlertInput }) =>
       triggerKidsAlert(apiClient, checkinId, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
     },
   });
 }
@@ -350,7 +394,11 @@ export function useMarkAlertDisplayedMutation() {
   return useMutation({
     mutationFn: (alertId: string) => markKidsAlertDisplayed(apiClient, alertId),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
     },
   });
 }
@@ -361,7 +409,11 @@ export function useResolveAlertMutation() {
   return useMutation({
     mutationFn: (alertId: string) => resolveKidsAlert(apiClient, alertId),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
     },
   });
 }
@@ -372,7 +424,11 @@ export function useCancelAlertMutation() {
   return useMutation({
     mutationFn: (alertId: string) => cancelKidsAlert(apiClient, alertId),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
     },
   });
 }

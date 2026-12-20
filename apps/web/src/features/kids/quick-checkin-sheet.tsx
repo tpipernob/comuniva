@@ -124,6 +124,7 @@ function InnerQuickCheckin({
   const activeRooms = rooms.filter((r) => r.isActive);
   const [mode, setMode] = useState<'registered' | 'visitor'>('registered');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedRooms, setSelectedRooms] = useState<Record<string, string>>({});
   const [receipt, setReceipt] = useState<KidsCheckinDto | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -140,8 +141,15 @@ function InnerQuickCheckin({
   );
   const [visitorRoomId, setVisitorRoomId] = useState(activeRooms[0]?.id ?? '');
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
   const searchQuery = useKidsChildrenSearchQuery(
-    { search: search.trim() || undefined, sessionId },
+    { search: debouncedSearch || undefined, sessionId },
     mode === 'registered' && !receipt,
   );
   const checkinMutation = useCreateKidsCheckinMutation();

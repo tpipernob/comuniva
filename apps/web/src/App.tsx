@@ -1,38 +1,80 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AuthCallbackPage } from '@/features/auth/auth-callback-page';
 import { AuthProvider } from '@/features/auth/auth-context';
-import { LoginPage } from '@/features/auth/login-page';
 import { ProtectedRoute } from '@/features/auth/protected-route';
-import { HomePage } from '@/features/home/home-page';
-import { KidsAlertsPage } from '@/features/kids/kids-alerts-page';
-import { KidsPage } from '@/features/kids/kids-page';
-import { PrivacyPolicyPage } from '@/features/legal/privacy-policy-page';
-import { MyProfilePage } from '@/features/people/my-profile-page';
-import { PeoplePage } from '@/features/people/people-page';
-import { WorshipRepertoirePage } from '@/features/worship-repertoire/worship-repertoire-page';
-import { WorshipSchedulingPage } from '@/features/worship-scheduling/worship-scheduling-page';
-import { WorshipTeamPage } from '@/features/worship-team/worship-team-page';
+
+const AuthCallbackPage = lazy(() =>
+  import('@/features/auth/auth-callback-page').then((m) => ({ default: m.AuthCallbackPage })),
+);
+const LoginPage = lazy(() =>
+  import('@/features/auth/login-page').then((m) => ({ default: m.LoginPage })),
+);
+const PrivacyPolicyPage = lazy(() =>
+  import('@/features/legal/privacy-policy-page').then((m) => ({ default: m.PrivacyPolicyPage })),
+);
+const HomePage = lazy(() =>
+  import('@/features/home/home-page').then((m) => ({ default: m.HomePage })),
+);
+const PeoplePage = lazy(() =>
+  import('@/features/people/people-page').then((m) => ({ default: m.PeoplePage })),
+);
+const MyProfilePage = lazy(() =>
+  import('@/features/people/my-profile-page').then((m) => ({ default: m.MyProfilePage })),
+);
+const WorshipTeamPage = lazy(() =>
+  import('@/features/worship-team/worship-team-page').then((m) => ({ default: m.WorshipTeamPage })),
+);
+const WorshipSchedulingPage = lazy(() =>
+  import('@/features/worship-scheduling/worship-scheduling-page').then((m) => ({
+    default: m.WorshipSchedulingPage,
+  })),
+);
+const WorshipRepertoirePage = lazy(() =>
+  import('@/features/worship-repertoire/worship-repertoire-page').then((m) => ({
+    default: m.WorshipRepertoirePage,
+  })),
+);
+const KidsPage = lazy(() =>
+  import('@/features/kids/kids-page').then((m) => ({ default: m.KidsPage })),
+);
+const KidsAlertsPage = lazy(() =>
+  import('@/features/kids/kids-alerts-page').then((m) => ({ default: m.KidsAlertsPage })),
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex min-h-dvh items-center justify-center bg-bg px-4 text-sm text-muted"
+    >
+      Carregando...
+    </div>
+  );
+}
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/auth/callback" element={<AuthCallbackPage />} />
-      <Route path="/privacy" element={<PrivacyPolicyPage />} />
-      <Route element={<ProtectedRoute />}>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/people" element={<PeoplePage />} />
-        <Route path="/worship/team" element={<WorshipTeamPage />} />
-        <Route path="/worship/team/me" element={<Navigate to="/worship/team" replace />} />
-        <Route path="/me" element={<Navigate to="/worship/team" replace />} />
-        <Route path="/worship/schedules" element={<WorshipSchedulingPage />} />
-        <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
-        <Route path="/kids" element={<KidsPage />} />
-        <Route path="/kids/alerts" element={<KidsAlertsPage />} />
-        <Route path="/profile" element={<MyProfilePage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/auth/callback" element={<AuthCallbackPage />} />
+        <Route path="/privacy" element={<PrivacyPolicyPage />} />
+        <Route element={<ProtectedRoute />}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/people" element={<PeoplePage />} />
+          <Route path="/worship/team" element={<WorshipTeamPage />} />
+          <Route path="/worship/team/me" element={<Navigate to="/worship/team" replace />} />
+          <Route path="/me" element={<Navigate to="/worship/team" replace />} />
+          <Route path="/worship/schedules" element={<WorshipSchedulingPage />} />
+          <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
+          <Route path="/kids" element={<KidsPage />} />
+          <Route path="/kids/alerts" element={<KidsAlertsPage />} />
+          <Route path="/profile" element={<MyProfilePage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }
 

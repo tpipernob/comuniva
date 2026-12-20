@@ -31,9 +31,6 @@ export default defineConfig({
             if (id.includes('/@tanstack/')) {
               return 'query-vendor';
             }
-            if (id.includes('/lucide-react/')) {
-              return 'icons-vendor';
-            }
           }
           return undefined;
         },

@@ -30,6 +30,7 @@ export function useHolyricsBridgeStatusQuery(options?: {
     queryFn: () => getHolyricsBridgeStatus(apiClient),
     enabled: options?.enabled ?? true,
     refetchInterval: options?.refetchInterval ?? false,
+    refetchIntervalInBackground: false,
   });
 }
 
