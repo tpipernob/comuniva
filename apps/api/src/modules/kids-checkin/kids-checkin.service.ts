@@ -97,9 +97,14 @@ export class KidsCheckinService {
 
   // --- Hybrid RBAC (also exported for holyrics-bridge) ---
 
-  async resolveActorAccess(actor: AuthenticatedContext): Promise<KidsActorAccess> {
+  async resolveActorAccess(
+    actor: AuthenticatedContext,
+    options: { includeTeamRole?: boolean } = {},
+  ): Promise<KidsActorAccess> {
+    const includeTeamRole = options.includeTeamRole ?? true;
+
     if (actor.role === ChurchRole.ADMIN) {
-      const member = await this.findTeamMemberForActor(actor);
+      const member = includeTeamRole ? await this.findTeamMemberForActor(actor) : null;
       return {
         canManageKids: true,
         canOperateKids: true,
@@ -110,7 +115,7 @@ export class KidsCheckinService {
     }
 
     if (actor.role === ChurchRole.LEADER) {
-      const member = await this.findTeamMemberForActor(actor);
+      const member = includeTeamRole ? await this.findTeamMemberForActor(actor) : null;
       return {
         canManageKids: true,
         canOperateKids: true,
@@ -296,7 +301,7 @@ export class KidsCheckinService {
   // --- Settings (ADMIN-only write) ---
 
   async getSettings(actor: AuthenticatedContext): Promise<KidsChurchSettingsDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts && !access.canEditAlertSettings) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -350,11 +355,19 @@ export class KidsCheckinService {
       this.peopleService.listActiveSummariesInChurch(actor.churchId),
     ]);
 
-    const summaries = await this.peopleService.findSummariesByIdsInChurch(
-      actor.churchId,
-      members.map((m) => m.personId),
-    );
-    const summaryById = new Map(summaries.map((s) => [s.id, s]));
+    const activeById = new Map(activePeople.map((person) => [person.id, person]));
+    const missingPersonIds = members
+      .map((m) => m.personId)
+      .filter((personId) => !activeById.has(personId));
+
+    const inactiveSummaries =
+      missingPersonIds.length > 0
+        ? await this.peopleService.findSummariesByIdsInChurch(actor.churchId, missingPersonIds)
+        : [];
+    const summaryById = new Map<string, PersonSummary>(activeById);
+    for (const summary of inactiveSummaries) {
+      summaryById.set(summary.id, summary);
+    }
     const existingMemberPersonIds = new Set(members.map((m) => m.personId));
 
     const memberDtos: KidsTeamMemberDto[] = members
@@ -458,7 +471,7 @@ export class KidsCheckinService {
   // --- Rooms ---
 
   async listRooms(actor: AuthenticatedContext): Promise<KidsRoomsResponseDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -474,30 +487,31 @@ export class KidsCheckinService {
   async seedDefaultRooms(actor: AuthenticatedContext): Promise<SeedKidsRoomsResponseDto> {
     await this.requireManageKids(actor);
 
+    const existing = await this.prisma.kidsRoom.findMany({
+      where: { churchId: actor.churchId },
+      select: { slug: true },
+    });
+    const existingSlugs = new Set(existing.map((room) => room.slug));
+
+    const toCreate = DEFAULT_KIDS_ROOMS.filter((preset) => !existingSlugs.has(preset.slug)).map(
+      (preset) => ({
+        churchId: actor.churchId,
+        name: preset.name,
+        slug: preset.slug,
+        minAgeYears: preset.minAgeYears,
+        maxAgeYears: preset.maxAgeYears,
+        displayOrder: preset.displayOrder,
+        isActive: true,
+      }),
+    );
+
     let createdCount = 0;
-    for (const preset of DEFAULT_KIDS_ROOMS) {
-      const existing = await this.prisma.kidsRoom.findUnique({
-        where: {
-          churchId_slug: {
-            churchId: actor.churchId,
-            slug: preset.slug,
-          },
-        },
+    if (toCreate.length > 0) {
+      const result = await this.prisma.kidsRoom.createMany({
+        data: toCreate,
+        skipDuplicates: true,
       });
-      if (!existing) {
-        await this.prisma.kidsRoom.create({
-          data: {
-            churchId: actor.churchId,
-            name: preset.name,
-            slug: preset.slug,
-            minAgeYears: preset.minAgeYears,
-            maxAgeYears: preset.maxAgeYears,
-            displayOrder: preset.displayOrder,
-            isActive: true,
-          },
-        });
-        createdCount += 1;
-      }
+      createdCount = result.count;
     }
 
     const rooms = await this.prisma.kidsRoom.findMany({
@@ -617,7 +631,7 @@ export class KidsCheckinService {
   ): Promise<KidsChildrenSearchResponseDto> {
     await this.requireOperateKids(actor);
 
-    const [activePeople, rooms, sessionCheckins] = await Promise.all([
+    const [activePeople, rooms, sessionCheckins, referenceDate] = await Promise.all([
       this.peopleService.listActiveSummariesInChurch(actor.churchId),
       this.prisma.kidsRoom.findMany({
         where: { churchId: actor.churchId, isActive: true },
@@ -633,7 +647,12 @@ export class KidsCheckinService {
             select: { childPersonId: true },
           })
         : Promise.resolve([]),
+      this.getReferenceDateForSearch(actor.churchId, query.sessionId),
     ]);
+
+    if (activePeople.length === 0) {
+      return { data: [] };
+    }
 
     const personIds = activePeople.map((p) => p.id);
     const [guardianLinks, profiles] = await Promise.all([
@@ -647,7 +666,6 @@ export class KidsCheckinService {
     const profileByChild = new Map(profiles.map((p) => [p.childPersonId, p]));
     const checkedInIds = new Set(sessionCheckins.map((c) => c.childPersonId));
 
-    const referenceDate = await this.getReferenceDateForSearch(actor.churchId, query.sessionId);
     const normalizedSearch = query.search ? normalizePersonNameForMatch(query.search) : '';
     const digitsSearch = query.search ? query.search.replace(/\D/g, '') : '';
 
@@ -773,7 +791,7 @@ export class KidsCheckinService {
   // --- Sessions ---
 
   async listSessions(actor: AuthenticatedContext): Promise<KidsSessionsListResponseDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -815,9 +833,27 @@ export class KidsCheckinService {
     const summaryById = new Map(childSummaries.map((s) => [s.id, s]));
     const roomById = new Map(rooms.map((r) => [r.id, r]));
 
+    const checkinsBySession = new Map<string, typeof checkins>();
+    for (const checkin of checkins) {
+      const list = checkinsBySession.get(checkin.sessionId);
+      if (list) {
+        list.push(checkin);
+      } else {
+        checkinsBySession.set(checkin.sessionId, [checkin]);
+      }
+    }
+
+    const activeAlertCountBySession = new Map<string, number>();
+    for (const alert of activeAlerts) {
+      activeAlertCountBySession.set(
+        alert.sessionId,
+        (activeAlertCountBySession.get(alert.sessionId) ?? 0) + 1,
+      );
+    }
+
     const data = sessions.map((session) => {
-      const sessionCheckins = checkins.filter((c) => c.sessionId === session.id);
-      const pendingCount = activeAlerts.filter((a) => a.sessionId === session.id).length;
+      const sessionCheckins = checkinsBySession.get(session.id) ?? [];
+      const pendingCount = activeAlertCountBySession.get(session.id) ?? 0;
       return this.buildSessionSummary(
         session,
         sessionCheckins,
@@ -1082,23 +1118,24 @@ export class KidsCheckinService {
 
     const affiliation = input.affiliation ?? PersonAffiliation.VISITOR;
 
-    const child = await this.peopleService.createPersonForModule(actor.churchId, {
-      fullName: input.childFullName,
-      displayName: input.childDisplayName ?? null,
-      birthDate: derivedBirthDate,
-      gender: input.childGender ?? null,
-      affiliation,
-      userId: null,
-    });
+    const [child, guardian] = await Promise.all([
+      this.peopleService.createPersonForModule(actor.churchId, {
+        fullName: input.childFullName,
+        displayName: input.childDisplayName ?? null,
+        birthDate: derivedBirthDate,
+        gender: input.childGender ?? null,
+        affiliation,
+        userId: null,
+      }),
+      this.peopleService.createPersonForModule(actor.churchId, {
+        fullName: input.guardianFullName,
+        phone: input.guardianPhone ?? null,
+        affiliation,
+        userId: null,
+      }),
+    ]);
 
-    const guardian = await this.peopleService.createPersonForModule(actor.churchId, {
-      fullName: input.guardianFullName,
-      phone: input.guardianPhone ?? null,
-      affiliation,
-      userId: null,
-    });
-
-    await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
+    const guardianLink = await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
       guardianPersonId: guardian.id,
       relationship: input.guardianRelationship ?? GuardianRelationship.PARENT,
       isPrimary: true,
@@ -1124,17 +1161,24 @@ export class KidsCheckinService {
       checkinNotes: input.checkinNotes ?? null,
     });
 
-    const guardianLinks = await this.peopleService.listGuardiansForDependentsInChurch(
-      actor.churchId,
-      [child.id],
-    );
+    const guardianRef: KidsChildGuardianRefDto = {
+      linkId: guardianLink.id,
+      guardianPersonId: guardian.id,
+      fullName: guardian.fullName,
+      displayName: guardian.displayName,
+      phone: guardian.phone,
+      relationship:
+        guardianLink.relationship ?? input.guardianRelationship ?? GuardianRelationship.PARENT,
+      isPrimary: guardianLink.isPrimary ?? true,
+      canPickup: guardianLink.canPickup ?? true,
+    };
 
     return this.toCheckinDto({
       checkin: created,
       child,
       roomName: room.name,
       profile,
-      guardians: this.groupGuardianRefsByChild(guardianLinks).get(child.id) ?? [],
+      guardians: [guardianRef],
       referenceDate: sessionDateIso,
       activeAlert: null,
     });
@@ -1333,7 +1377,7 @@ export class KidsCheckinService {
     actor: AuthenticatedContext,
     query: ListKidsAlertsQuery,
   ): Promise<KidsAlertsResponseDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -1358,7 +1402,7 @@ export class KidsCheckinService {
   }
 
   async markAlertDisplayed(actor: AuthenticatedContext, alertId: string): Promise<KidsAlertDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -1400,7 +1444,7 @@ export class KidsCheckinService {
   }
 
   async resolveAlert(actor: AuthenticatedContext, alertId: string): Promise<KidsAlertDto> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
@@ -1521,7 +1565,7 @@ export class KidsCheckinService {
   }
 
   private async requireManageKids(actor: AuthenticatedContext): Promise<KidsActorAccess> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canManageKids) {
       this.throwForbidden('Apenas líderes do Ministério Infantil podem realizar esta ação.');
     }
@@ -1529,7 +1573,7 @@ export class KidsCheckinService {
   }
 
   private async requireOperateKids(actor: AuthenticatedContext): Promise<KidsActorAccess> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids) {
       this.throwForbidden('Acesso restrito à equipe operacional do Ministério Infantil.');
     }

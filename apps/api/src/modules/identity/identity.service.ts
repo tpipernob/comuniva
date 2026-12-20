@@ -13,13 +13,15 @@ import { PrismaService } from '../../common/database/prisma.service';
 import { AppException } from '../../common/errors/app.exception';
 import type { AuthenticatedContext } from '../../common/types/authenticated-context';
 import type { EnvConfig } from '../../config/env.schema';
-import type {
-  IdentityContextResolver,
-  VerifiedAuthToken,
-} from './ports/auth-token-verifier.port';
+import type { IdentityContextResolver, VerifiedAuthToken } from './ports/auth-token-verifier.port';
+
+const CHURCH_CACHE_TTL_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class IdentityService implements IdentityContextResolver {
+  private readonly churchIdCache = new Map<string, { id: string; expiresAt: number }>();
+  private readonly churchIdInFlight = new Map<string, Promise<{ id: string } | null>>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService<EnvConfig, true>,
@@ -31,11 +33,9 @@ export class IdentityService implements IdentityContextResolver {
       .trim()
       .toLowerCase();
 
-    const church = await this.prisma.church.findUnique({
-      where: { slug: defaultChurchSlug },
-    });
+    const churchId = await this.resolveDefaultChurchId(defaultChurchSlug);
 
-    if (!church) {
+    if (!churchId) {
       throw new AppException(
         ErrorCode.INTERNAL_ERROR,
         'Igreja padrão não configurada. Execute o seed inicial.',
@@ -44,7 +44,39 @@ export class IdentityService implements IdentityContextResolver {
     }
 
     const email = normalizeEmail(token.email);
-    const user = await this.findOrProvisionUser(token, email);
+    const byAuthId = await this.prisma.user.findUnique({
+      where: { authUserId: token.subject },
+      include: {
+        memberships: {
+          where: { churchId },
+          select: { role: true },
+        },
+      },
+    });
+
+    if (byAuthId) {
+      if (!byAuthId.isActive) {
+        throw new AppException(
+          ErrorCode.USER_INACTIVE,
+          'Sua conta está desativada. Procure o líder do ministério.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      const existingMembership = byAuthId.memberships?.[0];
+      const membership =
+        existingMembership ?? (await this.findOrCreateMembership(churchId, byAuthId.id));
+
+      return {
+        userId: byAuthId.id,
+        authUserId: token.subject,
+        email: byAuthId.email,
+        churchId,
+        role: this.toSharedRole(membership.role),
+      };
+    }
+
+    const user = await this.provisionOrLinkUserByEmail(token, email);
 
     if (!user.isActive) {
       throw new AppException(
@@ -54,15 +86,46 @@ export class IdentityService implements IdentityContextResolver {
       );
     }
 
-    const membership = await this.findOrCreateMembership(church.id, user.id);
+    const membership = await this.findOrCreateMembership(churchId, user.id);
 
     return {
       userId: user.id,
       authUserId: token.subject,
       email: user.email,
-      churchId: church.id,
+      churchId,
       role: this.toSharedRole(membership.role),
     };
+  }
+
+  private async resolveDefaultChurchId(slug: string): Promise<string | null> {
+    const cached = this.churchIdCache.get(slug);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.id;
+    }
+
+    let inFlight = this.churchIdInFlight.get(slug);
+    if (!inFlight) {
+      inFlight = this.prisma.church
+        .findUnique({
+          where: { slug },
+          select: { id: true },
+        })
+        .finally(() => {
+          this.churchIdInFlight.delete(slug);
+        });
+      this.churchIdInFlight.set(slug, inFlight);
+    }
+
+    const church = await inFlight;
+    if (!church) {
+      return null;
+    }
+
+    this.churchIdCache.set(slug, {
+      id: church.id,
+      expiresAt: Date.now() + CHURCH_CACHE_TTL_MS,
+    });
+    return church.id;
   }
 
   async getSession(actor: AuthenticatedContext): Promise<AuthSessionDto> {
@@ -137,14 +200,7 @@ export class IdentityService implements IdentityContextResolver {
     }
   }
 
-  private async findOrProvisionUser(token: VerifiedAuthToken, email: string): Promise<User> {
-    const byAuthId = await this.prisma.user.findUnique({
-      where: { authUserId: token.subject },
-    });
-    if (byAuthId) {
-      return byAuthId;
-    }
-
+  private async provisionOrLinkUserByEmail(token: VerifiedAuthToken, email: string): Promise<User> {
     const byEmail = await this.prisma.user.findUnique({
       where: { email },
     });

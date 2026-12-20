@@ -52,13 +52,25 @@ import {
 } from './worship-repertoire.helpers';
 import { DEFAULT_WORSHIP_TAG_PRESETS } from './worship-repertoire.presets';
 
-type TagWithAssignments = WorshipSongTag & {
-  assignments: Array<{
-    song: {
-      isActive: boolean;
-    };
-  }>;
+type TagWithActiveCount = WorshipSongTag & {
+  _count: {
+    assignments: number;
+  };
 };
+
+const TAG_ACTIVE_COUNT_INCLUDE = {
+  _count: {
+    select: {
+      assignments: {
+        where: {
+          song: {
+            isActive: true,
+          },
+        },
+      },
+    },
+  },
+} as const;
 
 type SongWithDetails = WorshipSong & {
   tagAssignments: Array<{
@@ -148,25 +160,8 @@ export class WorshipRepertoireService {
 
   async listTags(actor: AuthenticatedContext): Promise<WorshipSongTagsResponseDto> {
     await this.requireCanViewTeam(actor);
-
-    const rows = await this.prisma.worshipSongTag.findMany({
-      where: { churchId: actor.churchId },
-      include: {
-        assignments: {
-          select: {
-            song: {
-              select: {
-                isActive: true,
-              },
-            },
-          },
-        },
-      },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-
     return {
-      data: rows.map((row) => this.toTagDto(row)),
+      data: await this.fetchTagsForChurch(actor.churchId),
     };
   }
 
@@ -191,11 +186,21 @@ export class WorshipRepertoireService {
       });
     }
 
-    const { data } = await this.listTags(actor);
+    const data = await this.fetchTagsForChurch(actor.churchId);
     return {
       createdCount: missing.length,
       data,
     };
+  }
+
+  private async fetchTagsForChurch(churchId: string): Promise<WorshipSongTagDto[]> {
+    const rows = await this.prisma.worshipSongTag.findMany({
+      where: { churchId },
+      include: TAG_ACTIVE_COUNT_INCLUDE,
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+
+    return rows.map((row) => this.toTagDto(row));
   }
 
   async createTag(
@@ -212,20 +217,9 @@ export class WorshipRepertoireService {
           name: input.name,
           slug,
         },
-        include: {
-          assignments: {
-            select: {
-              song: {
-                select: {
-                  isActive: true,
-                },
-              },
-            },
-          },
-        },
       });
 
-      return this.toTagDto(created);
+      return this.toTagDto({ ...created, _count: { assignments: 0 } });
     } catch (error) {
       if (this.isPrismaUniqueViolation(error)) {
         throw new AppException(
@@ -265,17 +259,7 @@ export class WorshipRepertoireService {
           name: input.name,
           slug,
         },
-        include: {
-          assignments: {
-            select: {
-              song: {
-                select: {
-                  isActive: true,
-                },
-              },
-            },
-          },
-        },
+        include: TAG_ACTIVE_COUNT_INCLUDE,
       });
 
       return this.toTagDto(updated);
@@ -816,12 +800,14 @@ export class WorshipRepertoireService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      for (let index = 0; index < input.itemIds.length; index += 1) {
-        await tx.worshipServiceRepertoireItem.update({
-          where: { id: input.itemIds[index]! },
-          data: { position: index + 1 },
-        });
-      }
+      await Promise.all(
+        input.itemIds.map((itemId, index) =>
+          tx.worshipServiceRepertoireItem.update({
+            where: { id: itemId },
+            data: { position: index + 1 },
+          }),
+        ),
+      );
     });
 
     return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
@@ -1117,14 +1103,13 @@ export class WorshipRepertoireService {
     };
   }
 
-  private toTagDto(row: TagWithAssignments): WorshipSongTagDto {
-    const songCount = row.assignments.filter((assignment) => assignment.song.isActive).length;
+  private toTagDto(row: TagWithActiveCount): WorshipSongTagDto {
     return {
       id: row.id,
       churchId: row.churchId,
       name: row.name,
       slug: row.slug,
-      songCount,
+      songCount: row._count.assignments,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };

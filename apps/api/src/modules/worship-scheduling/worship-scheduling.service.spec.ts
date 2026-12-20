@@ -559,6 +559,9 @@ describe('WorshipSchedulingService', () => {
       serviceIds: [SERVICE_ID],
     });
     expect(applied.schedule.id).toBe(SCHEDULE_ID);
+    expect(prisma.worshipServiceSlot.deleteMany).toHaveBeenCalledWith({
+      where: { serviceId: { in: [SERVICE_ID] } },
+    });
   });
 
   it('enforces self-only constraints for members (403 for others) and allows leader-on-behalf-of-member creation with P2002 -> 409', async () => {
@@ -723,7 +726,7 @@ describe('WorshipSchedulingService', () => {
         services: [
           {
             slots: [{ requiredCount: 3 }],
-            assignments: [{ id: ASSIGNMENT_1 }],
+            _count: { assignments: 1 },
           },
         ],
         constraints: [

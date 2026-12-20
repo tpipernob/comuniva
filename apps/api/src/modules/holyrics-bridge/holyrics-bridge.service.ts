@@ -61,7 +61,9 @@ export class HolyricsBridgeService {
 
   async getStatus(actor: AuthenticatedContext): Promise<HolyricsBridgeStatusResponseDto> {
     if (actor.role !== ChurchRole.ADMIN) {
-      const access = await this.kidsCheckinService.resolveActorAccess(actor);
+      const access = await this.kidsCheckinService.resolveActorAccess(actor, {
+        includeTeamRole: false,
+      });
       if (!access.canOperateKids && !access.canViewAlerts) {
         throw new AppException(
           ErrorCode.FORBIDDEN,
@@ -205,7 +207,9 @@ export class HolyricsBridgeService {
     input: CreateBridgeTestAlertInput,
   ): Promise<HolyricsBridgeTestAlertDto> {
     if (actor.role !== ChurchRole.ADMIN) {
-      const access = await this.kidsCheckinService.resolveActorAccess(actor);
+      const access = await this.kidsCheckinService.resolveActorAccess(actor, {
+        includeTeamRole: false,
+      });
       if (!access.canManageKids) {
         throw new AppException(
           ErrorCode.FORBIDDEN,

@@ -334,9 +334,11 @@ export class WorshipSchedulingService {
       include: {
         services: {
           include: {
-            slots: true,
-            assignments: {
-              select: { id: true },
+            slots: {
+              select: { requiredCount: true },
+            },
+            _count: {
+              select: { assignments: true },
             },
           },
         },
@@ -356,7 +358,7 @@ export class WorshipSchedulingService {
           0,
         );
         const assignedCount = showAssignments
-          ? item.services.reduce((sum, svc) => sum + svc.assignments.length, 0)
+          ? item.services.reduce((sum, svc) => sum + svc._count.assignments, 0)
           : 0;
         const constraintCount = access.canManageWorshipTeam
           ? item.constraints.length
@@ -403,10 +405,9 @@ export class WorshipSchedulingService {
       ? expandWeeklyRecurrencesForMonth(input.year, input.month, input.recurrences)
       : [];
 
-    for (const svc of expandedServices) {
-      if (svc.slots) {
-        await this.validateSlotInputs(actor.churchId, svc.slots);
-      }
+    const allCustomSlots = expandedServices.flatMap((svc) => svc.slots ?? []);
+    if (allCustomSlots.length > 0) {
+      await this.validateSlotInputs(actor.churchId, allCustomSlots);
     }
 
     const createdId = await this.prisma.$transaction(async (tx) => {
@@ -603,10 +604,9 @@ export class WorshipSchedulingService {
       null,
     );
 
-    for (const svc of expanded) {
-      if (svc.slots) {
-        await this.validateSlotInputs(actor.churchId, svc.slots);
-      }
+    const allCustomSlots = expanded.flatMap((svc) => svc.slots ?? []);
+    if (allCustomSlots.length > 0) {
+      await this.validateSlotInputs(actor.churchId, allCustomSlots);
     }
 
     await this.prisma.$transaction(async (tx) => {
@@ -755,21 +755,26 @@ export class WorshipSchedulingService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      for (const targetId of targetServiceIds) {
-        await tx.worshipServiceSlot.deleteMany({
-          where: { serviceId: targetId },
-        });
-        if (baseSlots.length > 0) {
-          await tx.worshipServiceSlot.createMany({
-            data: baseSlots.map((slot) => ({
+      if (targetServiceIds.length === 0) {
+        return;
+      }
+
+      await tx.worshipServiceSlot.deleteMany({
+        where: { serviceId: { in: targetServiceIds } },
+      });
+
+      if (baseSlots.length > 0) {
+        await tx.worshipServiceSlot.createMany({
+          data: targetServiceIds.flatMap((targetId) =>
+            baseSlots.map((slot) => ({
               churchId: actor.churchId,
               serviceId: targetId,
               functionId: slot.functionId,
               vocalGender: slot.vocalGender as PrismaWorshipSlotGender,
               requiredCount: slot.requiredCount,
             })),
-          });
-        }
+          ),
+        });
       }
     });
 

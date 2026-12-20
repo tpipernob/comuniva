@@ -305,7 +305,7 @@ describe('WorshipRepertoireService', () => {
           slug: 'celebracao',
           createdAt: now,
           updatedAt: now,
-          assignments: [{ song: { isActive: true } }, { song: { isActive: false } }],
+          _count: { assignments: 1 },
         },
       ]);
 
@@ -313,6 +313,7 @@ describe('WorshipRepertoireService', () => {
     expect(result.createdCount).toBe(5);
     expect(prisma.worshipSongTag.createMany).toHaveBeenCalledTimes(1);
     expect(result.data[0]?.songCount).toBe(1);
+    expect(worshipTeamService.resolveActorAccess).toHaveBeenCalledTimes(2);
   });
 
   it('handles tag CRUD, duplicate conflict 409, and leader-only update/delete', async () => {
@@ -328,7 +329,6 @@ describe('WorshipRepertoireService', () => {
       slug: 'ofertorio',
       createdAt: now,
       updatedAt: now,
-      assignments: [],
     });
 
     const created = await service.createTag(MINISTER_ACTOR, { name: 'Ofertório' });
@@ -364,7 +364,7 @@ describe('WorshipRepertoireService', () => {
       slug: 'ceia',
       createdAt: now,
       updatedAt: now,
-      assignments: [],
+      _count: { assignments: 0 },
     });
     const updated = await service.updateTag(LEADER_ACTOR, TAG_ID, { name: 'Ceia' });
     expect(updated.slug).toBe('ceia');

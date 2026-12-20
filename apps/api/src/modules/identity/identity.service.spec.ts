@@ -49,7 +49,7 @@ function createMockDependencies() {
 
 describe('IdentityService', () => {
   describe('resolveFromVerifiedToken', () => {
-    it('resolves existing user matched by authUserId preserving DB role', async () => {
+    it('resolves existing user matched by authUserId preserving DB role in a single read-only query and caches church id', async () => {
       const { prisma, service } = createMockDependencies();
       const existingUser = {
         id: '550e8400-e29b-41d4-a716-446655440001',
@@ -58,14 +58,9 @@ describe('IdentityService', () => {
         name: 'Maria',
         avatarUrl: null,
         isActive: true,
+        memberships: [{ role: PrismaChurchRole.LEADER }],
       };
-      prisma.user.findUnique.mockResolvedValueOnce(existingUser);
-      prisma.churchMembership.upsert.mockResolvedValueOnce({
-        id: 'm1',
-        churchId: CHURCH.id,
-        userId: existingUser.id,
-        role: PrismaChurchRole.LEADER,
-      });
+      prisma.user.findUnique.mockResolvedValue(existingUser);
 
       const context = await service.resolveFromVerifiedToken({
         subject: 'sub-1',
@@ -81,9 +76,32 @@ describe('IdentityService', () => {
         churchId: CHURCH.id,
         role: ChurchRole.LEADER,
       });
+      expect(prisma.church.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.church.findUnique).toHaveBeenCalledWith({
+        where: { slug: 'igreja-local' },
+        select: { id: true },
+      });
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { authUserId: 'sub-1' },
+        include: {
+          memberships: {
+            where: { churchId: CHURCH.id },
+            select: { role: true },
+          },
+        },
       });
+      expect(prisma.churchMembership.upsert).not.toHaveBeenCalled();
+
+      // Second request hits the church ID cache (0 church.findUnique calls, 0 upserts).
+      await service.resolveFromVerifiedToken({
+        subject: 'sub-1',
+        email: 'leader@gmail.com',
+        emailVerified: true,
+        name: 'Maria',
+      });
+      expect(prisma.church.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.user.findUnique).toHaveBeenCalledTimes(2);
+      expect(prisma.churchMembership.upsert).not.toHaveBeenCalled();
     });
 
     it('links pre-registered user matched by normalized email and preserves pre-assigned role', async () => {
@@ -133,16 +151,14 @@ describe('IdentityService', () => {
 
     it('rejects with 409 CONFLICT when email is already linked to a different authUserId', async () => {
       const { prisma, service } = createMockDependencies();
-      prisma.user.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          id: 'u-conflict',
-          authUserId: 'another-sub',
-          email: 'user@gmail.com',
-          name: 'User',
-          avatarUrl: null,
-          isActive: true,
-        });
+      prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 'u-conflict',
+        authUserId: 'another-sub',
+        email: 'user@gmail.com',
+        name: 'User',
+        avatarUrl: null,
+        isActive: true,
+      });
 
       await expect(
         service.resolveFromVerifiedToken({
@@ -283,16 +299,14 @@ describe('IdentityService', () => {
         }),
       ).rejects.toMatchObject({ code: ErrorCode.USER_INACTIVE });
 
-      prisma.user.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({
-          id: 'u-inactive-2',
-          authUserId: null,
-          email: 'inactive2@gmail.com',
-          name: 'Inactive 2',
-          avatarUrl: null,
-          isActive: false,
-        });
+      prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        id: 'u-inactive-2',
+        authUserId: null,
+        email: 'inactive2@gmail.com',
+        name: 'Inactive 2',
+        avatarUrl: null,
+        isActive: false,
+      });
 
       await expect(
         service.resolveFromVerifiedToken({
@@ -303,7 +317,7 @@ describe('IdentityService', () => {
       ).rejects.toMatchObject({ code: ErrorCode.USER_INACTIVE });
     });
 
-    it('throws 500 INTERNAL_ERROR when default church has not been seeded', async () => {
+    it('throws 500 INTERNAL_ERROR when default church has not been seeded and does not cache null', async () => {
       const { prisma, service } = createMockDependencies();
       prisma.church.findUnique.mockResolvedValueOnce(null);
 
@@ -314,6 +328,26 @@ describe('IdentityService', () => {
           emailVerified: true,
         }),
       ).rejects.toMatchObject({ code: ErrorCode.INTERNAL_ERROR });
+
+      // Subsequent request retries DB lookup after seeding instead of serving cached null.
+      prisma.church.findUnique.mockResolvedValueOnce({ id: CHURCH.id });
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: '550e8400-e29b-41d4-a716-446655440001',
+        authUserId: 'sub-1',
+        email: 'user@gmail.com',
+        name: 'Maria',
+        avatarUrl: null,
+        isActive: true,
+        memberships: [{ role: PrismaChurchRole.MEMBER }],
+      });
+
+      const recovered = await service.resolveFromVerifiedToken({
+        subject: 'sub-1',
+        email: 'user@gmail.com',
+        emailVerified: true,
+      });
+      expect(recovered.churchId).toBe(CHURCH.id);
+      expect(prisma.church.findUnique).toHaveBeenCalledTimes(2);
     });
   });
 

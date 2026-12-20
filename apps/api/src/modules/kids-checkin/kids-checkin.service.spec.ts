@@ -211,6 +211,7 @@ function createMocks() {
       findFirst: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
     },
     kidsChildProfile: {
@@ -417,18 +418,22 @@ describe('KidsCheckinService', () => {
   });
 
   describe('rooms & team management', () => {
-    it('seeds 4 default rooms idempotently and rejects invalid age range on update', async () => {
+    it('seeds 4 default rooms idempotently in a single createMany batch and rejects invalid age range on update', async () => {
       const admin = makeActor({ role: ChurchRole.ADMIN });
-      prisma.kidsRoom.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(makeRoom())
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(null);
-      prisma.kidsRoom.create.mockResolvedValue(makeRoom());
-      prisma.kidsRoom.findMany.mockResolvedValue([makeRoom()]);
+      prisma.kidsRoom.findMany
+        .mockResolvedValueOnce([{ slug: 'jardim' }])
+        .mockResolvedValueOnce([makeRoom()]);
+      prisma.kidsRoom.createMany.mockResolvedValueOnce({ count: 3 });
 
       const seeded = await service.seedDefaultRooms(admin);
       expect(seeded.createdCount).toBe(3);
+      expect(prisma.kidsRoom.createMany).toHaveBeenCalledTimes(1);
+      expect(prisma.kidsRoom.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([expect.objectContaining({ churchId: CHURCH_ID })]),
+        skipDuplicates: true,
+      });
+      expect(prisma.kidsRoom.findUnique).not.toHaveBeenCalled();
+      expect(peopleService.resolvePersonForUser).not.toHaveBeenCalled();
 
       prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom({ minAgeYears: 3, maxAgeYears: 5 }));
       await expect(service.updateRoom(admin, ROOM_ID, { maxAgeYears: 2 })).rejects.toMatchObject({
@@ -437,16 +442,29 @@ describe('KidsCheckinService', () => {
       });
     });
 
-    it('adds and updates team members and handles duplicate P2002', async () => {
+    it('adds and updates team members, avoids redundant summary lookup for active members, and handles duplicate P2002', async () => {
       const admin = makeActor({ role: ChurchRole.ADMIN });
       peopleService.listActiveSummariesInChurch.mockResolvedValue([
         makeSummary({ id: PARENT_PERSON_ID, fullName: 'Carlos Silva' }),
       ]);
-      peopleService.findSummariesByIdsInChurch.mockResolvedValue([]);
-      prisma.kidsTeamMember.findMany.mockResolvedValue([]);
+      prisma.kidsTeamMember.findMany.mockResolvedValue([
+        {
+          id: TEAM_ID,
+          churchId: CHURCH_ID,
+          personId: PARENT_PERSON_ID,
+          role: PrismaKidsTeamRole.VOLUNTEER,
+          isActive: true,
+          notes: null,
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ]);
 
       const team = await service.listTeam(admin);
-      expect(team.eligiblePeople).toHaveLength(1);
+      expect(team.members).toHaveLength(1);
+      expect(team.eligiblePeople).toHaveLength(0);
+      expect(peopleService.findSummariesByIdsInChurch).not.toHaveBeenCalled();
+      expect(peopleService.resolvePersonForUser).not.toHaveBeenCalled();
 
       peopleService.findSummaryByIdInChurch.mockResolvedValue(
         makeSummary({ id: PARENT_PERSON_ID, fullName: 'Carlos Silva' }),
@@ -536,9 +554,6 @@ describe('KidsCheckinService', () => {
       prisma.kidsCheckin.findFirst.mockResolvedValueOnce(null);
       prisma.kidsCheckinSession.update.mockResolvedValueOnce({ nextPickupNumber: 2 });
       prisma.kidsCheckin.create.mockResolvedValueOnce(makeCheckin());
-      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
-        makeGuardianSummary(),
-      ]);
 
       const result = await service.quickVisitorCheckin(admin, SESSION_ID, {
         childFullName: 'Sofia Visitante',
@@ -552,6 +567,7 @@ describe('KidsCheckinService', () => {
       expect(result.pickupCode).toBe('01');
       expect(result.care.allergies).toBe('Lactose');
       expect(peopleService.createPersonForModule).toHaveBeenCalledTimes(2);
+      expect(peopleService.listGuardiansForDependentsInChurch).not.toHaveBeenCalled();
     });
 
     it('switches room, checks out resolving active alerts, and warns before closing session with active check-ins', async () => {
