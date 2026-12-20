@@ -1,0 +1,378 @@
+import type {
+  ChangeCheckinRoomInput,
+  CheckoutKidsCheckinInput,
+  CloseKidsSessionInput,
+  CreateKidsAlertInput,
+  CreateKidsCheckinInput,
+  CreateKidsRoomInput,
+  CreateKidsSessionInput,
+  CreateKidsTeamMemberInput,
+  ListKidsAlertsQuery,
+  QuickVisitorCheckinInput,
+  SearchKidsChildrenQuery,
+  UpdateKidsChurchSettingsInput,
+  UpdateKidsRoomInput,
+  UpdateKidsTeamMemberInput,
+  UpsertKidsChildProfileInput,
+  UpsertMyChildCareInput,
+} from '@comuniva/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useAuth } from '@/features/auth/auth-context';
+import {
+  addKidsTeamMember,
+  cancelKidsAlert,
+  cancelKidsCheckin,
+  changeKidsCheckinRoom,
+  checkoutKidsCheckin,
+  closeKidsSession,
+  createKidsCheckin,
+  createKidsRoom,
+  getKidsAccess,
+  getKidsSessionDetail,
+  getKidsSettings,
+  listKidsAlerts,
+  listKidsRooms,
+  listKidsSessions,
+  listKidsTeam,
+  listMyChildrenCare,
+  markKidsAlertDisplayed,
+  openKidsSession,
+  quickVisitorKidsCheckin,
+  resolveKidsAlert,
+  searchKidsChildren,
+  seedDefaultKidsRooms,
+  triggerKidsAlert,
+  updateKidsRoom,
+  updateKidsSettings,
+  updateKidsTeamMember,
+  upsertKidsChildProfile,
+  upsertMyChildCare,
+} from './kids-api';
+
+export const kidsKeys = {
+  all: ['kids'] as const,
+  access: () => [...kidsKeys.all, 'access'] as const,
+  myChildrenCare: () => [...kidsKeys.all, 'me', 'children-care'] as const,
+  settings: () => [...kidsKeys.all, 'settings'] as const,
+  team: () => [...kidsKeys.all, 'team'] as const,
+  rooms: () => [...kidsKeys.all, 'rooms'] as const,
+  children: (query: SearchKidsChildrenQuery) => [...kidsKeys.all, 'children', query] as const,
+  sessions: () => [...kidsKeys.all, 'sessions'] as const,
+  sessionDetail: (sessionId: string) => [...kidsKeys.all, 'session', sessionId] as const,
+  alerts: (query: ListKidsAlertsQuery) => [...kidsKeys.all, 'alerts', query] as const,
+};
+
+export function useKidsAccessQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.access(),
+    queryFn: () => getKidsAccess(apiClient),
+    enabled,
+  });
+}
+
+export function useMyChildrenCareQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.myChildrenCare(),
+    queryFn: () => listMyChildrenCare(apiClient),
+    enabled,
+  });
+}
+
+export function useUpsertMyChildCareMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      childPersonId,
+      input,
+    }: {
+      childPersonId: string;
+      input: UpsertMyChildCareInput;
+    }) => upsertMyChildCare(apiClient, childPersonId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.myChildrenCare() });
+    },
+  });
+}
+
+export function useKidsSettingsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.settings(),
+    queryFn: () => getKidsSettings(apiClient),
+    enabled,
+  });
+}
+
+export function useUpdateKidsSettingsMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateKidsChurchSettingsInput) => updateKidsSettings(apiClient, input),
+    onSuccess: async (settings) => {
+      qc.setQueryData(kidsKeys.settings(), settings);
+    },
+  });
+}
+
+export function useKidsTeamQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.team(),
+    queryFn: () => listKidsTeam(apiClient),
+    enabled,
+  });
+}
+
+export function useAddKidsTeamMemberMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateKidsTeamMemberInput) => addKidsTeamMember(apiClient, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.team() });
+    },
+  });
+}
+
+export function useUpdateKidsTeamMemberMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateKidsTeamMemberInput }) =>
+      updateKidsTeamMember(apiClient, id, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.team() });
+    },
+  });
+}
+
+export function useKidsRoomsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.rooms(),
+    queryFn: () => listKidsRooms(apiClient),
+    enabled,
+  });
+}
+
+export function useSeedKidsRoomsMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => seedDefaultKidsRooms(apiClient),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.rooms() });
+    },
+  });
+}
+
+export function useCreateKidsRoomMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateKidsRoomInput) => createKidsRoom(apiClient, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.rooms() });
+    },
+  });
+}
+
+export function useUpdateKidsRoomMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateKidsRoomInput }) =>
+      updateKidsRoom(apiClient, id, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useKidsChildrenSearchQuery(query: SearchKidsChildrenQuery, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.children(query),
+    queryFn: () => searchKidsChildren(apiClient, query),
+    enabled,
+  });
+}
+
+export function useUpsertKidsChildProfileMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      childPersonId,
+      input,
+    }: {
+      childPersonId: string;
+      input: UpsertKidsChildProfileInput;
+    }) => upsertKidsChildProfile(apiClient, childPersonId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useKidsSessionsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.sessions(),
+    queryFn: () => listKidsSessions(apiClient),
+    enabled,
+  });
+}
+
+export function useKidsSessionDetailQuery(sessionId: string | null, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.sessionDetail(sessionId ?? ''),
+    queryFn: () => getKidsSessionDetail(apiClient, sessionId!),
+    enabled: enabled && sessionId !== null,
+  });
+}
+
+export function useOpenKidsSessionMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateKidsSessionInput) => openKidsSession(apiClient, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.sessions() });
+    },
+  });
+}
+
+export function useCloseKidsSessionMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, input }: { sessionId: string; input: CloseKidsSessionInput }) =>
+      closeKidsSession(apiClient, sessionId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useCreateKidsCheckinMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, input }: { sessionId: string; input: CreateKidsCheckinInput }) =>
+      createKidsCheckin(apiClient, sessionId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useQuickVisitorCheckinMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, input }: { sessionId: string; input: QuickVisitorCheckinInput }) =>
+      quickVisitorKidsCheckin(apiClient, sessionId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useChangeCheckinRoomMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ checkinId, input }: { checkinId: string; input: ChangeCheckinRoomInput }) =>
+      changeKidsCheckinRoom(apiClient, checkinId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useCheckoutKidsCheckinMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ checkinId, input }: { checkinId: string; input: CheckoutKidsCheckinInput }) =>
+      checkoutKidsCheckin(apiClient, checkinId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useCancelKidsCheckinMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (checkinId: string) => cancelKidsCheckin(apiClient, checkinId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useTriggerKidsAlertMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ checkinId, input }: { checkinId: string; input: CreateKidsAlertInput }) =>
+      triggerKidsAlert(apiClient, checkinId, input),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useKidsAlertsQuery(
+  query: ListKidsAlertsQuery,
+  options: { enabled?: boolean; refetchInterval?: number | false } = {},
+) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.alerts(query),
+    queryFn: () => listKidsAlerts(apiClient, query),
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval ?? false,
+    refetchIntervalInBackground: false,
+  });
+}
+
+export function useMarkAlertDisplayedMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (alertId: string) => markKidsAlertDisplayed(apiClient, alertId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useResolveAlertMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (alertId: string) => resolveKidsAlert(apiClient, alertId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}
+
+export function useCancelAlertMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (alertId: string) => cancelKidsAlert(apiClient, alertId),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: kidsKeys.all });
+    },
+  });
+}

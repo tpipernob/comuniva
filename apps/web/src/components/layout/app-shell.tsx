@@ -1,5 +1,16 @@
 import { ChurchRole } from '@comuniva/shared';
-import { Calendar, Home, ListMusic, LogOut, Menu, Music, UserCircle, Users, X } from 'lucide-react';
+import {
+  Baby,
+  Calendar,
+  Home,
+  ListMusic,
+  LogOut,
+  Menu,
+  Music,
+  UserCircle,
+  Users,
+  X,
+} from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -23,6 +34,7 @@ export function AppShell({ children }: AppShellProps) {
     { to: '/worship/team', label: 'Louvor', icon: Music, end: false },
     { to: '/worship/schedules', label: 'Escalas', icon: Calendar, end: false },
     { to: '/worship/repertoire', label: 'Repertório', icon: ListMusic, end: false },
+    { to: '/kids', label: 'Infantil', icon: Baby, end: false },
     { to: '/profile', label: 'Meu Perfil', icon: UserCircle, end: false },
   ];
 

@@ -4,6 +4,8 @@ import { AuthProvider } from '@/features/auth/auth-context';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProtectedRoute } from '@/features/auth/protected-route';
 import { HomePage } from '@/features/home/home-page';
+import { KidsAlertsPage } from '@/features/kids/kids-alerts-page';
+import { KidsPage } from '@/features/kids/kids-page';
 import { PrivacyPolicyPage } from '@/features/legal/privacy-policy-page';
 import { MyProfilePage } from '@/features/people/my-profile-page';
 import { PeoplePage } from '@/features/people/people-page';
@@ -25,6 +27,8 @@ export function AppRoutes() {
         <Route path="/me" element={<Navigate to="/worship/team" replace />} />
         <Route path="/worship/schedules" element={<WorshipSchedulingPage />} />
         <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
+        <Route path="/kids" element={<KidsPage />} />
+        <Route path="/kids/alerts" element={<KidsAlertsPage />} />
         <Route path="/profile" element={<MyProfilePage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

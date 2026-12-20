@@ -1,0 +1,1940 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import {
+  ChurchRole,
+  DEFAULT_KIDS_ALERT_DURATION_SECONDS,
+  DEFAULT_KIDS_ALERT_PREFIX,
+  ErrorCode,
+  GuardianRelationship,
+  KIDS_ALERT_COOLDOWN_SECONDS,
+  KidsAlertDisplayMode,
+  KidsAlertReason,
+  KidsAlertStatus,
+  KidsCheckinStatus,
+  KidsSessionStatus,
+  KidsTeamRole,
+  PersonAffiliation,
+  calculateAgeInYears,
+  extractChildFirstName,
+  formatKidsAlertDisplayMessage,
+  formatPickupCode,
+  normalizePersonNameForMatch,
+  slugifyKidsRoomName,
+  suggestKidsRoomForAge,
+  type BridgePendingAlertDto,
+  type ChangeCheckinRoomInput,
+  type CheckoutKidsCheckinInput,
+  type CloseKidsSessionInput,
+  type CreateKidsAlertInput,
+  type CreateKidsCheckinInput,
+  type CreateKidsRoomInput,
+  type CreateKidsSessionInput,
+  type CreateKidsTeamMemberInput,
+  type CreatePersonGuardianInput,
+  type KidsActorAccessDto,
+  type KidsAlertDto,
+  type KidsAlertsResponseDto,
+  type KidsCheckinDto,
+  type KidsChildGuardianRefDto,
+  type KidsChildProfileDto,
+  type KidsChildSearchItemDto,
+  type KidsChildrenSearchResponseDto,
+  type KidsChurchSettingsDto,
+  type KidsRoomDto,
+  type KidsRoomsResponseDto,
+  type KidsSessionDetailDto,
+  type KidsSessionRoomBreakdownDto,
+  type KidsSessionSummaryDto,
+  type KidsSessionsListResponseDto,
+  type KidsTeamMemberDto,
+  type KidsTeamResponseDto,
+  type ListKidsAlertsQuery,
+  type MyChildCareItemDto,
+  type MyChildrenCareResponseDto,
+  type PersonGuardianDto,
+  type PersonGuardianSummary,
+  type PersonSummary,
+  type QuickVisitorCheckinInput,
+  type SearchKidsChildrenQuery,
+  type SeedKidsRoomsResponseDto,
+  type UpdateKidsChurchSettingsInput,
+  type UpdateKidsRoomInput,
+  type UpdateKidsTeamMemberInput,
+  type UpsertKidsChildProfileInput,
+  type UpsertMyChildCareInput,
+} from '@comuniva/shared';
+import {
+  KidsAlertDisplayMode as PrismaKidsAlertDisplayMode,
+  KidsAlertReason as PrismaKidsAlertReason,
+  KidsAlertStatus as PrismaKidsAlertStatus,
+  KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsSessionStatus as PrismaKidsSessionStatus,
+  KidsTeamRole as PrismaKidsTeamRole,
+  Prisma,
+  type KidsCheckin,
+  type KidsCheckinSession,
+  type KidsChildProfile,
+  type KidsChurchSettings,
+  type KidsParentAlert,
+  type KidsRoom,
+  type KidsTeamMember,
+} from '@prisma/client';
+import { PrismaService } from '../../common/database/prisma.service';
+import { AppException } from '../../common/errors/app.exception';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import { PeopleService } from '../people/people.service';
+import { DEFAULT_KIDS_ROOMS } from './kids-checkin.presets';
+
+export type KidsActorAccess = KidsActorAccessDto;
+
+type AlertWithRoom = KidsParentAlert & { room: { name: string } };
+
+@Injectable()
+export class KidsCheckinService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly peopleService: PeopleService,
+  ) {}
+
+  // --- Hybrid RBAC (also exported for holyrics-bridge) ---
+
+  async resolveActorAccess(actor: AuthenticatedContext): Promise<KidsActorAccess> {
+    if (actor.role === ChurchRole.ADMIN) {
+      const member = await this.findTeamMemberForActor(actor);
+      return {
+        canManageKids: true,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: true,
+        role: member ? KidsTeamRole[member.role] : null,
+      };
+    }
+
+    if (actor.role === ChurchRole.LEADER) {
+      const member = await this.findTeamMemberForActor(actor);
+      return {
+        canManageKids: true,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: false,
+        role: member ? KidsTeamRole[member.role] : null,
+      };
+    }
+
+    const member = await this.findTeamMemberForActor(actor);
+    if (!member || !member.isActive) {
+      return {
+        canManageKids: false,
+        canOperateKids: false,
+        canViewAlerts: false,
+        canEditAlertSettings: false,
+        role: null,
+      };
+    }
+
+    const role = KidsTeamRole[member.role];
+    if (role === KidsTeamRole.LEADER) {
+      return {
+        canManageKids: true,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: false,
+        role,
+      };
+    }
+
+    if (role === KidsTeamRole.VOLUNTEER) {
+      return {
+        canManageKids: false,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: false,
+        role,
+      };
+    }
+
+    return {
+      canManageKids: false,
+      canOperateKids: false,
+      canViewAlerts: true,
+      canEditAlertSettings: false,
+      role: KidsTeamRole.MEDIA,
+    };
+  }
+
+  // --- Parent self-service care (/me/children/care) ---
+
+  async listMyChildrenCare(actor: AuthenticatedContext): Promise<MyChildrenCareResponseDto> {
+    const actorPerson = await this.peopleService.resolvePersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
+
+    if (!actorPerson) {
+      return { data: [] };
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const dependentLinks = await this.peopleService.listDependentsForGuardianInChurch(
+      actor.churchId,
+      actorPerson.id,
+    );
+
+    if (dependentLinks.length === 0) {
+      return { data: [] };
+    }
+
+    const childIds = dependentLinks.map((link) => link.dependentPersonId);
+    const profiles = await this.prisma.kidsChildProfile.findMany({
+      where: {
+        churchId: actor.churchId,
+        childPersonId: { in: childIds },
+      },
+    });
+    const profileByChildId = new Map(profiles.map((p) => [p.childPersonId, p]));
+
+    const data: MyChildCareItemDto[] = dependentLinks.map((link) => {
+      const profile = profileByChildId.get(link.dependentPersonId);
+      return {
+        childPersonId: link.dependentPersonId,
+        allergies: profile?.allergies ?? null,
+        medicalNotes: profile?.medicalNotes ?? null,
+        specialNeeds: profile?.specialNeeds ?? null,
+        updatedAt: profile ? profile.updatedAt.toISOString() : null,
+      };
+    });
+
+    return { data };
+  }
+
+  async upsertMyChildCare(
+    actor: AuthenticatedContext,
+    childPersonId: string,
+    input: UpsertMyChildCareInput,
+  ): Promise<MyChildCareItemDto> {
+    const actorPerson = await this.peopleService.resolvePersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
+
+    if (!actorPerson) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Complete seu cadastro em Meu Perfil antes de informar cuidados dos filhos.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const dependentLinks = await this.peopleService.listDependentsForGuardianInChurch(
+      actor.churchId,
+      actorPerson.id,
+    );
+    const match = dependentLinks.find((link) => link.dependentPersonId === childPersonId);
+
+    if (!match) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Dependente não encontrado no seu perfil.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!match.dependent.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'O cadastro deste dependente está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const saved = await this.prisma.kidsChildProfile.upsert({
+      where: {
+        churchId_childPersonId: {
+          churchId: actor.churchId,
+          childPersonId,
+        },
+      },
+      create: {
+        churchId: actor.churchId,
+        childPersonId,
+        allergies: input.allergies ?? null,
+        medicalNotes: input.medicalNotes ?? null,
+        specialNeeds: input.specialNeeds ?? null,
+      },
+      update: {
+        ...(input.allergies !== undefined ? { allergies: input.allergies } : {}),
+        ...(input.medicalNotes !== undefined ? { medicalNotes: input.medicalNotes } : {}),
+        ...(input.specialNeeds !== undefined ? { specialNeeds: input.specialNeeds } : {}),
+      },
+    });
+
+    return {
+      childPersonId: saved.childPersonId,
+      allergies: saved.allergies,
+      medicalNotes: saved.medicalNotes,
+      specialNeeds: saved.specialNeeds,
+      updatedAt: saved.updatedAt.toISOString(),
+    };
+  }
+
+  // --- Settings (ADMIN-only write) ---
+
+  async getSettings(actor: AuthenticatedContext): Promise<KidsChurchSettingsDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts && !access.canEditAlertSettings) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    return this.getEffectiveSettings(actor.churchId);
+  }
+
+  async updateSettings(
+    actor: AuthenticatedContext,
+    input: UpdateKidsChurchSettingsInput,
+  ): Promise<KidsChurchSettingsDto> {
+    if (actor.role !== ChurchRole.ADMIN) {
+      this.throwForbidden('Apenas administradores podem alterar a privacidade do telão.');
+    }
+
+    const saved = await this.prisma.kidsChurchSettings.upsert({
+      where: { churchId: actor.churchId },
+      create: {
+        churchId: actor.churchId,
+        alertDisplayMode: input.alertDisplayMode
+          ? PrismaKidsAlertDisplayMode[input.alertDisplayMode]
+          : PrismaKidsAlertDisplayMode.CODE_ONLY,
+        alertPrefix: input.alertPrefix ?? DEFAULT_KIDS_ALERT_PREFIX,
+        alertDefaultDurationSeconds:
+          input.alertDefaultDurationSeconds ?? DEFAULT_KIDS_ALERT_DURATION_SECONDS,
+      },
+      update: {
+        ...(input.alertDisplayMode !== undefined
+          ? { alertDisplayMode: PrismaKidsAlertDisplayMode[input.alertDisplayMode] }
+          : {}),
+        ...(input.alertPrefix !== undefined ? { alertPrefix: input.alertPrefix } : {}),
+        ...(input.alertDefaultDurationSeconds !== undefined
+          ? { alertDefaultDurationSeconds: input.alertDefaultDurationSeconds }
+          : {}),
+      },
+    });
+
+    return this.toSettingsDto(saved);
+  }
+
+  // --- Team ---
+
+  async listTeam(actor: AuthenticatedContext): Promise<KidsTeamResponseDto> {
+    await this.requireManageKids(actor);
+
+    const [members, activePeople] = await Promise.all([
+      this.prisma.kidsTeamMember.findMany({
+        where: { churchId: actor.churchId },
+        orderBy: [{ isActive: 'desc' }, { createdAt: 'asc' }],
+      }),
+      this.peopleService.listActiveSummariesInChurch(actor.churchId),
+    ]);
+
+    const summaries = await this.peopleService.findSummariesByIdsInChurch(
+      actor.churchId,
+      members.map((m) => m.personId),
+    );
+    const summaryById = new Map(summaries.map((s) => [s.id, s]));
+    const existingMemberPersonIds = new Set(members.map((m) => m.personId));
+
+    const memberDtos: KidsTeamMemberDto[] = members
+      .map((member) => {
+        const person = summaryById.get(member.personId);
+        if (!person) return null;
+        return this.toTeamMemberDto(member, person);
+      })
+      .filter((dto): dto is KidsTeamMemberDto => dto !== null)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+
+    const eligiblePeople = activePeople
+      .filter((person) => !existingMemberPersonIds.has(person.id))
+      .map((person) => ({
+        id: person.id,
+        fullName: person.fullName,
+        displayName: person.displayName,
+        phone: person.phone,
+        affiliation: person.affiliation,
+      }));
+
+    return { members: memberDtos, eligiblePeople };
+  }
+
+  async addTeamMember(
+    actor: AuthenticatedContext,
+    input: CreateKidsTeamMemberInput,
+  ): Promise<KidsTeamMemberDto> {
+    await this.requireManageKids(actor);
+
+    const person = await this.peopleService.findSummaryByIdInChurch(actor.churchId, input.personId);
+    if (!person || !person.isActive) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Pessoa ativa não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    try {
+      const created = await this.prisma.kidsTeamMember.create({
+        data: {
+          churchId: actor.churchId,
+          personId: input.personId,
+          role: input.role ? PrismaKidsTeamRole[input.role] : PrismaKidsTeamRole.VOLUNTEER,
+          notes: input.notes ?? null,
+          isActive: true,
+        },
+      });
+      return this.toTeamMemberDto(created, person);
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Esta pessoa já faz parte da equipe do Ministério Infantil.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateTeamMember(
+    actor: AuthenticatedContext,
+    id: string,
+    input: UpdateKidsTeamMemberInput,
+  ): Promise<KidsTeamMemberDto> {
+    await this.requireManageKids(actor);
+
+    const existing = await this.prisma.kidsTeamMember.findFirst({
+      where: { id, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Integrante da equipe não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const updated = await this.prisma.kidsTeamMember.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.role !== undefined ? { role: PrismaKidsTeamRole[input.role] } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      },
+    });
+
+    const person = await this.peopleService.findSummaryByIdInChurch(
+      actor.churchId,
+      updated.personId,
+    );
+    if (!person) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Pessoa não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    return this.toTeamMemberDto(updated, person);
+  }
+
+  // --- Rooms ---
+
+  async listRooms(actor: AuthenticatedContext): Promise<KidsRoomsResponseDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    const rooms = await this.prisma.kidsRoom.findMany({
+      where: { churchId: actor.churchId },
+      orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+    });
+
+    return { data: rooms.map((room) => this.toRoomDto(room)) };
+  }
+
+  async seedDefaultRooms(actor: AuthenticatedContext): Promise<SeedKidsRoomsResponseDto> {
+    await this.requireManageKids(actor);
+
+    let createdCount = 0;
+    for (const preset of DEFAULT_KIDS_ROOMS) {
+      const existing = await this.prisma.kidsRoom.findUnique({
+        where: {
+          churchId_slug: {
+            churchId: actor.churchId,
+            slug: preset.slug,
+          },
+        },
+      });
+      if (!existing) {
+        await this.prisma.kidsRoom.create({
+          data: {
+            churchId: actor.churchId,
+            name: preset.name,
+            slug: preset.slug,
+            minAgeYears: preset.minAgeYears,
+            maxAgeYears: preset.maxAgeYears,
+            displayOrder: preset.displayOrder,
+            isActive: true,
+          },
+        });
+        createdCount += 1;
+      }
+    }
+
+    const rooms = await this.prisma.kidsRoom.findMany({
+      where: { churchId: actor.churchId },
+      orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+    });
+
+    return {
+      createdCount,
+      rooms: rooms.map((room) => this.toRoomDto(room)),
+    };
+  }
+
+  async createRoom(actor: AuthenticatedContext, input: CreateKidsRoomInput): Promise<KidsRoomDto> {
+    await this.requireManageKids(actor);
+
+    const slug = slugifyKidsRoomName(input.name);
+    if (!slug) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Informe um nome válido para a sala.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    try {
+      const created = await this.prisma.kidsRoom.create({
+        data: {
+          churchId: actor.churchId,
+          name: input.name,
+          slug,
+          minAgeYears: input.minAgeYears,
+          maxAgeYears: input.maxAgeYears,
+          displayOrder: input.displayOrder ?? 0,
+          capacity: input.capacity ?? null,
+          notes: input.notes ?? null,
+          isActive: true,
+        },
+      });
+      return this.toRoomDto(created);
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Já existe uma sala com este nome nesta igreja.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  async updateRoom(
+    actor: AuthenticatedContext,
+    id: string,
+    input: UpdateKidsRoomInput,
+  ): Promise<KidsRoomDto> {
+    await this.requireManageKids(actor);
+
+    const existing = await this.prisma.kidsRoom.findFirst({
+      where: { id, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Sala não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    const nextMinAge = input.minAgeYears ?? existing.minAgeYears;
+    const nextMaxAge = input.maxAgeYears ?? existing.maxAgeYears;
+    if (nextMaxAge < nextMinAge) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'A idade máxima deve ser maior ou igual à idade mínima.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const nextSlug = input.name !== undefined ? slugifyKidsRoomName(input.name) : undefined;
+    if (nextSlug !== undefined && !nextSlug) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Informe um nome válido para a sala.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    try {
+      const updated = await this.prisma.kidsRoom.update({
+        where: { id: existing.id },
+        data: {
+          ...(input.name !== undefined ? { name: input.name, slug: nextSlug } : {}),
+          ...(input.minAgeYears !== undefined ? { minAgeYears: input.minAgeYears } : {}),
+          ...(input.maxAgeYears !== undefined ? { maxAgeYears: input.maxAgeYears } : {}),
+          ...(input.displayOrder !== undefined ? { displayOrder: input.displayOrder } : {}),
+          ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        },
+      });
+      return this.toRoomDto(updated);
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Já existe uma sala com este nome nesta igreja.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  // --- Children search, care profile & guardian linking ---
+
+  async searchChildren(
+    actor: AuthenticatedContext,
+    query: SearchKidsChildrenQuery,
+  ): Promise<KidsChildrenSearchResponseDto> {
+    await this.requireOperateKids(actor);
+
+    const [activePeople, rooms, sessionCheckins] = await Promise.all([
+      this.peopleService.listActiveSummariesInChurch(actor.churchId),
+      this.prisma.kidsRoom.findMany({
+        where: { churchId: actor.churchId, isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+      }),
+      query.sessionId
+        ? this.prisma.kidsCheckin.findMany({
+            where: {
+              churchId: actor.churchId,
+              sessionId: query.sessionId,
+              status: PrismaKidsCheckinStatus.CHECKED_IN,
+            },
+            select: { childPersonId: true },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const personIds = activePeople.map((p) => p.id);
+    const [guardianLinks, profiles] = await Promise.all([
+      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, personIds),
+      this.prisma.kidsChildProfile.findMany({
+        where: { churchId: actor.churchId, childPersonId: { in: personIds } },
+      }),
+    ]);
+
+    const guardiansByChild = this.groupGuardianRefsByChild(guardianLinks);
+    const profileByChild = new Map(profiles.map((p) => [p.childPersonId, p]));
+    const checkedInIds = new Set(sessionCheckins.map((c) => c.childPersonId));
+
+    const referenceDate = await this.getReferenceDateForSearch(actor.churchId, query.sessionId);
+    const normalizedSearch = query.search ? normalizePersonNameForMatch(query.search) : '';
+    const digitsSearch = query.search ? query.search.replace(/\D/g, '') : '';
+
+    const data: KidsChildSearchItemDto[] = [];
+    for (const person of activePeople) {
+      const guardians = guardiansByChild.get(person.id) ?? [];
+      if (normalizedSearch.length > 0 || digitsSearch.length > 0) {
+        const matchesChild =
+          normalizedSearch.length > 0 &&
+          (normalizePersonNameForMatch(person.fullName).includes(normalizedSearch) ||
+            (person.displayName
+              ? normalizePersonNameForMatch(person.displayName).includes(normalizedSearch)
+              : false));
+        const matchesGuardian = guardians.some((g) => {
+          const nameMatch =
+            normalizedSearch.length > 0 &&
+            (normalizePersonNameForMatch(g.fullName).includes(normalizedSearch) ||
+              (g.displayName
+                ? normalizePersonNameForMatch(g.displayName).includes(normalizedSearch)
+                : false));
+          const phoneMatch =
+            digitsSearch.length >= 3 && g.phone
+              ? g.phone.replace(/\D/g, '').includes(digitsSearch)
+              : false;
+          return nameMatch || phoneMatch;
+        });
+
+        if (!matchesChild && !matchesGuardian) {
+          continue;
+        }
+      }
+
+      const profile = profileByChild.get(person.id);
+      const ageYears = person.birthDate
+        ? calculateAgeInYears(person.birthDate, referenceDate)
+        : null;
+
+      data.push({
+        childPersonId: person.id,
+        fullName: person.fullName,
+        displayName: person.displayName,
+        birthDate: person.birthDate,
+        ageYears,
+        gender: person.gender,
+        affiliation: person.affiliation,
+        care: {
+          allergies: profile?.allergies ?? null,
+          medicalNotes: profile?.medicalNotes ?? null,
+          specialNeeds: profile?.specialNeeds ?? null,
+        },
+        defaultRoomId: profile?.defaultRoomId ?? null,
+        internalNotes: profile?.internalNotes ?? null,
+        suggestedRoomId: suggestKidsRoomForAge(rooms, ageYears, profile?.defaultRoomId),
+        isCheckedInActiveSession: checkedInIds.has(person.id),
+        guardians,
+      });
+    }
+
+    return { data };
+  }
+
+  async upsertChildProfile(
+    actor: AuthenticatedContext,
+    childPersonId: string,
+    input: UpsertKidsChildProfileInput,
+  ): Promise<KidsChildProfileDto> {
+    await this.requireOperateKids(actor);
+
+    const child = await this.peopleService.findSummaryByIdInChurch(actor.churchId, childPersonId);
+    if (!child) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Criança não encontrada.', HttpStatus.NOT_FOUND);
+    }
+
+    if (input.defaultRoomId) {
+      await this.requireActiveRoom(actor.churchId, input.defaultRoomId);
+    }
+
+    const saved = await this.prisma.kidsChildProfile.upsert({
+      where: {
+        churchId_childPersonId: {
+          churchId: actor.churchId,
+          childPersonId,
+        },
+      },
+      create: {
+        churchId: actor.churchId,
+        childPersonId,
+        allergies: input.allergies ?? null,
+        medicalNotes: input.medicalNotes ?? null,
+        specialNeeds: input.specialNeeds ?? null,
+        defaultRoomId: input.defaultRoomId ?? null,
+        internalNotes: input.internalNotes ?? null,
+      },
+      update: {
+        ...(input.allergies !== undefined ? { allergies: input.allergies } : {}),
+        ...(input.medicalNotes !== undefined ? { medicalNotes: input.medicalNotes } : {}),
+        ...(input.specialNeeds !== undefined ? { specialNeeds: input.specialNeeds } : {}),
+        ...(input.defaultRoomId !== undefined ? { defaultRoomId: input.defaultRoomId } : {}),
+        ...(input.internalNotes !== undefined ? { internalNotes: input.internalNotes } : {}),
+      },
+    });
+
+    return {
+      childPersonId: saved.childPersonId,
+      allergies: saved.allergies,
+      medicalNotes: saved.medicalNotes,
+      specialNeeds: saved.specialNeeds,
+      defaultRoomId: saved.defaultRoomId,
+      internalNotes: saved.internalNotes,
+      updatedAt: saved.updatedAt.toISOString(),
+    };
+  }
+
+  async linkChildGuardian(
+    actor: AuthenticatedContext,
+    childPersonId: string,
+    input: CreatePersonGuardianInput,
+  ): Promise<PersonGuardianDto> {
+    await this.requireManageKids(actor);
+    return this.peopleService.linkGuardianInChurch(actor.churchId, childPersonId, input);
+  }
+
+  // --- Sessions ---
+
+  async listSessions(actor: AuthenticatedContext): Promise<KidsSessionsListResponseDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    const sessions = await this.prisma.kidsCheckinSession.findMany({
+      where: { churchId: actor.churchId },
+      orderBy: [{ sessionDate: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    if (sessions.length === 0) {
+      return { data: [] };
+    }
+
+    const sessionIds = sessions.map((s) => s.id);
+    const [checkins, rooms, activeAlerts] = await Promise.all([
+      this.prisma.kidsCheckin.findMany({
+        where: { churchId: actor.churchId, sessionId: { in: sessionIds } },
+        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+      }),
+      this.prisma.kidsRoom.findMany({
+        where: { churchId: actor.churchId },
+        orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.kidsParentAlert.findMany({
+        where: {
+          churchId: actor.churchId,
+          sessionId: { in: sessionIds },
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        select: { sessionId: true },
+      }),
+    ]);
+
+    const childIds = Array.from(new Set(checkins.map((c) => c.childPersonId)));
+    const childSummaries = await this.peopleService.findSummariesByIdsInChurch(
+      actor.churchId,
+      childIds,
+    );
+    const summaryById = new Map(childSummaries.map((s) => [s.id, s]));
+    const roomById = new Map(rooms.map((r) => [r.id, r]));
+
+    const data = sessions.map((session) => {
+      const sessionCheckins = checkins.filter((c) => c.sessionId === session.id);
+      const pendingCount = activeAlerts.filter((a) => a.sessionId === session.id).length;
+      return this.buildSessionSummary(
+        session,
+        sessionCheckins,
+        summaryById,
+        roomById,
+        pendingCount,
+      );
+    });
+
+    return { data };
+  }
+
+  async openSession(
+    actor: AuthenticatedContext,
+    input: CreateKidsSessionInput,
+  ): Promise<KidsSessionSummaryDto> {
+    await this.requireOperateKids(actor);
+
+    const created = await this.prisma.kidsCheckinSession.create({
+      data: {
+        churchId: actor.churchId,
+        title: input.title,
+        sessionDate: this.parseDateOnlyToUtc(input.sessionDate),
+        startTime: input.startTime ?? null,
+        notes: input.notes ?? null,
+        status: PrismaKidsSessionStatus.OPEN,
+        nextPickupNumber: 1,
+        openedByUserId: actor.userId,
+      },
+    });
+
+    return this.buildSessionSummary(created, [], new Map(), new Map(), 0);
+  }
+
+  async getSessionDetail(
+    actor: AuthenticatedContext,
+    sessionId: string,
+  ): Promise<KidsSessionDetailDto> {
+    await this.requireOperateKids(actor);
+
+    const session = await this.prisma.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId: actor.churchId },
+    });
+    if (!session) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sessão de check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const [rooms, checkins, alerts] = await Promise.all([
+      this.prisma.kidsRoom.findMany({
+        where: { churchId: actor.churchId },
+        orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+      }),
+      this.prisma.kidsCheckin.findMany({
+        where: { churchId: actor.churchId, sessionId },
+        orderBy: [{ pickupNumber: 'asc' }],
+      }),
+      this.prisma.kidsParentAlert.findMany({
+        where: {
+          churchId: actor.churchId,
+          sessionId,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        include: { room: { select: { name: true } } },
+        orderBy: [{ triggeredAt: 'desc' }],
+      }),
+    ]);
+
+    const childIds = Array.from(new Set(checkins.map((c) => c.childPersonId)));
+    const [childSummaries, guardianLinks, profiles] = await Promise.all([
+      this.peopleService.findSummariesByIdsInChurch(actor.churchId, childIds),
+      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, childIds),
+      childIds.length > 0
+        ? this.prisma.kidsChildProfile.findMany({
+            where: { churchId: actor.churchId, childPersonId: { in: childIds } },
+          })
+        : Promise.resolve([]),
+    ]);
+
+    const summaryById = new Map(childSummaries.map((s) => [s.id, s]));
+    const guardiansByChild = this.groupGuardianRefsByChild(guardianLinks);
+    const profileByChild = new Map(profiles.map((p) => [p.childPersonId, p]));
+    const roomById = new Map(rooms.map((r) => [r.id, r]));
+    const activeAlertByCheckin = new Map<string, KidsAlertDto>();
+    const activeAlertDtos = alerts.map((alert) => this.toAlertDto(alert, false));
+    for (const alertDto of activeAlertDtos) {
+      if (!activeAlertByCheckin.has(alertDto.checkinId)) {
+        activeAlertByCheckin.set(alertDto.checkinId, alertDto);
+      }
+    }
+
+    const sessionDateIso = this.formatUtcDateToIso(session.sessionDate);
+    const checkinDtos: KidsCheckinDto[] = checkins
+      .map((checkin) => {
+        const child = summaryById.get(checkin.childPersonId);
+        const room = roomById.get(checkin.roomId);
+        if (!child || !room) return null;
+        return this.toCheckinDto({
+          checkin,
+          child,
+          roomName: room.name,
+          profile: profileByChild.get(child.id) ?? null,
+          guardians: guardiansByChild.get(child.id) ?? [],
+          referenceDate: sessionDateIso,
+          activeAlert: activeAlertByCheckin.get(checkin.id) ?? null,
+        });
+      })
+      .filter((item): item is KidsCheckinDto => item !== null);
+
+    return {
+      session: this.buildSessionSummary(session, checkins, summaryById, roomById, alerts.length),
+      rooms: rooms.map((r) => this.toRoomDto(r)),
+      checkins: checkinDtos,
+      activeAlerts: activeAlertDtos,
+    };
+  }
+
+  async closeSession(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    input: CloseKidsSessionInput,
+  ): Promise<KidsSessionSummaryDto> {
+    await this.requireOperateKids(actor);
+
+    const session = await this.prisma.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId: actor.churchId },
+    });
+    if (!session) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sessão de check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (session.status === PrismaKidsSessionStatus.CLOSED) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Esta sessão já está encerrada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const activeCount = await this.prisma.kidsCheckin.count({
+      where: {
+        churchId: actor.churchId,
+        sessionId,
+        status: PrismaKidsCheckinStatus.CHECKED_IN,
+      },
+    });
+
+    if (activeCount > 0 && input.forceCloseWithActiveCheckins !== true) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        `Ainda há ${activeCount} criança(s) sem retirada registrada neste culto. Confirme para encerrar mesmo assim.`,
+        HttpStatus.CONFLICT,
+        { reason: 'SESSION_HAS_ACTIVE_CHECKINS', activeCount },
+      );
+    }
+
+    const updated = await this.prisma.kidsCheckinSession.update({
+      where: { id: session.id },
+      data: {
+        status: PrismaKidsSessionStatus.CLOSED,
+        closedAt: new Date(),
+        closedByUserId: actor.userId,
+      },
+    });
+
+    const [checkins, rooms] = await Promise.all([
+      this.prisma.kidsCheckin.findMany({
+        where: { churchId: actor.churchId, sessionId },
+        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+      }),
+      this.prisma.kidsRoom.findMany({ where: { churchId: actor.churchId } }),
+    ]);
+
+    const summaries = await this.peopleService.findSummariesByIdsInChurch(
+      actor.churchId,
+      Array.from(new Set(checkins.map((c) => c.childPersonId))),
+    );
+
+    return this.buildSessionSummary(
+      updated,
+      checkins,
+      new Map(summaries.map((s) => [s.id, s])),
+      new Map(rooms.map((r) => [r.id, r])),
+      0,
+    );
+  }
+
+  // --- Check-in / Check-out ---
+
+  async createCheckin(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    input: CreateKidsCheckinInput,
+  ): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const [session, room, child] = await Promise.all([
+      this.requireOpenSession(actor.churchId, sessionId),
+      this.requireActiveRoom(actor.churchId, input.roomId),
+      this.peopleService.findSummaryByIdInChurch(actor.churchId, input.childPersonId),
+    ]);
+
+    if (!child || !child.isActive) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Criança ativa não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const created = await this.createCheckinAtomic(actor, session.id, room.id, child.id, {
+      droppedOffByPersonId: input.droppedOffByPersonId ?? null,
+      droppedOffByName: input.droppedOffByName ?? null,
+      checkinNotes: input.checkinNotes ?? null,
+    });
+
+    const [profile, guardianLinks] = await Promise.all([
+      this.prisma.kidsChildProfile.findUnique({
+        where: {
+          churchId_childPersonId: { churchId: actor.churchId, childPersonId: child.id },
+        },
+      }),
+      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, [child.id]),
+    ]);
+
+    return this.toCheckinDto({
+      checkin: created,
+      child,
+      roomName: room.name,
+      profile,
+      guardians: this.groupGuardianRefsByChild(guardianLinks).get(child.id) ?? [],
+      referenceDate: this.formatUtcDateToIso(session.sessionDate),
+      activeAlert: null,
+    });
+  }
+
+  async quickVisitorCheckin(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    input: QuickVisitorCheckinInput,
+  ): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const [session, room] = await Promise.all([
+      this.requireOpenSession(actor.churchId, sessionId),
+      this.requireActiveRoom(actor.churchId, input.roomId),
+    ]);
+
+    const sessionDateIso = this.formatUtcDateToIso(session.sessionDate);
+    const derivedBirthDate =
+      input.childBirthDate ??
+      (input.childApproximateAgeYears !== undefined && input.childApproximateAgeYears !== null
+        ? this.subtractYearsIso(sessionDateIso, input.childApproximateAgeYears)
+        : null);
+
+    const affiliation = input.affiliation ?? PersonAffiliation.VISITOR;
+
+    const child = await this.peopleService.createPersonForModule(actor.churchId, {
+      fullName: input.childFullName,
+      displayName: input.childDisplayName ?? null,
+      birthDate: derivedBirthDate,
+      gender: input.childGender ?? null,
+      affiliation,
+      userId: null,
+    });
+
+    const guardian = await this.peopleService.createPersonForModule(actor.churchId, {
+      fullName: input.guardianFullName,
+      phone: input.guardianPhone ?? null,
+      affiliation,
+      userId: null,
+    });
+
+    await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
+      guardianPersonId: guardian.id,
+      relationship: input.guardianRelationship ?? GuardianRelationship.PARENT,
+      isPrimary: true,
+      canPickup: true,
+    });
+
+    const hasCare = Boolean(input.allergies || input.medicalNotes || input.specialNeeds);
+    const profile = hasCare
+      ? await this.prisma.kidsChildProfile.create({
+          data: {
+            churchId: actor.churchId,
+            childPersonId: child.id,
+            allergies: input.allergies ?? null,
+            medicalNotes: input.medicalNotes ?? null,
+            specialNeeds: input.specialNeeds ?? null,
+          },
+        })
+      : null;
+
+    const created = await this.createCheckinAtomic(actor, session.id, room.id, child.id, {
+      droppedOffByPersonId: guardian.id,
+      droppedOffByName: guardian.fullName,
+      checkinNotes: input.checkinNotes ?? null,
+    });
+
+    const guardianLinks = await this.peopleService.listGuardiansForDependentsInChurch(
+      actor.churchId,
+      [child.id],
+    );
+
+    return this.toCheckinDto({
+      checkin: created,
+      child,
+      roomName: room.name,
+      profile,
+      guardians: this.groupGuardianRefsByChild(guardianLinks).get(child.id) ?? [],
+      referenceDate: sessionDateIso,
+      activeAlert: null,
+    });
+  }
+
+  async changeCheckinRoom(
+    actor: AuthenticatedContext,
+    checkinId: string,
+    input: ChangeCheckinRoomInput,
+  ): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const existing = await this.requireActiveCheckin(actor.churchId, checkinId);
+    const room = await this.requireActiveRoom(actor.churchId, input.roomId);
+
+    const updated = await this.prisma.kidsCheckin.update({
+      where: { id: existing.id },
+      data: { roomId: room.id },
+    });
+
+    return this.hydrateCheckinDto(actor.churchId, updated);
+  }
+
+  async checkoutCheckin(
+    actor: AuthenticatedContext,
+    checkinId: string,
+    input: CheckoutKidsCheckinInput,
+  ): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const existing = await this.requireActiveCheckin(actor.churchId, checkinId);
+    let resolvedName = input.checkedOutByName ?? null;
+    if (input.checkedOutByPersonId) {
+      const person = await this.peopleService.findSummaryByIdInChurch(
+        actor.churchId,
+        input.checkedOutByPersonId,
+      );
+      if (!person) {
+        throw new AppException(
+          ErrorCode.NOT_FOUND,
+          'Responsável pela retirada não encontrado nesta igreja.',
+          HttpStatus.NOT_FOUND,
+        );
+      }
+      if (!resolvedName) {
+        resolvedName = person.fullName;
+      }
+    }
+
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextCheckin = await tx.kidsCheckin.update({
+        where: { id: existing.id },
+        data: {
+          status: PrismaKidsCheckinStatus.CHECKED_OUT,
+          checkedOutByPersonId: input.checkedOutByPersonId ?? null,
+          checkedOutByName: resolvedName,
+          checkedOutByUserId: actor.userId,
+          checkedOutAt: now,
+        },
+      });
+
+      await tx.kidsParentAlert.updateMany({
+        where: {
+          churchId: actor.churchId,
+          checkinId: existing.id,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        data: {
+          status: PrismaKidsAlertStatus.RESOLVED,
+          resolvedAt: now,
+          resolvedByUserId: actor.userId,
+        },
+      });
+
+      return nextCheckin;
+    });
+
+    return this.hydrateCheckinDto(actor.churchId, updated);
+  }
+
+  async cancelCheckin(actor: AuthenticatedContext, checkinId: string): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const existing = await this.requireActiveCheckin(actor.churchId, checkinId);
+    const now = new Date();
+
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const nextCheckin = await tx.kidsCheckin.update({
+        where: { id: existing.id },
+        data: {
+          status: PrismaKidsCheckinStatus.CANCELLED,
+        },
+      });
+
+      await tx.kidsParentAlert.updateMany({
+        where: {
+          churchId: actor.churchId,
+          checkinId: existing.id,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        data: {
+          status: PrismaKidsAlertStatus.CANCELLED,
+          resolvedAt: now,
+          resolvedByUserId: actor.userId,
+        },
+      });
+
+      return nextCheckin;
+    });
+
+    return this.hydrateCheckinDto(actor.churchId, updated);
+  }
+
+  // --- Parent alerts & Central de Avisos ---
+
+  async triggerAlert(
+    actor: AuthenticatedContext,
+    checkinId: string,
+    input: CreateKidsAlertInput,
+  ): Promise<KidsAlertDto> {
+    await this.requireOperateKids(actor);
+
+    const checkin = await this.requireActiveCheckin(actor.churchId, checkinId);
+    const [session, room, child, settings] = await Promise.all([
+      this.requireOpenSession(actor.churchId, checkin.sessionId),
+      this.prisma.kidsRoom.findFirst({ where: { id: checkin.roomId, churchId: actor.churchId } }),
+      this.peopleService.findSummaryByIdInChurch(actor.churchId, checkin.childPersonId),
+      this.getEffectiveSettings(actor.churchId),
+    ]);
+
+    if (!room || !child) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sala ou criança do check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const cooldownSince = new Date(Date.now() - KIDS_ALERT_COOLDOWN_SECONDS * 1000);
+    const recentBlocking = await this.prisma.kidsParentAlert.findFirst({
+      where: {
+        churchId: actor.churchId,
+        checkinId: checkin.id,
+        OR: [
+          { status: PrismaKidsAlertStatus.PENDING },
+          {
+            status: PrismaKidsAlertStatus.DISPLAYED,
+            triggeredAt: { gte: cooldownSince },
+          },
+        ],
+      },
+      select: { id: true },
+    });
+
+    if (recentBlocking) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        `Já existe um aviso recente para o código #${checkin.pickupCode}. Aguarde ${KIDS_ALERT_COOLDOWN_SECONDS}s antes de disparar novamente.`,
+        HttpStatus.CONFLICT,
+        { reason: 'ALERT_COOLDOWN_ACTIVE' },
+      );
+    }
+
+    const childFirstName = extractChildFirstName(child.fullName, child.displayName);
+    const displayMessage = formatKidsAlertDisplayMessage({
+      mode: settings.alertDisplayMode,
+      prefix: settings.alertPrefix,
+      roomName: room.name,
+      pickupCode: checkin.pickupCode,
+      childFirstName,
+    });
+
+    const created = await this.prisma.kidsParentAlert.create({
+      data: {
+        churchId: actor.churchId,
+        sessionId: session.id,
+        checkinId: checkin.id,
+        roomId: room.id,
+        pickupCode: checkin.pickupCode,
+        reason: input.reason ? PrismaKidsAlertReason[input.reason] : PrismaKidsAlertReason.OTHER,
+        internalNote: input.internalNote ?? null,
+        displayMessage,
+        displayModeSnapshot: PrismaKidsAlertDisplayMode[settings.alertDisplayMode],
+        durationSeconds: settings.alertDefaultDurationSeconds,
+        status: PrismaKidsAlertStatus.PENDING,
+        triggeredByUserId: actor.userId,
+      },
+      include: { room: { select: { name: true } } },
+    });
+
+    return this.toAlertDto(created, false);
+  }
+
+  async listAlerts(
+    actor: AuthenticatedContext,
+    query: ListKidsAlertsQuery,
+  ): Promise<KidsAlertsResponseDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    const statusFilter = query.status ?? 'ACTIVE';
+    const alerts = await this.prisma.kidsParentAlert.findMany({
+      where: {
+        churchId: actor.churchId,
+        ...(query.sessionId ? { sessionId: query.sessionId } : {}),
+        ...(statusFilter === 'ACTIVE'
+          ? { status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] } }
+          : {}),
+      },
+      include: { room: { select: { name: true } } },
+      orderBy: [{ triggeredAt: 'desc' }],
+    });
+
+    const redactSensitive = !access.canOperateKids;
+    return {
+      data: alerts.map((alert) => this.toAlertDto(alert, redactSensitive)),
+    };
+  }
+
+  async markAlertDisplayed(actor: AuthenticatedContext, alertId: string): Promise<KidsAlertDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    const existing = await this.prisma.kidsParentAlert.findFirst({
+      where: { id: alertId, churchId: actor.churchId },
+      include: { room: { select: { name: true } } },
+    });
+    if (!existing) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Aviso não encontrado.', HttpStatus.NOT_FOUND);
+    }
+
+    if (
+      existing.status === PrismaKidsAlertStatus.RESOLVED ||
+      existing.status === PrismaKidsAlertStatus.CANCELLED
+    ) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Este aviso já foi encerrado.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    if (existing.status === PrismaKidsAlertStatus.DISPLAYED) {
+      return this.toAlertDto(existing, !access.canOperateKids);
+    }
+
+    const updated = await this.prisma.kidsParentAlert.update({
+      where: { id: existing.id },
+      data: {
+        status: PrismaKidsAlertStatus.DISPLAYED,
+        displayedAt: new Date(),
+        displayedBySource: 'WEB_OPERATOR',
+      },
+      include: { room: { select: { name: true } } },
+    });
+
+    return this.toAlertDto(updated, !access.canOperateKids);
+  }
+
+  async resolveAlert(actor: AuthenticatedContext, alertId: string): Promise<KidsAlertDto> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids && !access.canViewAlerts) {
+      this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
+    }
+
+    const existing = await this.prisma.kidsParentAlert.findFirst({
+      where: { id: alertId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Aviso não encontrado.', HttpStatus.NOT_FOUND);
+    }
+
+    const updated = await this.prisma.kidsParentAlert.update({
+      where: { id: existing.id },
+      data: {
+        status: PrismaKidsAlertStatus.RESOLVED,
+        resolvedAt: new Date(),
+        resolvedByUserId: actor.userId,
+      },
+      include: { room: { select: { name: true } } },
+    });
+
+    return this.toAlertDto(updated, !access.canOperateKids);
+  }
+
+  async cancelAlert(actor: AuthenticatedContext, alertId: string): Promise<KidsAlertDto> {
+    await this.requireOperateKids(actor);
+
+    const existing = await this.prisma.kidsParentAlert.findFirst({
+      where: { id: alertId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(ErrorCode.NOT_FOUND, 'Aviso não encontrado.', HttpStatus.NOT_FOUND);
+    }
+
+    const updated = await this.prisma.kidsParentAlert.update({
+      where: { id: existing.id },
+      data: {
+        status: PrismaKidsAlertStatus.CANCELLED,
+        resolvedAt: new Date(),
+        resolvedByUserId: actor.userId,
+      },
+      include: { room: { select: { name: true } } },
+    });
+
+    return this.toAlertDto(updated, false);
+  }
+
+  // --- Facade exported for holyrics-bridge ---
+
+  async listPendingAlertsForBridge(churchId: string): Promise<BridgePendingAlertDto[]> {
+    const alerts = await this.prisma.kidsParentAlert.findMany({
+      where: {
+        churchId,
+        status: PrismaKidsAlertStatus.PENDING,
+      },
+      include: { room: { select: { name: true } } },
+      orderBy: [{ triggeredAt: 'asc' }],
+    });
+
+    return alerts.map((alert) => ({
+      id: alert.id,
+      churchId: alert.churchId,
+      sessionId: alert.sessionId,
+      roomName: alert.room.name,
+      pickupCode: alert.pickupCode,
+      displayMessage: alert.displayMessage,
+      durationSeconds: alert.durationSeconds,
+      triggeredAt: alert.triggeredAt.toISOString(),
+    }));
+  }
+
+  async markAlertDisplayedByBridge(churchId: string, alertId: string): Promise<boolean> {
+    const result = await this.prisma.kidsParentAlert.updateMany({
+      where: {
+        id: alertId,
+        churchId,
+        status: PrismaKidsAlertStatus.PENDING,
+      },
+      data: {
+        status: PrismaKidsAlertStatus.DISPLAYED,
+        displayedAt: new Date(),
+        displayedBySource: 'HOLYRICS_BRIDGE',
+      },
+    });
+    return result.count > 0;
+  }
+
+  // --- Internal helpers ---
+
+  private async findTeamMemberForActor(
+    actor: AuthenticatedContext,
+  ): Promise<KidsTeamMember | null> {
+    const person = await this.peopleService.resolvePersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
+    if (!person || !person.isActive) {
+      return null;
+    }
+
+    return this.prisma.kidsTeamMember.findUnique({
+      where: {
+        churchId_personId: {
+          churchId: actor.churchId,
+          personId: person.id,
+        },
+      },
+    });
+  }
+
+  private async requireManageKids(actor: AuthenticatedContext): Promise<KidsActorAccess> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canManageKids) {
+      this.throwForbidden('Apenas líderes do Ministério Infantil podem realizar esta ação.');
+    }
+    return access;
+  }
+
+  private async requireOperateKids(actor: AuthenticatedContext): Promise<KidsActorAccess> {
+    const access = await this.resolveActorAccess(actor);
+    if (!access.canOperateKids) {
+      this.throwForbidden('Acesso restrito à equipe operacional do Ministério Infantil.');
+    }
+    return access;
+  }
+
+  private throwForbidden(message: string): never {
+    throw new AppException(ErrorCode.FORBIDDEN, message, HttpStatus.FORBIDDEN);
+  }
+
+  private async getEffectiveSettings(churchId: string): Promise<KidsChurchSettingsDto> {
+    const existing = await this.prisma.kidsChurchSettings.findUnique({
+      where: { churchId },
+    });
+    if (existing) {
+      return this.toSettingsDto(existing);
+    }
+
+    return {
+      churchId,
+      alertDisplayMode: KidsAlertDisplayMode.CODE_ONLY,
+      alertPrefix: DEFAULT_KIDS_ALERT_PREFIX,
+      alertDefaultDurationSeconds: DEFAULT_KIDS_ALERT_DURATION_SECONDS,
+      updatedAt: null,
+    };
+  }
+
+  private async requireActiveRoom(churchId: string, roomId: string): Promise<KidsRoom> {
+    const room = await this.prisma.kidsRoom.findFirst({
+      where: { id: roomId, churchId, isActive: true },
+    });
+    if (!room) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sala ativa não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    return room;
+  }
+
+  private async requireOpenSession(
+    churchId: string,
+    sessionId: string,
+  ): Promise<KidsCheckinSession> {
+    const session = await this.prisma.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId },
+    });
+    if (!session) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sessão de check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (session.status !== PrismaKidsSessionStatus.OPEN) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Esta sessão de culto já está encerrada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return session;
+  }
+
+  private async requireActiveCheckin(churchId: string, checkinId: string): Promise<KidsCheckin> {
+    const checkin = await this.prisma.kidsCheckin.findFirst({
+      where: { id: checkinId, churchId },
+    });
+    if (!checkin) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Registro de check-in não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (checkin.status !== PrismaKidsCheckinStatus.CHECKED_IN) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Esta criança não está mais presente neste check-in.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    return checkin;
+  }
+
+  private async createCheckinAtomic(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    roomId: string,
+    childPersonId: string,
+    meta: {
+      droppedOffByPersonId: string | null;
+      droppedOffByName: string | null;
+      checkinNotes: string | null;
+    },
+  ): Promise<KidsCheckin> {
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const alreadyActive = await tx.kidsCheckin.findFirst({
+          where: {
+            churchId: actor.churchId,
+            sessionId,
+            childPersonId,
+            status: PrismaKidsCheckinStatus.CHECKED_IN,
+          },
+          select: { id: true },
+        });
+        if (alreadyActive) {
+          throw new AppException(
+            ErrorCode.CONFLICT,
+            'Esta criança já possui um check-in ativo neste culto.',
+            HttpStatus.CONFLICT,
+          );
+        }
+
+        const updatedSession = await tx.kidsCheckinSession.update({
+          where: { id: sessionId },
+          data: { nextPickupNumber: { increment: 1 } },
+          select: { nextPickupNumber: true },
+        });
+
+        const pickupNumber = updatedSession.nextPickupNumber - 1;
+        return tx.kidsCheckin.create({
+          data: {
+            churchId: actor.churchId,
+            sessionId,
+            childPersonId,
+            roomId,
+            pickupNumber,
+            pickupCode: formatPickupCode(pickupNumber),
+            status: PrismaKidsCheckinStatus.CHECKED_IN,
+            droppedOffByPersonId: meta.droppedOffByPersonId,
+            droppedOffByName: meta.droppedOffByName,
+            checkedInByUserId: actor.userId,
+            checkinNotes: meta.checkinNotes,
+          },
+        });
+      });
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Esta criança já possui um check-in ativo neste culto.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async hydrateCheckinDto(churchId: string, checkin: KidsCheckin): Promise<KidsCheckinDto> {
+    const [session, room, child, profile, guardianLinks, activeAlert] = await Promise.all([
+      this.prisma.kidsCheckinSession.findFirst({ where: { id: checkin.sessionId, churchId } }),
+      this.prisma.kidsRoom.findFirst({ where: { id: checkin.roomId, churchId } }),
+      this.peopleService.findSummaryByIdInChurch(churchId, checkin.childPersonId),
+      this.prisma.kidsChildProfile.findUnique({
+        where: { churchId_childPersonId: { churchId, childPersonId: checkin.childPersonId } },
+      }),
+      this.peopleService.listGuardiansForDependentsInChurch(churchId, [checkin.childPersonId]),
+      this.prisma.kidsParentAlert.findFirst({
+        where: {
+          churchId,
+          checkinId: checkin.id,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        include: { room: { select: { name: true } } },
+        orderBy: [{ triggeredAt: 'desc' }],
+      }),
+    ]);
+
+    if (!session || !room || !child) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Dados do check-in não encontrados.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    return this.toCheckinDto({
+      checkin,
+      child,
+      roomName: room.name,
+      profile,
+      guardians: this.groupGuardianRefsByChild(guardianLinks).get(child.id) ?? [],
+      referenceDate: this.formatUtcDateToIso(session.sessionDate),
+      activeAlert: activeAlert ? this.toAlertDto(activeAlert, false) : null,
+    });
+  }
+
+  private async getReferenceDateForSearch(churchId: string, sessionId?: string): Promise<string> {
+    if (sessionId) {
+      const session = await this.prisma.kidsCheckinSession.findFirst({
+        where: { id: sessionId, churchId },
+        select: { sessionDate: true },
+      });
+      if (session) {
+        return this.formatUtcDateToIso(session.sessionDate);
+      }
+    }
+
+    const now = new Date();
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Sao_Paulo',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(now);
+  }
+
+  private groupGuardianRefsByChild(
+    links: PersonGuardianSummary[],
+  ): Map<string, KidsChildGuardianRefDto[]> {
+    const map = new Map<string, KidsChildGuardianRefDto[]>();
+    for (const link of links) {
+      const list = map.get(link.dependentPersonId) ?? [];
+      list.push({
+        linkId: link.id,
+        guardianPersonId: link.guardianPersonId,
+        fullName: link.guardian.fullName,
+        displayName: link.guardian.displayName,
+        phone: link.guardian.phone,
+        relationship: link.relationship,
+        isPrimary: link.isPrimary,
+        canPickup: link.canPickup,
+      });
+      map.set(link.dependentPersonId, list);
+    }
+    return map;
+  }
+
+  private buildSessionSummary(
+    session: KidsCheckinSession,
+    checkins: Array<{ roomId: string; status: PrismaKidsCheckinStatus; childPersonId: string }>,
+    summaryById: Map<string, PersonSummary>,
+    roomById: Map<string, KidsRoom>,
+    pendingAlertsCount: number,
+  ): KidsSessionSummaryDto {
+    const nonCancelled = checkins.filter((c) => c.status !== PrismaKidsCheckinStatus.CANCELLED);
+    const activeCheckinsCount = nonCancelled.filter(
+      (c) => c.status === PrismaKidsCheckinStatus.CHECKED_IN,
+    ).length;
+    const checkedOutCount = nonCancelled.filter(
+      (c) => c.status === PrismaKidsCheckinStatus.CHECKED_OUT,
+    ).length;
+    const visitorsCount = nonCancelled.filter(
+      (c) => summaryById.get(c.childPersonId)?.affiliation === PersonAffiliation.VISITOR,
+    ).length;
+
+    const breakdownMap = new Map<string, KidsSessionRoomBreakdownDto>();
+    for (const c of nonCancelled) {
+      const existing = breakdownMap.get(c.roomId) ?? {
+        roomId: c.roomId,
+        roomName: roomById.get(c.roomId)?.name ?? 'Sala',
+        activeCount: 0,
+        checkedOutCount: 0,
+        totalCount: 0,
+      };
+      if (c.status === PrismaKidsCheckinStatus.CHECKED_IN) existing.activeCount += 1;
+      if (c.status === PrismaKidsCheckinStatus.CHECKED_OUT) existing.checkedOutCount += 1;
+      existing.totalCount += 1;
+      breakdownMap.set(c.roomId, existing);
+    }
+
+    return {
+      id: session.id,
+      churchId: session.churchId,
+      title: session.title,
+      sessionDate: this.formatUtcDateToIso(session.sessionDate),
+      startTime: session.startTime,
+      status: KidsSessionStatus[session.status],
+      notes: session.notes,
+      activeCheckinsCount,
+      checkedOutCount,
+      totalCheckinsCount: nonCancelled.length,
+      visitorsCount,
+      pendingAlertsCount,
+      roomBreakdown: Array.from(breakdownMap.values()),
+      closedAt: session.closedAt ? session.closedAt.toISOString() : null,
+      createdAt: session.createdAt.toISOString(),
+      updatedAt: session.updatedAt.toISOString(),
+    };
+  }
+
+  private subtractYearsIso(isoDate: string, years: number): string {
+    const [year, month, day] = isoDate.split('-').map(Number);
+    const targetYear = Math.max(1900, (year ?? 2020) - years);
+    const candidate = new Date(Date.UTC(targetYear, (month ?? 1) - 1, day ?? 1));
+    if (candidate.getUTCMonth() !== (month ?? 1) - 1) {
+      return `${targetYear}-02-28`;
+    }
+    return candidate.toISOString().slice(0, 10);
+  }
+
+  private parseDateOnlyToUtc(dateStr: string): Date {
+    const [year, month, day] = dateStr.split('-').map(Number);
+    return new Date(Date.UTC(year ?? 2026, (month ?? 1) - 1, day ?? 1));
+  }
+
+  private formatUtcDateToIso(date: Date): string {
+    return date.toISOString().slice(0, 10);
+  }
+
+  private isUniqueConstraintError(error: unknown): error is Prisma.PrismaClientKnownRequestError {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+  }
+
+  private toSettingsDto(settings: KidsChurchSettings): KidsChurchSettingsDto {
+    return {
+      churchId: settings.churchId,
+      alertDisplayMode: KidsAlertDisplayMode[settings.alertDisplayMode],
+      alertPrefix: settings.alertPrefix,
+      alertDefaultDurationSeconds: settings.alertDefaultDurationSeconds,
+      updatedAt: settings.updatedAt.toISOString(),
+    };
+  }
+
+  private toTeamMemberDto(member: KidsTeamMember, person: PersonSummary): KidsTeamMemberDto {
+    return {
+      id: member.id,
+      churchId: member.churchId,
+      personId: member.personId,
+      fullName: person.fullName,
+      displayName: person.displayName,
+      phone: person.phone,
+      role: KidsTeamRole[member.role],
+      isActive: member.isActive,
+      notes: member.notes,
+      createdAt: member.createdAt.toISOString(),
+      updatedAt: member.updatedAt.toISOString(),
+    };
+  }
+
+  private toRoomDto(room: KidsRoom): KidsRoomDto {
+    return {
+      id: room.id,
+      churchId: room.churchId,
+      name: room.name,
+      slug: room.slug,
+      minAgeYears: room.minAgeYears,
+      maxAgeYears: room.maxAgeYears,
+      displayOrder: room.displayOrder,
+      capacity: room.capacity,
+      notes: room.notes,
+      isActive: room.isActive,
+      createdAt: room.createdAt.toISOString(),
+      updatedAt: room.updatedAt.toISOString(),
+    };
+  }
+
+  private toAlertDto(alert: AlertWithRoom, redactSensitive: boolean): KidsAlertDto {
+    return {
+      id: alert.id,
+      churchId: alert.churchId,
+      sessionId: alert.sessionId,
+      checkinId: alert.checkinId,
+      roomId: alert.roomId,
+      roomName: alert.room.name,
+      pickupCode: alert.pickupCode,
+      reason: redactSensitive ? null : KidsAlertReason[alert.reason],
+      internalNote: redactSensitive ? null : alert.internalNote,
+      displayMessage: alert.displayMessage,
+      displayModeSnapshot: KidsAlertDisplayMode[alert.displayModeSnapshot],
+      durationSeconds: alert.durationSeconds,
+      status: KidsAlertStatus[alert.status],
+      triggeredAt: alert.triggeredAt.toISOString(),
+      displayedAt: alert.displayedAt ? alert.displayedAt.toISOString() : null,
+      displayedBySource: alert.displayedBySource,
+      resolvedAt: alert.resolvedAt ? alert.resolvedAt.toISOString() : null,
+    };
+  }
+
+  private toCheckinDto(input: {
+    checkin: KidsCheckin;
+    child: PersonSummary;
+    roomName: string;
+    profile: KidsChildProfile | null;
+    guardians: KidsChildGuardianRefDto[];
+    referenceDate: string;
+    activeAlert: KidsAlertDto | null;
+  }): KidsCheckinDto {
+    return {
+      id: input.checkin.id,
+      churchId: input.checkin.churchId,
+      sessionId: input.checkin.sessionId,
+      childPersonId: input.child.id,
+      childFullName: input.child.fullName,
+      childDisplayName: input.child.displayName,
+      childBirthDate: input.child.birthDate,
+      childAgeYears: input.child.birthDate
+        ? calculateAgeInYears(input.child.birthDate, input.referenceDate)
+        : null,
+      childAffiliation: input.child.affiliation,
+      roomId: input.checkin.roomId,
+      roomName: input.roomName,
+      pickupNumber: input.checkin.pickupNumber,
+      pickupCode: input.checkin.pickupCode,
+      status: KidsCheckinStatus[input.checkin.status],
+      care: {
+        allergies: input.profile?.allergies ?? null,
+        medicalNotes: input.profile?.medicalNotes ?? null,
+        specialNeeds: input.profile?.specialNeeds ?? null,
+      },
+      internalNotes: input.profile?.internalNotes ?? null,
+      guardians: input.guardians,
+      droppedOffByPersonId: input.checkin.droppedOffByPersonId,
+      droppedOffByName: input.checkin.droppedOffByName,
+      checkedInAt: input.checkin.checkedInAt.toISOString(),
+      checkedOutByPersonId: input.checkin.checkedOutByPersonId,
+      checkedOutByName: input.checkin.checkedOutByName,
+      checkedOutAt: input.checkin.checkedOutAt ? input.checkin.checkedOutAt.toISOString() : null,
+      checkinNotes: input.checkin.checkinNotes,
+      activeAlert: input.activeAlert,
+    };
+  }
+}

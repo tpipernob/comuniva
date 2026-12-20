@@ -5,7 +5,7 @@ import {
   type MyDependentDto,
   type MyPersonProfileDto,
 } from '@comuniva/shared';
-import { Cake, Plus, Users } from 'lucide-react';
+import { AlertTriangle, Cake, Plus, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -14,6 +14,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
+import { ChildCareSheet } from '@/features/kids/child-care-sheet';
+import { useMyChildrenCareQuery } from '@/features/kids/kids-hooks';
 import { DependentFormSheet } from './dependent-form-sheet';
 import {
   formatAgeLabel,
@@ -239,10 +241,16 @@ export function MyProfilePage() {
   const [dependentFeedback, setDependentFeedback] = useState<string | null>(null);
   const [dependentSheetOpen, setDependentSheetOpen] = useState(false);
   const [editingDependent, setEditingDependent] = useState<MyDependentDto | null>(null);
+  const [careTarget, setCareTarget] = useState<MyDependentDto | null>(null);
 
   const person = profileQuery.data?.person ?? null;
   const canManageDependents = Boolean(person && person.isActive);
   const dependentsQuery = useMyDependentsQuery(canManageDependents);
+  const dependents = dependentsQuery.data?.data ?? [];
+  const careQuery = useMyChildrenCareQuery(canManageDependents && dependents.length > 0);
+  const careByChildId = new Map(
+    (careQuery.data?.data ?? []).map((item) => [item.childPersonId, item]),
+  );
 
   if (!user || !church) {
     return null;
@@ -250,7 +258,6 @@ export function MyProfilePage() {
 
   const isUnlinked = profileQuery.isSuccess && person === null;
   const isInactive = Boolean(person && !person.isActive);
-  const dependents = dependentsQuery.data?.data ?? [];
 
   return (
     <AppShell>
@@ -385,6 +392,10 @@ export function MyProfilePage() {
               <div className="flex flex-col gap-3">
                 {dependents.map((dep) => {
                   const ageLabel = formatAgeLabel(dep.birthDate);
+                  const care = careByChildId.get(dep.dependentPersonId);
+                  const hasCare = Boolean(
+                    care?.allergies || care?.medicalNotes || care?.specialNeeds,
+                  );
                   const coGuardianNames = dep.coGuardians
                     .map((item) => item.displayName || item.fullName)
                     .join(', ');
@@ -404,12 +415,26 @@ export function MyProfilePage() {
                             {formatRelationshipLabel(dep.relationship)}
                           </Badge>
                           {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
+                          {hasCare ? (
+                            <Badge variant="warning">
+                              <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />
+                              Alergia / Cuidados
+                            </Badge>
+                          ) : null}
                         </div>
 
                         {dep.birthDate ? (
                           <p className="inline-flex items-center gap-1 text-xs text-muted">
                             <Cake className="h-3.5 w-3.5" aria-hidden="true" />
                             <span>Nascimento: {formatBirthDatePtBr(dep.birthDate)}</span>
+                          </p>
+                        ) : null}
+
+                        {hasCare ? (
+                          <p className="text-xs text-warning">
+                            {care?.allergies ? `Alergias: ${care.allergies}. ` : ''}
+                            {care?.medicalNotes ? `Cuidados: ${care.medicalNotes}. ` : ''}
+                            {care?.specialNeeds ?? ''}
                           </p>
                         ) : null}
 
@@ -420,7 +445,15 @@ export function MyProfilePage() {
                         ) : null}
                       </div>
 
-                      <div className="flex shrink-0 items-center">
+                      <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setCareTarget(dep)}
+                        >
+                          Alergias e cuidados
+                        </Button>
                         <Button
                           type="button"
                           variant="outline"
@@ -448,6 +481,27 @@ export function MyProfilePage() {
         onClose={() => setDependentSheetOpen(false)}
         onSaved={(message) => {
           setDependentSheetOpen(false);
+          setDependentFeedback(message);
+        }}
+      />
+
+      <ChildCareSheet
+        isOpen={careTarget !== null}
+        mode="parent"
+        childPersonId={careTarget?.dependentPersonId ?? null}
+        childName={careTarget?.fullName ?? ''}
+        initialAllergies={
+          careTarget ? careByChildId.get(careTarget.dependentPersonId)?.allergies : null
+        }
+        initialMedicalNotes={
+          careTarget ? careByChildId.get(careTarget.dependentPersonId)?.medicalNotes : null
+        }
+        initialSpecialNeeds={
+          careTarget ? careByChildId.get(careTarget.dependentPersonId)?.specialNeeds : null
+        }
+        onClose={() => setCareTarget(null)}
+        onSaved={(message) => {
+          setCareTarget(null);
           setDependentFeedback(message);
         }}
       />

@@ -1,0 +1,863 @@
+import { HttpStatus } from '@nestjs/common';
+import {
+  ChurchRole,
+  ErrorCode,
+  GuardianRelationship,
+  KidsAlertDisplayMode,
+  KidsAlertReason,
+  KidsAlertStatus,
+  KidsCheckinStatus,
+  KidsSessionStatus,
+  KidsTeamRole,
+  PersonAffiliation,
+  PersonGender,
+  type PersonGuardianSummary,
+  type PersonSummary,
+} from '@comuniva/shared';
+import {
+  KidsAlertDisplayMode as PrismaKidsAlertDisplayMode,
+  KidsAlertReason as PrismaKidsAlertReason,
+  KidsAlertStatus as PrismaKidsAlertStatus,
+  KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsSessionStatus as PrismaKidsSessionStatus,
+  KidsTeamRole as PrismaKidsTeamRole,
+  Prisma,
+} from '@prisma/client';
+import type { PrismaService } from '../../common/database/prisma.service';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import type { PeopleService } from '../people/people.service';
+import { KidsCheckinService } from './kids-checkin.service';
+
+const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
+const USER_ID = '550e8400-e29b-41d4-a716-446655440010';
+const PARENT_PERSON_ID = '550e8400-e29b-41d4-a716-446655440020';
+const CHILD_PERSON_ID = '550e8400-e29b-41d4-a716-446655440021';
+const ROOM_ID = '550e8400-e29b-41d4-a716-446655440030';
+const ROOM_2_ID = '550e8400-e29b-41d4-a716-446655440031';
+const SESSION_ID = '550e8400-e29b-41d4-a716-446655440040';
+const CHECKIN_ID = '550e8400-e29b-41d4-a716-446655440050';
+const ALERT_ID = '550e8400-e29b-41d4-a716-446655440060';
+const TEAM_ID = '550e8400-e29b-41d4-a716-446655440070';
+
+const NOW = new Date('2026-12-20T12:00:00.000Z');
+
+function makeActor(overrides: Partial<AuthenticatedContext> = {}): AuthenticatedContext {
+  return {
+    userId: USER_ID,
+    authUserId: 'sub-user',
+    email: 'user@igreja.com',
+    churchId: CHURCH_ID,
+    role: ChurchRole.MEMBER,
+    ...overrides,
+  };
+}
+
+function makeSummary(overrides: Partial<PersonSummary> = {}): PersonSummary {
+  return {
+    id: CHILD_PERSON_ID,
+    churchId: CHURCH_ID,
+    userId: null,
+    fullName: 'Pedro Henrique Silva',
+    displayName: 'Pedrinho',
+    gender: PersonGender.MALE,
+    birthDate: '2022-05-10',
+    affiliation: PersonAffiliation.CHURCH,
+    email: null,
+    phone: null,
+    isActive: true,
+    ...overrides,
+  };
+}
+
+function makeGuardianSummary(
+  overrides: Partial<PersonGuardianSummary> = {},
+): PersonGuardianSummary {
+  return {
+    id: '550e8400-e29b-41d4-a716-446655440090',
+    churchId: CHURCH_ID,
+    dependentPersonId: CHILD_PERSON_ID,
+    guardianPersonId: PARENT_PERSON_ID,
+    relationship: GuardianRelationship.PARENT,
+    isPrimary: true,
+    canPickup: true,
+    dependent: {
+      id: CHILD_PERSON_ID,
+      fullName: 'Pedro Henrique Silva',
+      displayName: 'Pedrinho',
+      gender: PersonGender.MALE,
+      birthDate: '2022-05-10',
+      phone: null,
+      affiliation: PersonAffiliation.CHURCH,
+      isActive: true,
+    },
+    guardian: {
+      id: PARENT_PERSON_ID,
+      fullName: 'Carlos Silva',
+      displayName: 'Carlão',
+      gender: PersonGender.MALE,
+      birthDate: '1990-01-01',
+      phone: '11999990000',
+      affiliation: PersonAffiliation.CHURCH,
+      isActive: true,
+    },
+    ...overrides,
+  };
+}
+
+function makeRoom(overrides: Record<string, unknown> = {}) {
+  return {
+    id: ROOM_ID,
+    churchId: CHURCH_ID,
+    name: 'Jardim',
+    slug: 'jardim',
+    minAgeYears: 3,
+    maxAgeYears: 5,
+    displayOrder: 20,
+    capacity: 15,
+    notes: null,
+    isActive: true,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function makeSession(overrides: Record<string, unknown> = {}) {
+  return {
+    id: SESSION_ID,
+    churchId: CHURCH_ID,
+    title: 'Culto Domingo Manhã',
+    sessionDate: new Date(Date.UTC(2026, 11, 20)),
+    startTime: '09:30',
+    status: PrismaKidsSessionStatus.OPEN,
+    nextPickupNumber: 1,
+    notes: null,
+    openedByUserId: USER_ID,
+    closedAt: null,
+    closedByUserId: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function makeCheckin(overrides: Record<string, unknown> = {}) {
+  return {
+    id: CHECKIN_ID,
+    churchId: CHURCH_ID,
+    sessionId: SESSION_ID,
+    childPersonId: CHILD_PERSON_ID,
+    roomId: ROOM_ID,
+    pickupNumber: 1,
+    pickupCode: '01',
+    status: PrismaKidsCheckinStatus.CHECKED_IN,
+    droppedOffByPersonId: PARENT_PERSON_ID,
+    droppedOffByName: 'Carlos Silva',
+    checkedInByUserId: USER_ID,
+    checkedInAt: NOW,
+    checkedOutByPersonId: null,
+    checkedOutByName: null,
+    checkedOutByUserId: null,
+    checkedOutAt: null,
+    checkinNotes: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
+function makeAlert(overrides: Record<string, unknown> = {}) {
+  return {
+    id: ALERT_ID,
+    churchId: CHURCH_ID,
+    sessionId: SESSION_ID,
+    checkinId: CHECKIN_ID,
+    roomId: ROOM_ID,
+    pickupCode: '01',
+    reason: PrismaKidsAlertReason.CRYING,
+    internalNote: 'Sente falta dos pais',
+    displayMessage: 'Ministério Infantil (Jardim) — Código #01, favor comparecer',
+    displayModeSnapshot: PrismaKidsAlertDisplayMode.CODE_ONLY,
+    durationSeconds: 20,
+    status: PrismaKidsAlertStatus.PENDING,
+    triggeredByUserId: USER_ID,
+    triggeredAt: NOW,
+    displayedAt: null,
+    displayedBySource: null,
+    resolvedAt: null,
+    resolvedByUserId: null,
+    createdAt: NOW,
+    updatedAt: NOW,
+    room: { name: 'Jardim' },
+    ...overrides,
+  };
+}
+
+function createMocks() {
+  const prisma = {
+    kidsChurchSettings: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+    },
+    kidsTeamMember: {
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    kidsRoom: {
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    kidsChildProfile: {
+      findUnique: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      upsert: jest.fn(),
+    },
+    kidsCheckinSession: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    kidsCheckin: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      count: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+    },
+    kidsParentAlert: {
+      findFirst: jest.fn(),
+      findMany: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    $transaction: jest.fn(),
+  };
+  prisma.$transaction.mockImplementation(async (cb: (tx: typeof prisma) => unknown) => cb(prisma));
+
+  const peopleService = {
+    resolvePersonForUser: jest.fn(),
+    findSummaryByIdInChurch: jest.fn(),
+    findSummariesByIdsInChurch: jest.fn(),
+    listActiveSummariesInChurch: jest.fn(),
+    createPersonForModule: jest.fn(),
+    listGuardiansForDependentsInChurch: jest.fn(),
+    listDependentsForGuardianInChurch: jest.fn(),
+    linkGuardianInChurch: jest.fn(),
+  };
+
+  return { prisma, peopleService };
+}
+
+describe('KidsCheckinService', () => {
+  let service: KidsCheckinService;
+  let prisma: ReturnType<typeof createMocks>['prisma'];
+  let peopleService: ReturnType<typeof createMocks>['peopleService'];
+
+  beforeEach(() => {
+    const mocks = createMocks();
+    prisma = mocks.prisma;
+    peopleService = mocks.peopleService;
+    service = new KidsCheckinService(
+      prisma as unknown as PrismaService,
+      peopleService as unknown as PeopleService,
+    );
+  });
+
+  describe('hybrid RBAC', () => {
+    it('resolves ADMIN, LEADER, Kids LEADER/VOLUNTEER/MEDIA, and outsider access accurately', async () => {
+      peopleService.resolvePersonForUser.mockResolvedValue(makeSummary({ id: PARENT_PERSON_ID }));
+      prisma.kidsTeamMember.findUnique.mockResolvedValue(null);
+
+      expect(await service.resolveActorAccess(makeActor({ role: ChurchRole.ADMIN }))).toEqual({
+        canManageKids: true,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: true,
+        role: null,
+      });
+
+      expect(await service.resolveActorAccess(makeActor({ role: ChurchRole.LEADER }))).toEqual({
+        canManageKids: true,
+        canOperateKids: true,
+        canViewAlerts: true,
+        canEditAlertSettings: false,
+        role: null,
+      });
+
+      prisma.kidsTeamMember.findUnique.mockResolvedValueOnce({
+        id: TEAM_ID,
+        role: PrismaKidsTeamRole.LEADER,
+        isActive: true,
+      });
+      expect(await service.resolveActorAccess(makeActor())).toMatchObject({
+        canManageKids: true,
+        canOperateKids: true,
+        canEditAlertSettings: false,
+        role: KidsTeamRole.LEADER,
+      });
+
+      prisma.kidsTeamMember.findUnique.mockResolvedValueOnce({
+        id: TEAM_ID,
+        role: PrismaKidsTeamRole.VOLUNTEER,
+        isActive: true,
+      });
+      expect(await service.resolveActorAccess(makeActor())).toMatchObject({
+        canManageKids: false,
+        canOperateKids: true,
+        canViewAlerts: true,
+        role: KidsTeamRole.VOLUNTEER,
+      });
+
+      prisma.kidsTeamMember.findUnique.mockResolvedValueOnce({
+        id: TEAM_ID,
+        role: PrismaKidsTeamRole.MEDIA,
+        isActive: true,
+      });
+      expect(await service.resolveActorAccess(makeActor())).toEqual({
+        canManageKids: false,
+        canOperateKids: false,
+        canViewAlerts: true,
+        canEditAlertSettings: false,
+        role: KidsTeamRole.MEDIA,
+      });
+
+      prisma.kidsTeamMember.findUnique.mockResolvedValueOnce(null);
+      expect(await service.resolveActorAccess(makeActor())).toMatchObject({
+        canManageKids: false,
+        canOperateKids: false,
+        canViewAlerts: false,
+        role: null,
+      });
+    });
+  });
+
+  describe('settings & parent care privacy', () => {
+    it('restricts updateSettings to ADMIN and returns defaults when unset', async () => {
+      prisma.kidsChurchSettings.findUnique.mockResolvedValue(null);
+      const defaults = await service.getSettings(makeActor({ role: ChurchRole.ADMIN }));
+      expect(defaults.alertDisplayMode).toBe(KidsAlertDisplayMode.CODE_ONLY);
+      expect(defaults.alertDefaultDurationSeconds).toBe(20);
+
+      await expect(
+        service.updateSettings(makeActor({ role: ChurchRole.LEADER }), {
+          alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN, status: HttpStatus.FORBIDDEN });
+
+      prisma.kidsChurchSettings.upsert.mockResolvedValue({
+        id: 'set-1',
+        churchId: CHURCH_ID,
+        alertDisplayMode: PrismaKidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+        alertPrefix: 'Kids',
+        alertDefaultDurationSeconds: 30,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const updated = await service.updateSettings(makeActor({ role: ChurchRole.ADMIN }), {
+        alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+        alertPrefix: 'Kids',
+        alertDefaultDurationSeconds: 30,
+      });
+      expect(updated.alertPrefix).toBe('Kids');
+    });
+
+    it('lets parents read/update care for own children without exposing internalNotes', async () => {
+      peopleService.resolvePersonForUser.mockResolvedValueOnce(null);
+      expect(await service.listMyChildrenCare(makeActor())).toEqual({ data: [] });
+
+      peopleService.resolvePersonForUser.mockResolvedValue(
+        makeSummary({ id: PARENT_PERSON_ID, isActive: true }),
+      );
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValue([makeGuardianSummary()]);
+      prisma.kidsChildProfile.findMany.mockResolvedValue([
+        {
+          childPersonId: CHILD_PERSON_ID,
+          allergies: 'Amendoim',
+          medicalNotes: 'Bombinha',
+          specialNeeds: null,
+          internalNotes: 'Segredo da equipe',
+          updatedAt: NOW,
+        },
+      ]);
+
+      const careList = await service.listMyChildrenCare(makeActor());
+      expect(careList.data[0]?.allergies).toBe('Amendoim');
+      expect('internalNotes' in (careList.data[0] as object)).toBe(false);
+
+      // Unlinked child -> 404
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValueOnce([]);
+      await expect(
+        service.upsertMyChildCare(makeActor(), CHILD_PERSON_ID, { allergies: 'Leite' }),
+      ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
+
+      // Linked child -> upserts without internalNotes
+      prisma.kidsChildProfile.upsert.mockResolvedValueOnce({
+        childPersonId: CHILD_PERSON_ID,
+        allergies: 'Leite',
+        medicalNotes: null,
+        specialNeeds: null,
+        internalNotes: 'Segredo',
+        updatedAt: NOW,
+      });
+      const saved = await service.upsertMyChildCare(makeActor(), CHILD_PERSON_ID, {
+        allergies: 'Leite',
+      });
+      expect(saved.allergies).toBe('Leite');
+      expect('internalNotes' in saved).toBe(false);
+    });
+  });
+
+  describe('rooms & team management', () => {
+    it('seeds 4 default rooms idempotently and rejects invalid age range on update', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsRoom.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(makeRoom())
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      prisma.kidsRoom.create.mockResolvedValue(makeRoom());
+      prisma.kidsRoom.findMany.mockResolvedValue([makeRoom()]);
+
+      const seeded = await service.seedDefaultRooms(admin);
+      expect(seeded.createdCount).toBe(3);
+
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom({ minAgeYears: 3, maxAgeYears: 5 }));
+      await expect(service.updateRoom(admin, ROOM_ID, { maxAgeYears: 2 })).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    });
+
+    it('adds and updates team members and handles duplicate P2002', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      peopleService.listActiveSummariesInChurch.mockResolvedValue([
+        makeSummary({ id: PARENT_PERSON_ID, fullName: 'Carlos Silva' }),
+      ]);
+      peopleService.findSummariesByIdsInChurch.mockResolvedValue([]);
+      prisma.kidsTeamMember.findMany.mockResolvedValue([]);
+
+      const team = await service.listTeam(admin);
+      expect(team.eligiblePeople).toHaveLength(1);
+
+      peopleService.findSummaryByIdInChurch.mockResolvedValue(
+        makeSummary({ id: PARENT_PERSON_ID, fullName: 'Carlos Silva' }),
+      );
+      prisma.kidsTeamMember.create.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Dup', { code: 'P2002', clientVersion: '6.0.0' }),
+      );
+      await expect(
+        service.addTeamMember(admin, { personId: PARENT_PERSON_ID }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+
+      prisma.kidsTeamMember.create.mockResolvedValueOnce({
+        id: TEAM_ID,
+        churchId: CHURCH_ID,
+        personId: PARENT_PERSON_ID,
+        role: PrismaKidsTeamRole.VOLUNTEER,
+        isActive: true,
+        notes: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      const added = await service.addTeamMember(admin, { personId: PARENT_PERSON_ID });
+      expect(added.role).toBe(KidsTeamRole.VOLUNTEER);
+    });
+  });
+
+  describe('check-in, visitor express, room switch, checkout & session close', () => {
+    it('creates atomic sequential check-in and blocks duplicate active check-in with 409', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValue(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValue(makeRoom());
+      peopleService.findSummaryByIdInChurch.mockResolvedValue(makeSummary());
+
+      // Duplicate active check-in -> 409
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce({ id: CHECKIN_ID });
+      await expect(
+        service.createCheckin(admin, SESSION_ID, {
+          childPersonId: CHILD_PERSON_ID,
+          roomId: ROOM_ID,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT });
+
+      // Normal atomic check-in -> code 01
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(null);
+      prisma.kidsCheckinSession.update.mockResolvedValueOnce({ nextPickupNumber: 2 });
+      prisma.kidsCheckin.create.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsChildProfile.findUnique.mockResolvedValueOnce(null);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+
+      const checkedIn = await service.createCheckin(admin, SESSION_ID, {
+        childPersonId: CHILD_PERSON_ID,
+        roomId: ROOM_ID,
+      });
+      expect(checkedIn.pickupCode).toBe('01');
+      expect(checkedIn.status).toBe(KidsCheckinStatus.CHECKED_IN);
+    });
+
+    it('creates quick visitor check-in transactionally with care profile', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValue(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValue(makeRoom());
+      peopleService.createPersonForModule
+        .mockResolvedValueOnce(
+          makeSummary({
+            id: CHILD_PERSON_ID,
+            fullName: 'Sofia Visitante',
+            affiliation: PersonAffiliation.VISITOR,
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeSummary({
+            id: PARENT_PERSON_ID,
+            fullName: 'Fernanda Visitante',
+            affiliation: PersonAffiliation.VISITOR,
+            phone: '11988887777',
+          }),
+        );
+      peopleService.linkGuardianInChurch.mockResolvedValueOnce({ id: 'link-1' });
+      prisma.kidsChildProfile.create.mockResolvedValueOnce({
+        allergies: 'Lactose',
+        medicalNotes: null,
+        specialNeeds: null,
+        internalNotes: null,
+      });
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(null);
+      prisma.kidsCheckinSession.update.mockResolvedValueOnce({ nextPickupNumber: 2 });
+      prisma.kidsCheckin.create.mockResolvedValueOnce(makeCheckin());
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+
+      const result = await service.quickVisitorCheckin(admin, SESSION_ID, {
+        childFullName: 'Sofia Visitante',
+        childApproximateAgeYears: 4,
+        allergies: 'Lactose',
+        guardianFullName: 'Fernanda Visitante',
+        guardianPhone: '11988887777',
+        roomId: ROOM_ID,
+      });
+
+      expect(result.pickupCode).toBe('01');
+      expect(result.care.allergies).toBe('Lactose');
+      expect(peopleService.createPersonForModule).toHaveBeenCalledTimes(2);
+    });
+
+    it('switches room, checks out resolving active alerts, and warns before closing session with active check-ins', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+
+      // Room switch
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsRoom.findFirst
+        .mockResolvedValueOnce(makeRoom({ id: ROOM_2_ID, name: 'Primários' }))
+        .mockResolvedValueOnce(makeRoom({ id: ROOM_2_ID, name: 'Primários' }));
+      prisma.kidsCheckin.update.mockResolvedValueOnce(makeCheckin({ roomId: ROOM_2_ID }));
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.findSummaryByIdInChurch.mockResolvedValue(makeSummary());
+      prisma.kidsChildProfile.findUnique.mockResolvedValue(null);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValue([makeGuardianSummary()]);
+      prisma.kidsParentAlert.findFirst.mockResolvedValue(null);
+
+      const moved = await service.changeCheckinRoom(admin, CHECKIN_ID, { roomId: ROOM_2_ID });
+      expect(moved.roomId).toBe(ROOM_2_ID);
+
+      // Checkout auto-resolves active alerts
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsCheckin.update.mockResolvedValueOnce(
+        makeCheckin({ status: PrismaKidsCheckinStatus.CHECKED_OUT, checkedOutAt: NOW }),
+      );
+      prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom());
+
+      const out = await service.checkoutCheckin(admin, CHECKIN_ID, {
+        checkedOutByPersonId: PARENT_PERSON_ID,
+      });
+      expect(out.status).toBe(KidsCheckinStatus.CHECKED_OUT);
+      expect(prisma.kidsParentAlert.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ status: PrismaKidsAlertStatus.RESOLVED }),
+        }),
+      );
+
+      // Close session with active checkins -> 409 without force flag
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsCheckin.count.mockResolvedValueOnce(2);
+      await expect(service.closeSession(admin, SESSION_ID, {})).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        details: { reason: 'SESSION_HAS_ACTIVE_CHECKINS', activeCount: 2 },
+      });
+
+      // Force close succeeds
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsCheckin.count.mockResolvedValueOnce(2);
+      prisma.kidsCheckinSession.update.mockResolvedValueOnce(
+        makeSession({ status: PrismaKidsSessionStatus.CLOSED, closedAt: NOW }),
+      );
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([]);
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([]);
+
+      const closed = await service.closeSession(admin, SESSION_ID, {
+        forceCloseWithActiveCheckins: true,
+      });
+      expect(closed.status).toBe(KidsSessionStatus.CLOSED);
+    });
+  });
+
+  describe('alerts, 30s cooldown, MEDIA privacy, and bridge facade', () => {
+    it('triggers alert respecting CODE_ONLY, enforces 30s cooldown, redacts for MEDIA, and exposes bridge facade', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckin.findFirst.mockResolvedValue(makeCheckin());
+      prisma.kidsCheckinSession.findFirst.mockResolvedValue(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValue(makeRoom());
+      peopleService.findSummaryByIdInChurch.mockResolvedValue(makeSummary());
+      prisma.kidsChurchSettings.findUnique.mockResolvedValue(null);
+
+      // Cooldown active -> 409 ALERT_COOLDOWN_ACTIVE
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce({ id: ALERT_ID });
+      await expect(
+        service.triggerAlert(admin, CHECKIN_ID, { reason: KidsAlertReason.CRYING }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        details: { reason: 'ALERT_COOLDOWN_ACTIVE' },
+      });
+
+      // Trigger ok
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+      prisma.kidsParentAlert.create.mockResolvedValueOnce(makeAlert());
+      const created = await service.triggerAlert(admin, CHECKIN_ID, {
+        reason: KidsAlertReason.CRYING,
+        internalNote: 'Sente falta dos pais',
+      });
+      expect(created.displayMessage).toBe(
+        'Ministério Infantil (Jardim) — Código #01, favor comparecer',
+      );
+      expect(created.reason).toBe(KidsAlertReason.CRYING);
+
+      // MEDIA sees redacted reason and internalNote
+      peopleService.resolvePersonForUser.mockResolvedValue(makeSummary({ id: PARENT_PERSON_ID }));
+      prisma.kidsTeamMember.findUnique.mockResolvedValue({
+        id: TEAM_ID,
+        role: PrismaKidsTeamRole.MEDIA,
+        isActive: true,
+      });
+      prisma.kidsParentAlert.findMany.mockResolvedValueOnce([makeAlert()]);
+
+      const mediaAlerts = await service.listAlerts(makeActor(), { status: 'ACTIVE' });
+      expect(mediaAlerts.data[0]?.reason).toBeNull();
+      expect(mediaAlerts.data[0]?.internalNote).toBeNull();
+
+      // MEDIA cannot access session detail -> 403
+      await expect(service.getSessionDetail(makeActor(), SESSION_ID)).rejects.toMatchObject({
+        code: ErrorCode.FORBIDDEN,
+      });
+
+      // Bridge facade methods
+      prisma.kidsParentAlert.findMany.mockResolvedValueOnce([makeAlert()]);
+      const pending = await service.listPendingAlertsForBridge(CHURCH_ID);
+      expect(pending).toHaveLength(1);
+      expect('reason' in (pending[0] as object)).toBe(false);
+
+      prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 1 });
+      expect(await service.markAlertDisplayedByBridge(CHURCH_ID, ALERT_ID)).toBe(true);
+      expect(prisma.kidsParentAlert.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: PrismaKidsAlertStatus.DISPLAYED,
+            displayedBySource: 'HOLYRICS_BRIDGE',
+          }),
+        }),
+      );
+    });
+
+    it('marks alert displayed and resolved cleanly', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(makeAlert());
+      prisma.kidsParentAlert.update.mockResolvedValueOnce(
+        makeAlert({ status: PrismaKidsAlertStatus.DISPLAYED, displayedBySource: 'WEB_OPERATOR' }),
+      );
+
+      const displayed = await service.markAlertDisplayed(admin, ALERT_ID);
+      expect(displayed.status).toBe(KidsAlertStatus.DISPLAYED);
+
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(
+        makeAlert({ status: PrismaKidsAlertStatus.DISPLAYED }),
+      );
+      prisma.kidsParentAlert.update.mockResolvedValueOnce(
+        makeAlert({ status: PrismaKidsAlertStatus.RESOLVED }),
+      );
+      const resolved = await service.resolveAlert(admin, ALERT_ID);
+      expect(resolved.status).toBe(KidsAlertStatus.RESOLVED);
+
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(makeAlert());
+      prisma.kidsParentAlert.update.mockResolvedValueOnce(
+        makeAlert({ status: PrismaKidsAlertStatus.CANCELLED }),
+      );
+      const cancelled = await service.cancelAlert(admin, ALERT_ID);
+      expect(cancelled.status).toBe(KidsAlertStatus.CANCELLED);
+    });
+
+    it('covers searchChildren, upsertChildProfile, linkChildGuardian, listRooms/createRoom, listSessions/openSession/getSessionDetail, cancelCheckin, and updateTeamMember', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+
+      // updateTeamMember
+      prisma.kidsTeamMember.findFirst.mockResolvedValueOnce({
+        id: TEAM_ID,
+        churchId: CHURCH_ID,
+        personId: PARENT_PERSON_ID,
+        role: PrismaKidsTeamRole.VOLUNTEER,
+        isActive: true,
+        notes: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      prisma.kidsTeamMember.update.mockResolvedValueOnce({
+        id: TEAM_ID,
+        churchId: CHURCH_ID,
+        personId: PARENT_PERSON_ID,
+        role: PrismaKidsTeamRole.LEADER,
+        isActive: true,
+        notes: 'Promovido',
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+      peopleService.findSummaryByIdInChurch.mockResolvedValue(
+        makeSummary({ id: PARENT_PERSON_ID, fullName: 'Carlos Silva' }),
+      );
+      const updatedMember = await service.updateTeamMember(admin, TEAM_ID, {
+        role: KidsTeamRole.LEADER,
+        notes: 'Promovido',
+      });
+      expect(updatedMember.role).toBe(KidsTeamRole.LEADER);
+
+      // listRooms & createRoom
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+      expect((await service.listRooms(admin)).data).toHaveLength(1);
+
+      prisma.kidsRoom.create.mockResolvedValueOnce(
+        makeRoom({ name: 'Maternal', slug: 'maternal' }),
+      );
+      const newRoom = await service.createRoom(admin, {
+        name: 'Maternal',
+        minAgeYears: 1,
+        maxAgeYears: 3,
+      });
+      expect(newRoom.slug).toBe('maternal');
+
+      // searchChildren matching guardian phone
+      peopleService.listActiveSummariesInChurch.mockResolvedValueOnce([
+        makeSummary({ id: CHILD_PERSON_ID, fullName: 'Pedro Henrique Silva' }),
+      ]);
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([{ childPersonId: CHILD_PERSON_ID }]);
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+      prisma.kidsChildProfile.findMany.mockResolvedValueOnce([
+        {
+          childPersonId: CHILD_PERSON_ID,
+          allergies: 'Ovo',
+          medicalNotes: null,
+          specialNeeds: null,
+          defaultRoomId: ROOM_ID,
+          internalNotes: 'Interno',
+          updatedAt: NOW,
+        },
+      ]);
+
+      const searchRes = await service.searchChildren(admin, {
+        search: '999990000',
+        sessionId: SESSION_ID,
+      });
+      expect(searchRes.data).toHaveLength(1);
+      expect(searchRes.data[0]?.isCheckedInActiveSession).toBe(true);
+      expect(searchRes.data[0]?.suggestedRoomId).toBe(ROOM_ID);
+
+      // upsertChildProfile & linkChildGuardian
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(makeSummary());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom());
+      prisma.kidsChildProfile.upsert.mockResolvedValueOnce({
+        childPersonId: CHILD_PERSON_ID,
+        allergies: 'Amendoim',
+        medicalNotes: null,
+        specialNeeds: null,
+        defaultRoomId: ROOM_ID,
+        internalNotes: 'Observação interna',
+        updatedAt: NOW,
+      });
+      const profileRes = await service.upsertChildProfile(admin, CHILD_PERSON_ID, {
+        allergies: 'Amendoim',
+        defaultRoomId: ROOM_ID,
+        internalNotes: 'Observação interna',
+      });
+      expect(profileRes.internalNotes).toBe('Observação interna');
+
+      peopleService.linkGuardianInChurch.mockResolvedValueOnce({ id: 'link-1' });
+      await service.linkChildGuardian(admin, CHILD_PERSON_ID, {
+        guardianPersonId: PARENT_PERSON_ID,
+      });
+      expect(peopleService.linkGuardianInChurch).toHaveBeenCalled();
+
+      // openSession, listSessions, getSessionDetail
+      prisma.kidsCheckinSession.create.mockResolvedValueOnce(makeSession());
+      const opened = await service.openSession(admin, {
+        title: 'Culto Domingo Manhã',
+        sessionDate: '2026-12-20',
+      });
+      expect(opened.status).toBe(KidsSessionStatus.OPEN);
+
+      prisma.kidsCheckinSession.findMany.mockResolvedValueOnce([makeSession()]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([makeCheckin()]);
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+      prisma.kidsParentAlert.findMany.mockResolvedValueOnce([{ sessionId: SESSION_ID }]);
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([makeSummary()]);
+
+      const sessionsList = await service.listSessions(admin);
+      expect(sessionsList.data[0]?.activeCheckinsCount).toBe(1);
+      expect(sessionsList.data[0]?.pendingAlertsCount).toBe(1);
+
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([makeCheckin()]);
+      prisma.kidsParentAlert.findMany.mockResolvedValueOnce([makeAlert()]);
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([makeSummary()]);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+      prisma.kidsChildProfile.findMany.mockResolvedValueOnce([]);
+
+      const detail = await service.getSessionDetail(admin, SESSION_ID);
+      expect(detail.checkins).toHaveLength(1);
+      expect(detail.checkins[0]?.activeAlert?.id).toBe(ALERT_ID);
+
+      // cancelCheckin cancels active alerts
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsCheckin.update.mockResolvedValueOnce(
+        makeCheckin({ status: PrismaKidsCheckinStatus.CANCELLED }),
+      );
+      prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom());
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(makeSummary());
+      prisma.kidsChildProfile.findUnique.mockResolvedValueOnce(null);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([]);
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+
+      const cancelledCheckin = await service.cancelCheckin(admin, CHECKIN_ID);
+      expect(cancelledCheckin.status).toBe(KidsCheckinStatus.CANCELLED);
+    });
+  });
+});

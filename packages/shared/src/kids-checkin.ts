@@ -1,0 +1,780 @@
+import { z } from 'zod';
+import {
+  BirthDateSchema,
+  GuardianRelationshipSchema,
+  PersonAffiliationSchema,
+  PersonGenderSchema,
+} from './people';
+
+export const KIDS_ALERT_COOLDOWN_SECONDS = 30;
+export const DEFAULT_KIDS_ALERT_PREFIX = 'Ministério Infantil';
+export const DEFAULT_KIDS_ALERT_DURATION_SECONDS = 20;
+
+export const KidsTeamRole = {
+  LEADER: 'LEADER',
+  VOLUNTEER: 'VOLUNTEER',
+  MEDIA: 'MEDIA',
+} as const;
+
+export type KidsTeamRole = (typeof KidsTeamRole)[keyof typeof KidsTeamRole];
+
+export const KidsTeamRoleSchema = z.enum([
+  KidsTeamRole.LEADER,
+  KidsTeamRole.VOLUNTEER,
+  KidsTeamRole.MEDIA,
+]);
+
+export const KidsAlertDisplayMode = {
+  CODE_ONLY: 'CODE_ONLY',
+  CODE_AND_FIRST_NAME: 'CODE_AND_FIRST_NAME',
+} as const;
+
+export type KidsAlertDisplayMode = (typeof KidsAlertDisplayMode)[keyof typeof KidsAlertDisplayMode];
+
+export const KidsAlertDisplayModeSchema = z.enum([
+  KidsAlertDisplayMode.CODE_ONLY,
+  KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+]);
+
+export const KidsSessionStatus = {
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+} as const;
+
+export type KidsSessionStatus = (typeof KidsSessionStatus)[keyof typeof KidsSessionStatus];
+
+export const KidsSessionStatusSchema = z.enum([KidsSessionStatus.OPEN, KidsSessionStatus.CLOSED]);
+
+export const KidsCheckinStatus = {
+  CHECKED_IN: 'CHECKED_IN',
+  CHECKED_OUT: 'CHECKED_OUT',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export type KidsCheckinStatus = (typeof KidsCheckinStatus)[keyof typeof KidsCheckinStatus];
+
+export const KidsCheckinStatusSchema = z.enum([
+  KidsCheckinStatus.CHECKED_IN,
+  KidsCheckinStatus.CHECKED_OUT,
+  KidsCheckinStatus.CANCELLED,
+]);
+
+export const KidsAlertReason = {
+  CRYING: 'CRYING',
+  DIAPER_BATHROOM: 'DIAPER_BATHROOM',
+  FEEDING: 'FEEDING',
+  HEALTH_URGENT: 'HEALTH_URGENT',
+  OTHER: 'OTHER',
+} as const;
+
+export type KidsAlertReason = (typeof KidsAlertReason)[keyof typeof KidsAlertReason];
+
+export const KidsAlertReasonSchema = z.enum([
+  KidsAlertReason.CRYING,
+  KidsAlertReason.DIAPER_BATHROOM,
+  KidsAlertReason.FEEDING,
+  KidsAlertReason.HEALTH_URGENT,
+  KidsAlertReason.OTHER,
+]);
+
+export const KidsAlertStatus = {
+  PENDING: 'PENDING',
+  DISPLAYED: 'DISPLAYED',
+  RESOLVED: 'RESOLVED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export type KidsAlertStatus = (typeof KidsAlertStatus)[keyof typeof KidsAlertStatus];
+
+export const KidsAlertStatusSchema = z.enum([
+  KidsAlertStatus.PENDING,
+  KidsAlertStatus.DISPLAYED,
+  KidsAlertStatus.RESOLVED,
+  KidsAlertStatus.CANCELLED,
+]);
+
+const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+const START_TIME_REGEX = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+function isValidKidsCalendarDate(value: string): boolean {
+  if (!ISO_DATE_REGEX.test(value)) {
+    return false;
+  }
+  const [yearStr, monthStr, dayStr] = value.split('-');
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const day = Number(dayStr);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return false;
+  }
+  const candidate = new Date(Date.UTC(year, month - 1, day));
+  return (
+    candidate.getUTCFullYear() === year &&
+    candidate.getUTCMonth() === month - 1 &&
+    candidate.getUTCDate() === day
+  );
+}
+
+function emptyToNull(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? null : trimmed;
+}
+
+function emptyToUndefined(value: unknown): unknown {
+  if (typeof value !== 'string') {
+    return value;
+  }
+  const trimmed = value.trim();
+  return trimmed.length === 0 ? undefined : trimmed;
+}
+
+function optionalNullableTrimmed(max: number, message: string) {
+  return z.preprocess(emptyToNull, z.string().max(max, message).nullable().optional());
+}
+
+function optionalNullableUuid(message: string) {
+  return z.preprocess(
+    (value) => (value === '' ? null : value),
+    z.string().uuid(message).nullable().optional(),
+  );
+}
+
+// --- Pure helpers ---
+
+export function formatPickupCode(pickupNumber: number): string {
+  const safe = Math.max(1, Math.trunc(pickupNumber));
+  return safe < 100 ? String(safe).padStart(2, '0') : String(safe);
+}
+
+export function slugifyKidsRoomName(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+export interface KidsRoomSuggestionCandidate {
+  id: string;
+  minAgeYears: number;
+  maxAgeYears: number;
+  displayOrder: number;
+  isActive: boolean;
+}
+
+export function suggestKidsRoomForAge(
+  rooms: KidsRoomSuggestionCandidate[],
+  ageYears: number | null,
+  defaultRoomId?: string | null,
+): string | null {
+  const activeRooms = rooms.filter((room) => room.isActive);
+  if (defaultRoomId && activeRooms.some((room) => room.id === defaultRoomId)) {
+    return defaultRoomId;
+  }
+
+  if (ageYears === null) {
+    return null;
+  }
+
+  const ordered = [...activeRooms].sort(
+    (a, b) =>
+      a.displayOrder - b.displayOrder ||
+      a.minAgeYears - b.minAgeYears ||
+      a.maxAgeYears - b.maxAgeYears,
+  );
+
+  const match = ordered.find(
+    (room) => ageYears >= room.minAgeYears && ageYears <= room.maxAgeYears,
+  );
+  return match?.id ?? null;
+}
+
+export function extractChildFirstName(fullName: string, displayName?: string | null): string {
+  const preferred = displayName?.trim() || fullName.trim();
+  const firstToken = preferred.split(/\s+/)[0] ?? '';
+  return firstToken;
+}
+
+export function formatKidsAlertDisplayMessage(input: {
+  mode: KidsAlertDisplayMode;
+  prefix: string;
+  roomName: string;
+  pickupCode: string;
+  childFirstName: string;
+}): string {
+  const prefix = input.prefix.trim() || DEFAULT_KIDS_ALERT_PREFIX;
+  const header = `${prefix} (${input.roomName.trim()})`;
+  if (input.mode === KidsAlertDisplayMode.CODE_AND_FIRST_NAME) {
+    const safeFirstName = extractChildFirstName(input.childFirstName);
+    return `${header} — Responsável por ${safeFirstName} (#${input.pickupCode}), favor comparecer`;
+  }
+  return `${header} — Código #${input.pickupCode}, favor comparecer`;
+}
+
+export function formatCheckinReceiptForWhatsApp(input: {
+  churchName: string;
+  sessionTitle: string;
+  childName: string;
+  roomName: string;
+  pickupCode: string;
+}): string {
+  return [
+    `*${input.churchName.trim()} — Ministério Infantil*`,
+    `Culto: ${input.sessionTitle.trim()}`,
+    `Criança: ${input.childName.trim()}`,
+    `Sala: ${input.roomName.trim()}`,
+    `Código para retirada: *#${input.pickupCode.trim()}*`,
+    '',
+    'Apresente este código ao retirar a criança. Deus abençoe!',
+  ].join('\n');
+}
+
+export function buildWhatsAppShareUrl(
+  phone: string | null | undefined,
+  message: string,
+): string | null {
+  if (!phone) {
+    return null;
+  }
+  let digits = phone.replace(/\D/g, '');
+  if (digits.length < 10) {
+    return null;
+  }
+  if (digits.length === 10 || digits.length === 11) {
+    digits = `55${digits}`;
+  }
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+// --- Input & Query Schemas ---
+
+export const UpdateKidsChurchSettingsSchema = z
+  .object({
+    alertDisplayMode: KidsAlertDisplayModeSchema.optional(),
+    alertPrefix: z
+      .string()
+      .trim()
+      .min(2, 'O prefixo do aviso deve ter pelo menos 2 caracteres.')
+      .max(60, 'O prefixo do aviso deve ter no máximo 60 caracteres.')
+      .optional(),
+    alertDefaultDurationSeconds: z
+      .number()
+      .int('A duração deve ser um número inteiro de segundos.')
+      .min(5, 'A duração mínima é 5 segundos.')
+      .max(120, 'A duração máxima é 120 segundos.')
+      .optional(),
+  })
+  .refine(
+    (data) =>
+      data.alertDisplayMode !== undefined ||
+      data.alertPrefix !== undefined ||
+      data.alertDefaultDurationSeconds !== undefined,
+    { message: 'Informe ao menos uma configuração para atualizar.' },
+  );
+
+export type UpdateKidsChurchSettingsInput = z.infer<typeof UpdateKidsChurchSettingsSchema>;
+
+export const CreateKidsTeamMemberSchema = z.object({
+  personId: z.string().uuid('Pessoa inválida.'),
+  role: KidsTeamRoleSchema.optional(),
+  notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+});
+
+export type CreateKidsTeamMemberInput = z.infer<typeof CreateKidsTeamMemberSchema>;
+
+export const UpdateKidsTeamMemberSchema = z
+  .object({
+    role: KidsTeamRoleSchema.optional(),
+    isActive: z.boolean().optional(),
+    notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+  })
+  .refine(
+    (data) => data.role !== undefined || data.isActive !== undefined || data.notes !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export type UpdateKidsTeamMemberInput = z.infer<typeof UpdateKidsTeamMemberSchema>;
+
+export const CreateKidsRoomSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'O nome da sala deve ter pelo menos 2 caracteres.')
+      .max(80, 'O nome da sala deve ter no máximo 80 caracteres.'),
+    minAgeYears: z.number().int().min(0, 'A idade mínima não pode ser negativa.').max(18),
+    maxAgeYears: z.number().int().min(0).max(18, 'A idade máxima deve ser até 18 anos.'),
+    displayOrder: z.number().int().min(0).max(999).optional(),
+    capacity: z.number().int().min(1, 'A capacidade mínima é 1.').max(500).nullable().optional(),
+    notes: optionalNullableTrimmed(240, 'As observações devem ter no máximo 240 caracteres.'),
+  })
+  .refine((data) => data.maxAgeYears >= data.minAgeYears, {
+    message: 'A idade máxima deve ser maior ou igual à idade mínima.',
+  });
+
+export type CreateKidsRoomInput = z.infer<typeof CreateKidsRoomSchema>;
+
+export const UpdateKidsRoomSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(2, 'O nome da sala deve ter pelo menos 2 caracteres.')
+      .max(80, 'O nome da sala deve ter no máximo 80 caracteres.')
+      .optional(),
+    minAgeYears: z.number().int().min(0).max(18).optional(),
+    maxAgeYears: z.number().int().min(0).max(18).optional(),
+    displayOrder: z.number().int().min(0).max(999).optional(),
+    capacity: z.number().int().min(1).max(500).nullable().optional(),
+    notes: optionalNullableTrimmed(240, 'As observações devem ter no máximo 240 caracteres.'),
+    isActive: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.name !== undefined ||
+      data.minAgeYears !== undefined ||
+      data.maxAgeYears !== undefined ||
+      data.displayOrder !== undefined ||
+      data.capacity !== undefined ||
+      data.notes !== undefined ||
+      data.isActive !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  )
+  .refine(
+    (data) =>
+      data.minAgeYears === undefined ||
+      data.maxAgeYears === undefined ||
+      data.maxAgeYears >= data.minAgeYears,
+    { message: 'A idade máxima deve ser maior ou igual à idade mínima.' },
+  );
+
+export type UpdateKidsRoomInput = z.infer<typeof UpdateKidsRoomSchema>;
+
+export const UpsertMyChildCareSchema = z.object({
+  allergies: optionalNullableTrimmed(400, 'As alergias devem ter no máximo 400 caracteres.'),
+  medicalNotes: optionalNullableTrimmed(
+    400,
+    'Os cuidados médicos devem ter no máximo 400 caracteres.',
+  ),
+  specialNeeds: optionalNullableTrimmed(
+    400,
+    'As necessidades especiais devem ter no máximo 400 caracteres.',
+  ),
+});
+
+export type UpsertMyChildCareInput = z.infer<typeof UpsertMyChildCareSchema>;
+
+export const UpsertKidsChildProfileSchema = UpsertMyChildCareSchema.extend({
+  defaultRoomId: optionalNullableUuid('Sala padrão inválida.'),
+  internalNotes: optionalNullableTrimmed(
+    1000,
+    'As observações internas devem ter no máximo 1000 caracteres.',
+  ),
+});
+
+export type UpsertKidsChildProfileInput = z.infer<typeof UpsertKidsChildProfileSchema>;
+
+export const SearchKidsChildrenQuerySchema = z.object({
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string().max(120, 'O termo de busca deve ter no máximo 120 caracteres.').optional(),
+  ),
+  sessionId: z.preprocess(
+    emptyToUndefined,
+    z.string().uuid('Sessão de check-in inválida.').optional(),
+  ),
+});
+
+export type SearchKidsChildrenQuery = z.infer<typeof SearchKidsChildrenQuerySchema>;
+
+export const CreateKidsSessionSchema = z.object({
+  title: z
+    .string()
+    .trim()
+    .min(2, 'O título do culto deve ter pelo menos 2 caracteres.')
+    .max(100, 'O título do culto deve ter no máximo 100 caracteres.'),
+  sessionDate: z
+    .string()
+    .trim()
+    .regex(ISO_DATE_REGEX, 'Informe a data do culto no formato AAAA-MM-DD.')
+    .refine(isValidKidsCalendarDate, 'A data do culto não existe no calendário.'),
+  startTime: z.preprocess(
+    emptyToNull,
+    z.string().regex(START_TIME_REGEX, 'Informe o horário no formato HH:MM.').nullable().optional(),
+  ),
+  notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+});
+
+export type CreateKidsSessionInput = z.infer<typeof CreateKidsSessionSchema>;
+
+export const CloseKidsSessionSchema = z.object({
+  forceCloseWithActiveCheckins: z.boolean().optional(),
+});
+
+export type CloseKidsSessionInput = z.infer<typeof CloseKidsSessionSchema>;
+
+export const CreateKidsCheckinSchema = z.object({
+  childPersonId: z.string().uuid('Criança inválida.'),
+  roomId: z.string().uuid('Sala inválida.'),
+  droppedOffByPersonId: optionalNullableUuid('Responsável inválido.'),
+  droppedOffByName: optionalNullableTrimmed(120, 'O nome deve ter no máximo 120 caracteres.'),
+  checkinNotes: optionalNullableTrimmed(
+    240,
+    'As observações do check-in devem ter no máximo 240 caracteres.',
+  ),
+});
+
+export type CreateKidsCheckinInput = z.infer<typeof CreateKidsCheckinSchema>;
+
+export const QuickVisitorCheckinSchema = z.object({
+  childFullName: z
+    .string()
+    .trim()
+    .min(2, 'O nome da criança deve ter pelo menos 2 caracteres.')
+    .max(120, 'O nome da criança deve ter no máximo 120 caracteres.'),
+  childDisplayName: optionalNullableTrimmed(60, 'O apelido deve ter no máximo 60 caracteres.'),
+  childBirthDate: z.preprocess(emptyToNull, BirthDateSchema.nullable().optional()),
+  childApproximateAgeYears: z.preprocess(
+    (value) => (value === '' ? null : value),
+    z.number().int().min(0).max(18).nullable().optional(),
+  ),
+  childGender: z.preprocess(
+    (value) => (value === '' ? null : value),
+    PersonGenderSchema.nullable().optional(),
+  ),
+  affiliation: PersonAffiliationSchema.optional(),
+  allergies: optionalNullableTrimmed(400, 'As alergias devem ter no máximo 400 caracteres.'),
+  medicalNotes: optionalNullableTrimmed(
+    400,
+    'Os cuidados médicos devem ter no máximo 400 caracteres.',
+  ),
+  specialNeeds: optionalNullableTrimmed(
+    400,
+    'As necessidades especiais devem ter no máximo 400 caracteres.',
+  ),
+  guardianFullName: z
+    .string()
+    .trim()
+    .min(2, 'O nome do responsável deve ter pelo menos 2 caracteres.')
+    .max(120, 'O nome do responsável deve ter no máximo 120 caracteres.'),
+  guardianPhone: optionalNullableTrimmed(30, 'O telefone deve ter no máximo 30 caracteres.'),
+  guardianRelationship: GuardianRelationshipSchema.optional(),
+  roomId: z.string().uuid('Sala inválida.'),
+  checkinNotes: optionalNullableTrimmed(
+    240,
+    'As observações do check-in devem ter no máximo 240 caracteres.',
+  ),
+});
+
+export type QuickVisitorCheckinInput = z.infer<typeof QuickVisitorCheckinSchema>;
+
+export const ChangeCheckinRoomSchema = z.object({
+  roomId: z.string().uuid('Sala inválida.'),
+});
+
+export type ChangeCheckinRoomInput = z.infer<typeof ChangeCheckinRoomSchema>;
+
+export const CheckoutKidsCheckinSchema = z.object({
+  checkedOutByPersonId: optionalNullableUuid('Responsável inválido.'),
+  checkedOutByName: optionalNullableTrimmed(120, 'O nome deve ter no máximo 120 caracteres.'),
+});
+
+export type CheckoutKidsCheckinInput = z.infer<typeof CheckoutKidsCheckinSchema>;
+
+export const CreateKidsAlertSchema = z.object({
+  reason: KidsAlertReasonSchema.optional(),
+  internalNote: optionalNullableTrimmed(
+    200,
+    'A observação interna deve ter no máximo 200 caracteres.',
+  ),
+});
+
+export type CreateKidsAlertInput = z.infer<typeof CreateKidsAlertSchema>;
+
+export const ListKidsAlertsQuerySchema = z.object({
+  sessionId: z.preprocess(emptyToUndefined, z.string().uuid('Sessão inválida.').optional()),
+  status: z.enum(['ACTIVE', 'ALL']).optional(),
+});
+
+export type ListKidsAlertsQuery = z.infer<typeof ListKidsAlertsQuerySchema>;
+
+// --- Response DTO Schemas ---
+
+export const KidsActorAccessDtoSchema = z.object({
+  canManageKids: z.boolean(),
+  canOperateKids: z.boolean(),
+  canViewAlerts: z.boolean(),
+  canEditAlertSettings: z.boolean(),
+  role: KidsTeamRoleSchema.nullable(),
+});
+
+export type KidsActorAccessDto = z.infer<typeof KidsActorAccessDtoSchema>;
+
+export const KidsChurchSettingsDtoSchema = z.object({
+  churchId: z.string().uuid(),
+  alertDisplayMode: KidsAlertDisplayModeSchema,
+  alertPrefix: z.string(),
+  alertDefaultDurationSeconds: z.number().int(),
+  updatedAt: z.string().datetime().nullable(),
+});
+
+export type KidsChurchSettingsDto = z.infer<typeof KidsChurchSettingsDtoSchema>;
+
+export const KidsTeamMemberDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  personId: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  phone: z.string().nullable(),
+  role: KidsTeamRoleSchema,
+  isActive: z.boolean(),
+  notes: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type KidsTeamMemberDto = z.infer<typeof KidsTeamMemberDtoSchema>;
+
+export const KidsEligiblePersonDtoSchema = z.object({
+  id: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  phone: z.string().nullable(),
+  affiliation: PersonAffiliationSchema,
+});
+
+export type KidsEligiblePersonDto = z.infer<typeof KidsEligiblePersonDtoSchema>;
+
+export const KidsTeamResponseSchema = z.object({
+  members: z.array(KidsTeamMemberDtoSchema),
+  eligiblePeople: z.array(KidsEligiblePersonDtoSchema),
+});
+
+export type KidsTeamResponseDto = z.infer<typeof KidsTeamResponseSchema>;
+
+export const KidsRoomDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  minAgeYears: z.number().int(),
+  maxAgeYears: z.number().int(),
+  displayOrder: z.number().int(),
+  capacity: z.number().int().nullable(),
+  notes: z.string().nullable(),
+  isActive: z.boolean(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type KidsRoomDto = z.infer<typeof KidsRoomDtoSchema>;
+
+export const KidsRoomsResponseSchema = z.object({
+  data: z.array(KidsRoomDtoSchema),
+});
+
+export type KidsRoomsResponseDto = z.infer<typeof KidsRoomsResponseSchema>;
+
+export const SeedKidsRoomsResponseSchema = z.object({
+  createdCount: z.number().int(),
+  rooms: z.array(KidsRoomDtoSchema),
+});
+
+export type SeedKidsRoomsResponseDto = z.infer<typeof SeedKidsRoomsResponseSchema>;
+
+export const KidsChildCareDtoSchema = z.object({
+  allergies: z.string().nullable(),
+  medicalNotes: z.string().nullable(),
+  specialNeeds: z.string().nullable(),
+});
+
+export type KidsChildCareDto = z.infer<typeof KidsChildCareDtoSchema>;
+
+export const MyChildCareItemDtoSchema = z.object({
+  childPersonId: z.string().uuid(),
+  allergies: z.string().nullable(),
+  medicalNotes: z.string().nullable(),
+  specialNeeds: z.string().nullable(),
+  updatedAt: z.string().datetime().nullable(),
+});
+
+export type MyChildCareItemDto = z.infer<typeof MyChildCareItemDtoSchema>;
+
+export const MyChildrenCareResponseSchema = z.object({
+  data: z.array(MyChildCareItemDtoSchema),
+});
+
+export type MyChildrenCareResponseDto = z.infer<typeof MyChildrenCareResponseSchema>;
+
+export const KidsChildProfileDtoSchema = z.object({
+  childPersonId: z.string().uuid(),
+  allergies: z.string().nullable(),
+  medicalNotes: z.string().nullable(),
+  specialNeeds: z.string().nullable(),
+  defaultRoomId: z.string().uuid().nullable(),
+  internalNotes: z.string().nullable(),
+  updatedAt: z.string().datetime().nullable(),
+});
+
+export type KidsChildProfileDto = z.infer<typeof KidsChildProfileDtoSchema>;
+
+export const KidsChildGuardianRefDtoSchema = z.object({
+  linkId: z.string().uuid(),
+  guardianPersonId: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  phone: z.string().nullable(),
+  relationship: GuardianRelationshipSchema,
+  isPrimary: z.boolean(),
+  canPickup: z.boolean(),
+});
+
+export type KidsChildGuardianRefDto = z.infer<typeof KidsChildGuardianRefDtoSchema>;
+
+export const KidsChildSearchItemDtoSchema = z.object({
+  childPersonId: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  birthDate: BirthDateSchema.nullable(),
+  ageYears: z.number().int().nullable(),
+  gender: PersonGenderSchema.nullable(),
+  affiliation: PersonAffiliationSchema,
+  care: KidsChildCareDtoSchema,
+  defaultRoomId: z.string().uuid().nullable(),
+  internalNotes: z.string().nullable(),
+  suggestedRoomId: z.string().uuid().nullable(),
+  isCheckedInActiveSession: z.boolean(),
+  guardians: z.array(KidsChildGuardianRefDtoSchema),
+});
+
+export type KidsChildSearchItemDto = z.infer<typeof KidsChildSearchItemDtoSchema>;
+
+export const KidsChildrenSearchResponseSchema = z.object({
+  data: z.array(KidsChildSearchItemDtoSchema),
+});
+
+export type KidsChildrenSearchResponseDto = z.infer<typeof KidsChildrenSearchResponseSchema>;
+
+export const KidsSessionRoomBreakdownDtoSchema = z.object({
+  roomId: z.string().uuid(),
+  roomName: z.string(),
+  activeCount: z.number().int(),
+  checkedOutCount: z.number().int(),
+  totalCount: z.number().int(),
+});
+
+export type KidsSessionRoomBreakdownDto = z.infer<typeof KidsSessionRoomBreakdownDtoSchema>;
+
+export const KidsSessionSummaryDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  title: z.string(),
+  sessionDate: z.string(),
+  startTime: z.string().nullable(),
+  status: KidsSessionStatusSchema,
+  notes: z.string().nullable(),
+  activeCheckinsCount: z.number().int(),
+  checkedOutCount: z.number().int(),
+  totalCheckinsCount: z.number().int(),
+  visitorsCount: z.number().int(),
+  pendingAlertsCount: z.number().int(),
+  roomBreakdown: z.array(KidsSessionRoomBreakdownDtoSchema),
+  closedAt: z.string().datetime().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type KidsSessionSummaryDto = z.infer<typeof KidsSessionSummaryDtoSchema>;
+
+export const KidsSessionsListResponseSchema = z.object({
+  data: z.array(KidsSessionSummaryDtoSchema),
+});
+
+export type KidsSessionsListResponseDto = z.infer<typeof KidsSessionsListResponseSchema>;
+
+export const KidsAlertDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  checkinId: z.string().uuid(),
+  roomId: z.string().uuid(),
+  roomName: z.string(),
+  pickupCode: z.string(),
+  reason: KidsAlertReasonSchema.nullable(),
+  internalNote: z.string().nullable(),
+  displayMessage: z.string(),
+  displayModeSnapshot: KidsAlertDisplayModeSchema,
+  durationSeconds: z.number().int(),
+  status: KidsAlertStatusSchema,
+  triggeredAt: z.string().datetime(),
+  displayedAt: z.string().datetime().nullable(),
+  displayedBySource: z.string().nullable(),
+  resolvedAt: z.string().datetime().nullable(),
+});
+
+export type KidsAlertDto = z.infer<typeof KidsAlertDtoSchema>;
+
+export const KidsAlertsResponseSchema = z.object({
+  data: z.array(KidsAlertDtoSchema),
+});
+
+export type KidsAlertsResponseDto = z.infer<typeof KidsAlertsResponseSchema>;
+
+export const KidsCheckinDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  childPersonId: z.string().uuid(),
+  childFullName: z.string(),
+  childDisplayName: z.string().nullable(),
+  childBirthDate: BirthDateSchema.nullable(),
+  childAgeYears: z.number().int().nullable(),
+  childAffiliation: PersonAffiliationSchema,
+  roomId: z.string().uuid(),
+  roomName: z.string(),
+  pickupNumber: z.number().int(),
+  pickupCode: z.string(),
+  status: KidsCheckinStatusSchema,
+  care: KidsChildCareDtoSchema,
+  internalNotes: z.string().nullable(),
+  guardians: z.array(KidsChildGuardianRefDtoSchema),
+  droppedOffByPersonId: z.string().uuid().nullable(),
+  droppedOffByName: z.string().nullable(),
+  checkedInAt: z.string().datetime(),
+  checkedOutByPersonId: z.string().uuid().nullable(),
+  checkedOutByName: z.string().nullable(),
+  checkedOutAt: z.string().datetime().nullable(),
+  checkinNotes: z.string().nullable(),
+  activeAlert: KidsAlertDtoSchema.nullable(),
+});
+
+export type KidsCheckinDto = z.infer<typeof KidsCheckinDtoSchema>;
+
+export const KidsSessionDetailDtoSchema = z.object({
+  session: KidsSessionSummaryDtoSchema,
+  rooms: z.array(KidsRoomDtoSchema),
+  checkins: z.array(KidsCheckinDtoSchema),
+  activeAlerts: z.array(KidsAlertDtoSchema),
+});
+
+export type KidsSessionDetailDto = z.infer<typeof KidsSessionDetailDtoSchema>;
+
+export const BridgePendingAlertDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  roomName: z.string(),
+  pickupCode: z.string(),
+  displayMessage: z.string(),
+  durationSeconds: z.number().int(),
+  triggeredAt: z.string().datetime(),
+});
+
+export type BridgePendingAlertDto = z.infer<typeof BridgePendingAlertDtoSchema>;

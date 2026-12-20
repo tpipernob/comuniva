@@ -1,71 +1,71 @@
-# Implementation Plan: People Family, Birth Date & Affiliation (`people-family`) — V2
+# Implementation Plan: Kids Ministry Check-in, Rooms & Parent Alerts (`kids-checkin`) — V2
 
-Source spec: [spec/SPEC-people-family.md](../spec/SPEC-people-family.md) (approved 2026-12-19)  
-Capability Map: [spec/capability-map.md](../spec/capability-map.md)
+Source spec: [spec/SPEC-kids-checkin.md](../spec/SPEC-kids-checkin.md) (approved 2026-12-19)  
+Capability Map: [spec/capability-map.md](../spec/capability-map.md)  
+Branch: `feat/v2-kids-holyrics`
 
 ## Overview
 
-Evoluir a fundação neutra `people` de forma estritamente aditiva e retrocompatível para suportar data de nascimento (`birthDate`), classificação de vínculo com a igreja (`affiliation`: `CHURCH` | `VISITOR`), vínculos de responsabilidade familiar (`person_guardians` muitos-para-muitos com suporte a 2º responsável), autogestão de filhos/dependentes pelos pais em `/profile` (com alerta suave anti-duplicidade sem vazamento de dados de outras famílias), gestão de responsáveis/dependentes em `/people` (`ADMIN` e `LEADER`) e fachada estável em `PeopleService` para `kids-checkin` e futuros módulos.
+Entregar a operação completa do **Ministério Infantil** sobre `identity`, `people` e `people-family`: salas configuráveis por faixa etária (com 4 presets idempotentes e sugestão automática por idade), equipe e papéis híbridos (`LEADER`, `VOLUNTEER`, `MEDIA`), alergias e cuidados médicos integrados ao cadastro híbrido (pais em `/profile` sem `internalNotes`), sessões de culto com check-in de cadastrados e check-in expresso de visitantes em 1 transação (código sequencial atômico `#01`, `#02`... + link gratuito `wa.me` / cópia), troca de sala, check-out seguro com responsáveis autorizados, histórico de presença, configuração de privacidade do telão exclusiva de `ADMIN`, fila de avisos com cooldown de 30s, Central de Avisos web (`/kids/alerts`) com privacidade para `MEDIA` e fachada estável para `holyrics-bridge`.
 
 ## Architecture Decisions
 
-- **Unidirectional boundary (`identity → people (+ people-family) → kids-checkin`):** Nenhum import de `worship-*` em `people`. Validação local de data de calendário em `packages/shared/src/people.ts`. Módulos dependentes consomem exclusivamente a fachada pública de `PeopleService`.
-- **Additive backward-compatible evolution:** Colunas `birth_date` (`DATE NULL`) e `affiliation` (`person_affiliation NOT NULL DEFAULT 'CHURCH'`) preservam todos os registros existentes. Omitir `?affiliation` em `GET /api/v1/people` continua retornando todos os registros; apenas a UI `/people` inicia filtrada em `Da igreja` (`CHURCH`).
-- **Privacy-preserving duplicate detection:** `POST /api/v1/people/me/dependents` verifica pessoas ativas da mesma igreja com mesma `birthDate` e nome compatível (`isLikelySamePersonName`). Se já vinculado ao ator → `409 ALREADY_LINKED_DEPENDENT` (mesmo com `confirmNotDuplicate: true`). Se não vinculado e `confirmNotDuplicate !== true` → `409 POSSIBLE_DUPLICATE_DEPENDENT` sem jamais vazar ID, nome completo ou dados da outra família.
-- **Database invariants & mandatory RLS:** Nova migration aditiva `20261220154000_add_people_family_delta` sem editar migrations antigas; `CHECK ("birth_date" IS NULL OR "birth_date" >= DATE '1900-01-01')` (data não futura validada na aplicação usando o timezone da igreja, evitando `CURRENT_DATE` não-imutável); `CHECK ("dependent_person_id" <> "guardian_person_id")`; e `ALTER TABLE "public"."person_guardians" ENABLE ROW LEVEL SECURITY;` sem políticas permissivas para `anon` ou `authenticated`.
-- **Static routes before `:id` & `notes` isolation:** `/me/dependents` e `/me/dependents/:dependentId` declaradas antes de `:id` em `PeopleController`. `notes` de `Person` e `PersonGuardian` nunca são expostos em `/me*`, `PersonSummary` ou `PersonGuardianSummary`.
+- **Unidirectional boundary (`identity → people (+ people-family) → kids-checkin → holyrics-bridge`):** `KidsCheckinModule` importa `PeopleModule` e consome `people`/`person_guardians` exclusivamente pela fachada de `PeopleService`. Zero dependência de `worship-*`.
+- **Hybrid RBAC & `MEDIA` privacy:** Controlador omite `@Roles(...)` no nível da classe; apenas `PATCH /api/v1/kids/settings` aplica `@Roles(ChurchRole.ADMIN)`. Operador `MEDIA` acessa somente `/kids/alerts` e endpoints de exibição/resolução de avisos, recebendo `reason: null` e `internalNote: null`, e `403` em detalhes de sessão.
+- **Atomic pickup code & partial unique active check-in:** Incremento de `kids_checkin_sessions.next_pickup_number` e inserção em `kids_checkins` ocorrem dentro de `prisma.$transaction`, protegidos pelo índice único parcial `WHERE "status" = 'CHECKED_IN'`.
+- **Privacy-safe alert formatting & 30s cooldown:** `formatKidsAlertDisplayMessage` gera texto público usando `CODE_ONLY` (padrão) ou `CODE_AND_FIRST_NAME` (apenas primeiro nome), sem jamais incluir motivo interno, alergias ou sobrenome. Cliques duplos em menos de 30s retornam `409 ALERT_COOLDOWN_ACTIVE`.
+- **Additive migration & mandatory RLS:** 7 novas tabelas `kids_*` com `CHECK` constraints, índices de FK/consulta, índice único parcial de check-in ativo e `ENABLE ROW LEVEL SECURITY` em todas, sem políticas permissivas para `anon` ou `authenticated`.
+- **Zero extra queries on `/` and unlinked `/profile`:** Card em `HomePage` e link em `AppShell` são estáticos; `useMyChildrenCareQuery` em `MyProfilePage` só dispara quando o usuário tem perfil ativo e ao menos 1 dependente.
 
 ## Dependency Graph
 
 ```text
-Task 1 (@comuniva/shared: enums, BirthDateSchema, pure helpers, DTOs & tests)
- ├──► Task 2 (Prisma schema + additive CHECKs & RLS migration) ──► [Checkpoint 1]
- │     └──► Task 3 (PeopleService: birthDate, affiliation, /me/dependents, guardians, facade)
- │           └──► Task 4 (PeopleController: 7 new routes + Swagger + static-before-:id)
- │                 └──► Task 5 (Fixtures update + unit tests ≥ 80% + people-family.e2e-spec.ts) ──► [Checkpoint 2]
+Task 1 (@comuniva/shared: enums, pure helpers, Zod schemas, DTOs & tests)
+ ├──► Task 2 (Prisma 7 models + CHECKs + partial unique index + RLS migration) ──► [Checkpoint 1]
+ │     └──► Task 3 (KidsCheckinService, presets, controller, module, AppModule wiring)
+ │           └──► Task 4 (Unit tests ≥ 80% + kids-checkin.e2e-spec.ts) ──► [Checkpoint 2]
  │
- └──► Task 6 (Web helpers, API client, TanStack Query hooks) [paralelo após Task 1]
-       └──► Task 7 (Web sheets: person-form, person-guardians, dependent-form)
-             └──► Task 8 (PeoplePage + MyProfilePage updates)
-                   └──► Task 9 (Web RTL tests + full monorepo verification) ──► [Checkpoint 3]
+ └──► Task 5 (Web helpers, API client, hooks + App/AppShell/HomePage/MyProfilePage)
+       └──► Task 6 (Web sheets: child-care, kids-room, quick-checkin, checkout, trigger-alert)
+             └──► Task 7 (KidsPage + KidsAlertsPage)
+                   └──► Task 8 (RTL tests + full verification + commit) ──► [Checkpoint 3]
 ```
 
 ## Task List
 
 ### Phase 1: Shared Contracts & Database Foundation
-- [x] Task 1: Add `@comuniva/shared` `people-family` enums, `BirthDateSchema`, pure helpers, DTO/input schemas, and Vitest tests
-- [x] Task 2: Add Prisma `PersonAffiliation`, `GuardianRelationship`, `Person` columns/indexes, `PersonGuardian` model, and additive RLS migration
+- [x] Task 1: Create `@comuniva/shared` `kids-checkin.ts`, re-export in `index.ts`, and add `kids-checkin.spec.ts`
+- [x] Task 2: Add 6 enums + 7 models to `schema.prisma` and deploy additive RLS migration `20261220160000_add_kids_checkin_module`
 
 ### Checkpoint: Foundation (After Tasks 1–2)
-- [x] `@comuniva/shared` tests & build pass; Prisma client generated; `add_people_family_delta` RLS migration applied on Supabase.
+- [x] `@comuniva/shared` tests & build pass; Prisma client generated; migration applied on Supabase
 
 ### Phase 2: Backend API (`apps/api`)
-- [x] Task 3: Update `PeopleService` (`birthDate`, `affiliation`, `/me/dependents`, `/:id/guardians`, and 6 new facade methods)
-- [x] Task 4: Update `PeopleController` with 7 new routes (static `/me/dependents*` before `:id`) and Swagger decorators
-- [x] Task 5: Update existing V1 fixtures, expand unit tests (≥ 80% coverage on `people`), and add `apps/api/test/people-family.e2e-spec.ts`
+- [x] Task 3: Implement `kids-checkin.presets.ts`, `kids-checkin.service.ts`, `kids-checkin.controller.ts` (27 routes), `kids-checkin.module.ts`, and register in `AppModule`
+- [x] Task 4: Add `kids-checkin.controller.spec.ts`, `kids-checkin.service.spec.ts` (≥ 80% coverage), and `apps/api/test/kids-checkin.e2e-spec.ts`
 
-### Checkpoint: Backend API (After Tasks 3–5)
-- [x] Unit tests (≥ 80% coverage on `people`), Supertest E2E (including `people-family` and all V1 suites), `build`, `lint`, and `typecheck` pass across `apps/api`.
+### Checkpoint: Backend API (After Tasks 3–4)
+- [x] Unit tests (≥ 80% on `kids-checkin` and `people`) and all 7 E2E suites pass
 
-### Phase 3: Mobile-First Web UI (`apps/web`) & Full Verification
-- [x] Task 6: Update `people-helpers.ts`, `people-api.ts`, and `people-hooks.ts`
-- [x] Task 7: Update `person-form-sheet.tsx` and create `person-guardians-sheet.tsx` and `dependent-form-sheet.tsx`
-- [x] Task 8: Update `people-page.tsx` and `my-profile-page.tsx`
-- [x] Task 9: Update/expand RTL tests (`people-page.spec.tsx`, `my-profile-page.spec.tsx`) and run full monorepo verification
+### Phase 3: Mobile-First Web UI (`apps/web`) & Verification
+- [x] Task 5: Add `kids-helpers.ts`, `kids-api.ts`, `kids-hooks.ts`, wire `App.tsx`, `AppShell`, `HomePage`, and integrate care sheet into `MyProfilePage`
+- [x] Task 6: Implement modal sheets (`child-care-sheet`, `kids-room-sheet`, `quick-checkin-sheet`, `checkout-sheet`, `trigger-alert-sheet`)
+- [x] Task 7: Implement `KidsPage` (`/kids`) and `KidsAlertsPage` (`/kids/alerts`)
+- [x] Task 8: Add RTL tests (`kids-page.spec.tsx`, `kids-alerts-page.spec.tsx`), update `app-shell.spec.tsx` & `my-profile-page.spec.tsx`, run full verification, and commit on `feat/v2-kids-holyrics`
 
-### Checkpoint: Complete (After Tasks 6–9)
-- [x] All Success Criteria in `spec/SPEC-people-family.md` verified (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `prettier --check` on touched files, `pnpm test`, `pnpm --filter @comuniva/api test:cov`, `pnpm --filter @comuniva/api test:e2e`).
+### Checkpoint: Complete (After Tasks 5–8)
+- [x] All Success Criteria in `spec/SPEC-kids-checkin.md` verified with exit code `0` and committed cleanly on `feat/v2-kids-holyrics`
 
 ## Risks and Mitigations
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Vazamento de dados de outra família no alerta `POSSIBLE_DUPLICATE_DEPENDENT` | High | Retornar apenas `{ reason: 'POSSIBLE_DUPLICATE_DEPENDENT' }` e mensagem genérica orientando procurar a equipe; validar ausência de IDs/nomes em testes unitários e E2E. |
-| Rota `/me/dependents` capturada por `@Get(':id')` no NestJS | High | Declarar rotas `/me/dependents` e `/me/dependents/:dependentId` acima de `:id` em `PeopleController`. |
-| Drift de fuso horário ao validar `birthDate` futura ou calcular idade | Med | Usar aritmética `YYYY-MM-DD` pura em `calculateAgeInYears` e `Intl.DateTimeFormat('en-CA', { timeZone })` com o timezone da igreja no backend. |
-| `CHECK` não-imutável com `CURRENT_DATE` no PostgreSQL | High | Aplicar apenas `birth_date >= DATE '1900-01-01'` no banco e validar data não futura na camada de aplicação. |
-| Regressão em fixtures da V1 (`PersonSummary` / `StoredPerson`) | Med | Atualizar todas as fixtures em `worship-team`, `worship-scheduling`, `worship-repertoire`, `people` e rodar todas as suítes. |
+| Vazamento de motivo interno, sobrenome ou alergias para o operador `MEDIA` | High | `formatKidsAlertDisplayMessage` extrai apenas primeiro nome; `listAlerts` redaciona `reason: null` e `internalNote: null` para `MEDIA`; `getSessionDetail` retorna `403` para `MEDIA`. |
+| Colisão de código ou check-in duplo simultâneo em dois celulares | High | Incremento atômico de `next_pickup_number` em `$transaction` + índice único parcial `kids_checkins_active_session_child_uidx`. |
+| Não-`ADMIN` alterando política de privacidade do telão | High | `@Roles(ChurchRole.ADMIN)` + checagem explícita em `updateSettings`. |
+| Pais acessando `internalNotes` ou filhos de outras famílias | High | `upsertMyChildCare` valida vínculo via `PeopleService.listDependentsForGuardianInChurch` e nunca expõe/altera `internalNotes` ou `defaultRoomId`. |
+| Regressão de queries extras na montagem de `/` ou `/profile` | Med | `HomePage`/`AppShell` estáticos; `useMyChildrenCareQuery` habilitado apenas quando `canManageDependents && dependents.length > 0`. |
 
 ## Open Questions
 
-None — todas as premissas de `people-family` foram confirmadas em [spec/SPEC-people-family.md](../spec/SPEC-people-family.md).
+None — todas as premissas de `kids-checkin` foram confirmadas em [spec/SPEC-kids-checkin.md](../spec/SPEC-kids-checkin.md).

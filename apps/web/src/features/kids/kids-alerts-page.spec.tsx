@@ -1,0 +1,111 @@
+import {
+  ChurchRole,
+  KidsAlertDisplayMode,
+  KidsAlertStatus,
+  KidsTeamRole,
+  type KidsAlertDto,
+} from '@comuniva/shared';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createFakeAuthClient,
+  createMockAuthSessionDto,
+  createMockSupabaseSession,
+  renderAuthApp,
+} from '@/features/auth/auth-test-utils';
+import type { ApiClient } from '@/lib/api-client';
+
+const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
+const ALERT_ID = '550e8400-e29b-41d4-a716-446655440060';
+
+const MEDIA_ALERT: KidsAlertDto = {
+  id: ALERT_ID,
+  churchId: CHURCH_ID,
+  sessionId: '550e8400-e29b-41d4-a716-446655440040',
+  checkinId: '550e8400-e29b-41d4-a716-446655440050',
+  roomId: '550e8400-e29b-41d4-a716-446655440030',
+  roomName: 'Jardim',
+  pickupCode: '04',
+  reason: null,
+  internalNote: null,
+  displayMessage: 'Ministério Infantil (Jardim) — Código #04, favor comparecer',
+  displayModeSnapshot: KidsAlertDisplayMode.CODE_ONLY,
+  durationSeconds: 20,
+  status: KidsAlertStatus.PENDING,
+  triggeredAt: '2026-12-20T12:40:00.000Z',
+  displayedAt: null,
+  displayedBySource: null,
+  resolvedAt: null,
+};
+
+describe('KidsAlertsPage (/kids/alerts)', () => {
+  it('renders pending alerts without internal notes for MEDIA and marks alert as displayed and resolved', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('media@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+
+    const patchMock = vi.fn(async (path: string) => {
+      if (path === `/kids/alerts/${ALERT_ID}/display`) {
+        return { ...MEDIA_ALERT, status: KidsAlertStatus.DISPLAYED } as never;
+      }
+      if (path === `/kids/alerts/${ALERT_ID}/resolve`) {
+        return { ...MEDIA_ALERT, status: KidsAlertStatus.RESOLVED } as never;
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: false,
+            canOperateKids: false,
+            canViewAlerts: true,
+            canEditAlertSettings: false,
+            role: KidsTeamRole.MEDIA,
+          } as never;
+        }
+        if (path.startsWith('/kids/alerts')) {
+          return { data: [MEDIA_ALERT] } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/kids/alerts'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(
+      await screen.findByText('Ministério Infantil (Jardim) — Código #04, favor comparecer'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Uso interno/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Marcar exibido' }));
+    await waitFor(() => {
+      expect(patchMock).toHaveBeenCalledWith(
+        `/kids/alerts/${ALERT_ID}/display`,
+        undefined,
+        expect.anything(),
+      );
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Atendido' }));
+    await waitFor(() => {
+      expect(patchMock).toHaveBeenCalledWith(
+        `/kids/alerts/${ALERT_ID}/resolve`,
+        undefined,
+        expect.anything(),
+      );
+    });
+  });
+});

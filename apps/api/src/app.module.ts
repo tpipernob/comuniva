@@ -7,6 +7,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { validateEnv } from './config/env.schema';
 import { IdentityModule } from './modules/identity/identity.module';
+import { KidsCheckinModule } from './modules/kids-checkin/kids-checkin.module';
 import { PeopleModule } from './modules/people/people.module';
 import { WorshipRepertoireModule } from './modules/worship-repertoire/worship-repertoire.module';
 import { WorshipSchedulingModule } from './modules/worship-scheduling/worship-scheduling.module';
@@ -21,6 +22,7 @@ import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
     PrismaModule,
     IdentityModule,
     PeopleModule,
+    KidsCheckinModule,
     WorshipTeamModule,
     WorshipSchedulingModule,
     WorshipRepertoireModule,

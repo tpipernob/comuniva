@@ -53,6 +53,7 @@ describe('AppShell', () => {
     expect(screen.getByRole('link', { name: 'Louvor' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Escalas' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Repertório' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Infantil' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Meu Perfil' })).toBeInTheDocument();
 
     const toggleButton = screen.getByRole('button', { name: 'Abrir menu de navegação' });

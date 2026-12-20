@@ -65,6 +65,13 @@ model Church {
   worshipSongTagAssignments        WorshipSongTagAssignment[]
   worshipSongMinisterKeys          WorshipSongMinisterKey[]
   worshipServiceRepertoireItems    WorshipServiceRepertoireItem[]
+  kidsChurchSettings               KidsChurchSettings?
+  kidsTeamMembers                  KidsTeamMember[]
+  kidsRooms                        KidsRoom[]
+  kidsChildProfiles                KidsChildProfile[]
+  kidsCheckinSessions              KidsCheckinSession[]
+  kidsCheckins                     KidsCheckin[]
+  kidsParentAlerts                 KidsParentAlert[]
 
   @@map("churches")
 }
@@ -83,6 +90,12 @@ model User {
   createdWorshipConstraints WorshipScheduleConstraint[]      @relation("ConstraintCreatedByUser")
   createdWorshipSongs       WorshipSong[]                    @relation("SongCreatedByUser")
   createdRepertoireItems    WorshipServiceRepertoireItem[]   @relation("RepertoireItemCreatedByUser")
+  openedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionOpenedByUser")
+  closedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionClosedByUser")
+  checkedInKids             KidsCheckin[]                    @relation("KidsCheckinCheckedInByUser")
+  checkedOutKids            KidsCheckin[]                    @relation("KidsCheckinCheckedOutByUser")
+  triggeredKidsAlerts       KidsParentAlert[]                @relation("KidsAlertTriggeredByUser")
+  resolvedKidsAlerts        KidsParentAlert[]                @relation("KidsAlertResolvedByUser")
 
   @@map("users")
 }
@@ -125,6 +138,11 @@ model Person {
   worshipTeamMembers WorshipTeamMember[]
   guardianLinks      PersonGuardian[]    @relation("DependentGuardianLinks")
   dependentLinks     PersonGuardian[]    @relation("GuardianDependentLinks")
+  kidsTeamMembers    KidsTeamMember[]
+  kidsChildProfiles  KidsChildProfile[]
+  kidsCheckinsChild  KidsCheckin[]       @relation("KidsCheckinChild")
+  kidsCheckinsDrop   KidsCheckin[]       @relation("KidsCheckinDroppedOffBy")
+  kidsCheckinsPickup KidsCheckin[]       @relation("KidsCheckinCheckedOutBy")
 
   @@unique([churchId, userId])
   @@unique([churchId, email])
@@ -554,4 +572,243 @@ model WorshipServiceRepertoireItem {
   @@index([ministerTeamMemberId])
   @@index([createdByUserId])
   @@map("worship_service_repertoire_items")
+}
+
+// --- Kids Check-in Module ---
+
+enum KidsTeamRole {
+  LEADER
+  VOLUNTEER
+  MEDIA
+
+  @@map("kids_team_role")
+}
+
+enum KidsAlertDisplayMode {
+  CODE_ONLY
+  CODE_AND_FIRST_NAME
+
+  @@map("kids_alert_display_mode")
+}
+
+enum KidsSessionStatus {
+  OPEN
+  CLOSED
+
+  @@map("kids_session_status")
+}
+
+enum KidsCheckinStatus {
+  CHECKED_IN
+  CHECKED_OUT
+  CANCELLED
+
+  @@map("kids_checkin_status")
+}
+
+enum KidsAlertReason {
+  CRYING
+  DIAPER_BATHROOM
+  FEEDING
+  HEALTH_URGENT
+  OTHER
+
+  @@map("kids_alert_reason")
+}
+
+enum KidsAlertStatus {
+  PENDING
+  DISPLAYED
+  RESOLVED
+  CANCELLED
+
+  @@map("kids_alert_status")
+}
+
+model KidsChurchSettings {
+  id                          String               @id @default(uuid()) @db.Uuid
+  churchId                    String               @unique @map("church_id") @db.Uuid
+  alertDisplayMode            KidsAlertDisplayMode @default(CODE_ONLY) @map("alert_display_mode")
+  alertPrefix                 String               @default("Ministério Infantil") @map("alert_prefix") @db.VarChar(60)
+  alertDefaultDurationSeconds Int                  @default(20) @map("alert_default_duration_seconds")
+  createdAt                   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+
+  @@map("kids_church_settings")
+}
+
+model KidsTeamMember {
+  id        String       @id @default(uuid()) @db.Uuid
+  churchId  String       @map("church_id") @db.Uuid
+  personId  String       @map("person_id") @db.Uuid
+  role      KidsTeamRole @default(VOLUNTEER)
+  isActive  Boolean      @default(true) @map("is_active")
+  notes     String?      @db.Text
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+
+  @@unique([churchId, personId])
+  @@index([churchId, isActive])
+  @@index([personId])
+  @@map("kids_team_members")
+}
+
+model KidsRoom {
+  id           String   @id @default(uuid()) @db.Uuid
+  churchId     String   @map("church_id") @db.Uuid
+  name         String   @db.VarChar(80)
+  slug         String   @db.VarChar(80)
+  minAgeYears  Int      @map("min_age_years")
+  maxAgeYears  Int      @map("max_age_years")
+  displayOrder Int      @default(0) @map("display_order")
+  capacity     Int?
+  notes        String?  @db.VarChar(240)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church             @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  childProfiles KidsChildProfile[]
+  checkins      KidsCheckin[]
+  parentAlerts  KidsParentAlert[]
+
+  @@unique([churchId, slug])
+  @@index([churchId, isActive, displayOrder, minAgeYears, name])
+  @@map("kids_rooms")
+}
+
+model KidsChildProfile {
+  id            String   @id @default(uuid()) @db.Uuid
+  churchId      String   @map("church_id") @db.Uuid
+  childPersonId String   @map("child_person_id") @db.Uuid
+  allergies     String?  @db.VarChar(400)
+  medicalNotes  String?  @map("medical_notes") @db.VarChar(400)
+  specialNeeds  String?  @map("special_needs") @db.VarChar(400)
+  defaultRoomId String?  @map("default_room_id") @db.Uuid
+  internalNotes String?  @map("internal_notes") @db.Text
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church      Church    @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  childPerson Person    @relation(fields: [childPersonId], references: [id], onDelete: Cascade)
+  defaultRoom KidsRoom? @relation(fields: [defaultRoomId], references: [id], onDelete: SetNull)
+
+  @@unique([churchId, childPersonId])
+  @@index([childPersonId])
+  @@index([defaultRoomId])
+  @@map("kids_child_profiles")
+}
+
+model KidsCheckinSession {
+  id               String            @id @default(uuid()) @db.Uuid
+  churchId         String            @map("church_id") @db.Uuid
+  title            String            @db.VarChar(100)
+  sessionDate      DateTime          @map("session_date") @db.Date
+  startTime        String?           @map("start_time") @db.VarChar(5)
+  status           KidsSessionStatus @default(OPEN)
+  nextPickupNumber Int               @default(1) @map("next_pickup_number")
+  notes            String?           @db.Text
+  openedByUserId   String?           @map("opened_by_user_id") @db.Uuid
+  closedAt         DateTime?         @map("closed_at") @db.Timestamptz(6)
+  closedByUserId   String?           @map("closed_by_user_id") @db.Uuid
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church       Church            @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  openedByUser User?             @relation("KidsSessionOpenedByUser", fields: [openedByUserId], references: [id], onDelete: SetNull)
+  closedByUser User?             @relation("KidsSessionClosedByUser", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  checkins     KidsCheckin[]
+  parentAlerts KidsParentAlert[]
+
+  @@index([churchId, status, sessionDate, createdAt])
+  @@index([openedByUserId])
+  @@index([closedByUserId])
+  @@map("kids_checkin_sessions")
+}
+
+model KidsCheckin {
+  id                   String            @id @default(uuid()) @db.Uuid
+  churchId             String            @map("church_id") @db.Uuid
+  sessionId            String            @map("session_id") @db.Uuid
+  childPersonId        String            @map("child_person_id") @db.Uuid
+  roomId               String            @map("room_id") @db.Uuid
+  pickupNumber         Int               @map("pickup_number")
+  pickupCode           String            @map("pickup_code") @db.VarChar(12)
+  status               KidsCheckinStatus @default(CHECKED_IN)
+  droppedOffByPersonId String?           @map("dropped_off_by_person_id") @db.Uuid
+  droppedOffByName     String?           @map("dropped_off_by_name") @db.VarChar(120)
+  checkedInByUserId    String?           @map("checked_in_by_user_id") @db.Uuid
+  checkedInAt          DateTime          @default(now()) @map("checked_in_at") @db.Timestamptz(6)
+  checkedOutByPersonId String?           @map("checked_out_by_person_id") @db.Uuid
+  checkedOutByName     String?           @map("checked_out_by_name") @db.VarChar(120)
+  checkedOutByUserId   String?           @map("checked_out_by_user_id") @db.Uuid
+  checkedOutAt         DateTime?         @map("checked_out_at") @db.Timestamptz(6)
+  checkinNotes         String?           @map("checkin_notes") @db.VarChar(240)
+  createdAt            DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church             Church             @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  session            KidsCheckinSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  childPerson        Person             @relation("KidsCheckinChild", fields: [childPersonId], references: [id], onDelete: Restrict)
+  room               KidsRoom           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  droppedOffByPerson Person?            @relation("KidsCheckinDroppedOffBy", fields: [droppedOffByPersonId], references: [id], onDelete: SetNull)
+  checkedInByUser    User?              @relation("KidsCheckinCheckedInByUser", fields: [checkedInByUserId], references: [id], onDelete: SetNull)
+  checkedOutByPerson Person?            @relation("KidsCheckinCheckedOutBy", fields: [checkedOutByPersonId], references: [id], onDelete: SetNull)
+  checkedOutByUser   User?              @relation("KidsCheckinCheckedOutByUser", fields: [checkedOutByUserId], references: [id], onDelete: SetNull)
+  alerts             KidsParentAlert[]
+
+  @@unique([sessionId, pickupNumber])
+  @@index([churchId, sessionId, status, roomId])
+  @@index([churchId, childPersonId, checkedInAt])
+  @@index([sessionId])
+  @@index([childPersonId])
+  @@index([roomId])
+  @@index([droppedOffByPersonId])
+  @@index([checkedInByUserId])
+  @@index([checkedOutByPersonId])
+  @@index([checkedOutByUserId])
+  @@map("kids_checkins")
+}
+
+model KidsParentAlert {
+  id                  String               @id @default(uuid()) @db.Uuid
+  churchId            String               @map("church_id") @db.Uuid
+  sessionId           String               @map("session_id") @db.Uuid
+  checkinId           String               @map("checkin_id") @db.Uuid
+  roomId              String               @map("room_id") @db.Uuid
+  pickupCode          String               @map("pickup_code") @db.VarChar(12)
+  reason              KidsAlertReason      @default(OTHER)
+  internalNote        String?              @map("internal_note") @db.VarChar(200)
+  displayMessage      String               @map("display_message") @db.VarChar(240)
+  displayModeSnapshot KidsAlertDisplayMode @map("display_mode_snapshot")
+  durationSeconds     Int                  @map("duration_seconds")
+  status              KidsAlertStatus      @default(PENDING)
+  triggeredByUserId   String?              @map("triggered_by_user_id") @db.Uuid
+  triggeredAt         DateTime             @default(now()) @map("triggered_at") @db.Timestamptz(6)
+  displayedAt         DateTime?            @map("displayed_at") @db.Timestamptz(6)
+  displayedBySource   String?              @map("displayed_by_source") @db.VarChar(40)
+  resolvedAt          DateTime?            @map("resolved_at") @db.Timestamptz(6)
+  resolvedByUserId    String?              @map("resolved_by_user_id") @db.Uuid
+  createdAt           DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church          Church             @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  session         KidsCheckinSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  checkin         KidsCheckin        @relation(fields: [checkinId], references: [id], onDelete: Cascade)
+  room            KidsRoom           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  triggeredByUser User?              @relation("KidsAlertTriggeredByUser", fields: [triggeredByUserId], references: [id], onDelete: SetNull)
+  resolvedByUser  User?              @relation("KidsAlertResolvedByUser", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, status, triggeredAt])
+  @@index([sessionId, status, triggeredAt])
+  @@index([checkinId, triggeredAt])
+  @@index([roomId])
+  @@index([triggeredByUserId])
+  @@index([resolvedByUserId])
+  @@map("kids_parent_alerts")
 }

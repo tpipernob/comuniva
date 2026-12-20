@@ -311,6 +311,7 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: profile } as never;
         if (path === '/people/me/dependents') return { data: [existingChild] } as never;
+        if (path === '/kids/me/children/care') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: postMock as ApiClient['post'],
