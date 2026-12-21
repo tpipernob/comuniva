@@ -7,6 +7,7 @@ Branch: `feat/v2-kids-holyrics`
 ## Overview
 
 Conectar automaticamente os avisos de chamada de pais de `kids-checkin` ao **Holyrics** local no computador Windows da igreja com custo zero (sem Plano Avançado e sem abrir portas no roteador), usando:
+
 1. Pareamento seguro de pontes (`holyrics_bridges`) exclusivo de `ADMIN`, exibindo `plainToken` (`cmv_brg_...`) uma única vez e persistindo apenas `SHA-256(plainToken)`.
 2. Protocolo outbound HTTPS leve (`agent/poll` + `agent/alerts/:alertId/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), mantendo heartbeat e evitando cold start.
 3. Micro-agente local leve para Windows (`apps/holyrics-bridge`, Node.js 22+ LTS, `fetch` nativo, zero dependências pesadas) com adapter configurável para a API Local do Holyrics, cache anti-duplicação em memória, backoff exponencial e `DRY_RUN`.

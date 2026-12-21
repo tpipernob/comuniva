@@ -8,11 +8,7 @@ export const ChurchRole = {
 
 export type ChurchRole = (typeof ChurchRole)[keyof typeof ChurchRole];
 
-export const ChurchRoleSchema = z.enum([
-  ChurchRole.ADMIN,
-  ChurchRole.LEADER,
-  ChurchRole.MEMBER,
-]);
+export const ChurchRoleSchema = z.enum([ChurchRole.ADMIN, ChurchRole.LEADER, ChurchRole.MEMBER]);
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();

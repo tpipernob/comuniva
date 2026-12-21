@@ -99,15 +99,16 @@ describe('LoginPage', () => {
       data: { session: supabaseSession },
       error: null,
     });
-    const fakeApi = createFakeApiClient(async () =>
-      createMockAuthSessionDto({
-        user: {
-          id: '550e8400-e29b-41d4-a716-446655440001',
-          email: 'lider@igreja.com',
-          name: 'Ana Líder',
-          avatarUrl: null,
-        },
-      }) as never,
+    const fakeApi = createFakeApiClient(
+      async () =>
+        createMockAuthSessionDto({
+          user: {
+            id: '550e8400-e29b-41d4-a716-446655440001',
+            email: 'lider@igreja.com',
+            name: 'Ana Líder',
+            avatarUrl: null,
+          },
+        }) as never,
     );
 
     renderAuthApp({

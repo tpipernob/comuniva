@@ -34,7 +34,9 @@ export function Alert({
   return (
     <div role={computedRole} className={cn(alertVariants({ variant }), className)} {...props}>
       {title ? <p className="font-semibold">{title}</p> : null}
-      {children ? <div className={title ? 'mt-1 text-sm/relaxed' : 'text-sm/relaxed'}>{children}</div> : null}
+      {children ? (
+        <div className={title ? 'mt-1 text-sm/relaxed' : 'text-sm/relaxed'}>{children}</div>
+      ) : null}
     </div>
   );
 }

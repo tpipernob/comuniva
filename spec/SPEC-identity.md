@@ -222,8 +222,8 @@ model ChurchMembership {
 ```typescript
 export interface APIError {
   error: {
-    code: string;      // ex.: "UNAUTHORIZED", "FORBIDDEN", "VALIDATION_ERROR", "USER_INACTIVE", "EMAIL_NOT_VERIFIED"
-    message: string;   // Mensagem clara em pt-BR ou legível para o cliente
+    code: string; // ex.: "UNAUTHORIZED", "FORBIDDEN", "VALIDATION_ERROR", "USER_INACTIVE", "EMAIL_NOT_VERIFIED"
+    message: string; // Mensagem clara em pt-BR ou legível para o cliente
     details?: unknown; // Opcional (ex.: erros por campo do Zod)
   };
 }
@@ -253,12 +253,12 @@ export interface PaginatedResponse<T> {
 
 ### Endpoints REST (`identity`)
 
-| Método | Rota | Acesso | Descrição |
-|---|---|---|---|
-| `GET` | `/api/v1/health` | Público (`@Public()`) | Verifica saúde da API e conectividade com o banco (`200 OK` ou `503 SERVICE_UNAVAILABLE`) |
-| `GET` | `/api/v1/auth/me` | Autenticado | Resolve, vincula (se pré-cadastrado) ou autocadastra como `MEMBER` por `sub`/e-mail verificado, retornando `{ user, church, role }` |
-| `GET` | `/api/v1/churches/current` | Autenticado | Retorna dados básicos da igreja atual (`id`, `name`, `slug`, `timezone`) |
-| `PATCH` | `/api/v1/churches/current` | `ADMIN`, `LEADER` | Atualiza nome ou fuso horário (`timezone`) da igreja atual |
+| Método  | Rota                       | Acesso                | Descrição                                                                                                                           |
+| ------- | -------------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/health`           | Público (`@Public()`) | Verifica saúde da API e conectividade com o banco (`200 OK` ou `503 SERVICE_UNAVAILABLE`)                                           |
+| `GET`   | `/api/v1/auth/me`          | Autenticado           | Resolve, vincula (se pré-cadastrado) ou autocadastra como `MEMBER` por `sub`/e-mail verificado, retornando `{ user, church, role }` |
+| `GET`   | `/api/v1/churches/current` | Autenticado           | Retorna dados básicos da igreja atual (`id`, `name`, `slug`, `timezone`)                                                            |
+| `PATCH` | `/api/v1/churches/current` | `ADMIN`, `LEADER`     | Atualiza nome ou fuso horário (`timezone`) da igreja atual                                                                          |
 
 ### Interfaces Exportadas para Módulos Dependentes
 
@@ -344,7 +344,7 @@ export class ChurchesController {
 - [x] `GET /api/v1/auth/me` autentica via JWT válido, realiza autocadastro idempotente como `MEMBER` para novo e-mail verificado (inclusive sob chamadas concorrentes), vincula `authUserId` preservando o papel quando o e-mail já estava pré-cadastrado e retorna `{ user, church, role }`; rejeita token inválido (`401`), e-mail não verificado (`403 EMAIL_NOT_VERIFIED`) e usuário inativo (`403 USER_INACTIVE`) no formato padrão `APIError`.
 - [x] `PATCH /api/v1/churches/current` permite `ADMIN` e `LEADER` e bloqueia `MEMBER` com `403`.
 - [x] Em `apps/web` (viewport mobile 390px), o usuário consegue iniciar login com **Google (Gmail)** ou **Magic Link/OTP**, concluir o callback e visualizar sua sessão autenticada.
-- [ ] `docker compose build` constrói as imagens de `apps/api` e `apps/web` com sucesso usando apenas variáveis de ambiente *(Dockerfiles e `docker-compose.yml` prontos; execução pendente por ausência de Docker neste ambiente local)*.
+- [ ] `docker compose build` constrói as imagens de `apps/api` e `apps/web` com sucesso usando apenas variáveis de ambiente _(Dockerfiles e `docker-compose.yml` prontos; execução pendente por ausência de Docker neste ambiente local)_.
 
 ---
 

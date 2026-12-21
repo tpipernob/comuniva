@@ -243,6 +243,7 @@ model WorshipMemberAllowedCombination {
 ```
 
 Relações inversas adicionadas sem alterar tabelas existentes:
+
 - Em `Church`: `worshipFunctions`, `worshipTeamMembers`, `worshipMemberSkills`, `worshipMemberAllowedCombinations`
 - Em `Person`: `worshipTeamMembers WorshipTeamMember[]`
 
@@ -288,24 +289,24 @@ Relações inversas adicionadas sem alterar tabelas existentes:
 
 #### Matriz de Papéis no Ministério (`WorshipTeamRole`) e Fronteira com Próximos Módulos
 
-| Papel em `worship-team` | Neste módulo (`worship-team`) | Em `worship-scheduling` | Em `worship-repertoire` |
-|---|---|---|---|
-| **`LEADER`** *(ou `ADMIN`/`LEADER` global)* | Gerencia funções, membros, habilidades e combinações simultâneas | Configura cultos/vagas, cadastra restrições por membros, gera e edita escalas | Gerencia catálogo de músicas e repertório de **qualquer culto** |
-| **`MINISTER`** | Visualiza próprias funções/combinações e colegas ativos da equipe (sem `notes`) | Envia próprias restrições/preferências e consulta escalas | **Inclui e edita músicas/tons do repertório dos cultos em que estiver escalado** (além de consultar/alimentar o catálogo) |
-| **`MEMBER`** | Visualiza próprias funções/combinações e colegas ativos da equipe (sem `notes`) | Envia próprias restrições/preferências e consulta escalas | Consulta repertório, letras, tons e links de cifras/referências |
+| Papel em `worship-team`                     | Neste módulo (`worship-team`)                                                   | Em `worship-scheduling`                                                       | Em `worship-repertoire`                                                                                                   |
+| ------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| **`LEADER`** _(ou `ADMIN`/`LEADER` global)_ | Gerencia funções, membros, habilidades e combinações simultâneas                | Configura cultos/vagas, cadastra restrições por membros, gera e edita escalas | Gerencia catálogo de músicas e repertório de **qualquer culto**                                                           |
+| **`MINISTER`**                              | Visualiza próprias funções/combinações e colegas ativos da equipe (sem `notes`) | Envia próprias restrições/preferências e consulta escalas                     | **Inclui e edita músicas/tons do repertório dos cultos em que estiver escalado** (além de consultar/alimentar o catálogo) |
+| **`MEMBER`**                                | Visualiza próprias funções/combinações e colegas ativos da equipe (sem `notes`) | Envia próprias restrições/preferências e consulta escalas                     | Consulta repertório, letras, tons e links de cifras/referências                                                           |
 
 ### Presets Iniciais de Funções (`seed-defaults`)
 
-| Nome | Slug | Categoria | Ordem |
-|---|---|---|---|
-| Ministro de Louvor | `ministro-de-louvor` | `MINISTER` | `10` |
-| Vocal | `vocal` | `VOCAL` | `20` |
-| Violão | `violao` | `INSTRUMENT` | `30` |
-| Guitarra | `guitarra` | `INSTRUMENT` | `40` |
-| Teclado | `teclado` | `INSTRUMENT` | `50` |
-| Contrabaixo | `contrabaixo` | `INSTRUMENT` | `60` |
-| Bateria | `bateria` | `INSTRUMENT` | `70` |
-| Mesa de Som | `mesa-de-som` | `SUPPORT` | `80` |
+| Nome               | Slug                 | Categoria    | Ordem |
+| ------------------ | -------------------- | ------------ | ----- |
+| Ministro de Louvor | `ministro-de-louvor` | `MINISTER`   | `10`  |
+| Vocal              | `vocal`              | `VOCAL`      | `20`  |
+| Violão             | `violao`             | `INSTRUMENT` | `30`  |
+| Guitarra           | `guitarra`           | `INSTRUMENT` | `40`  |
+| Teclado            | `teclado`            | `INSTRUMENT` | `50`  |
+| Contrabaixo        | `contrabaixo`        | `INSTRUMENT` | `60`  |
+| Bateria            | `bateria`            | `INSTRUMENT` | `70`  |
+| Mesa de Som        | `mesa-de-som`        | `SUPPORT`    | `80`  |
 
 ### Regras de Habilidades & Combinações Simultâneas
 
@@ -321,19 +322,19 @@ Relações inversas adicionadas sem alterar tabelas existentes:
 
 Todas as rotas exigem autenticação via `JwtAuthGuard` global. Rotas estáticas (`/me`, `/functions/seed-defaults`, `/eligible-people`) são declaradas antes de `:id`.
 
-| Método | Rota | Acesso | Status | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/worship-team/me` | Autenticado | `200 OK` | Retorna `{ membership: WorshipTeamMemberPublicDto \| null, canManage: boolean }` do ator na igreja atual. Nunca expõe `notes`. |
-| `PATCH` | `/api/v1/worship-team/me` | Membro ativo do louvor | `200 OK` | Atualiza apenas `skills` e `allowedCombinations` do próprio membro ativo (com as mesmas regras transacionais e sem expor `notes`, sem alterar `role`, `isActive` ou `notes`). Retorna `403` para quem não é membro ativo. |
-| `GET` | `/api/v1/worship-team/functions` | `canViewTeam` | `200 OK` | Retorna `{ data: WorshipFunctionDto[] }` ordenado por `displayOrder ASC, name ASC`. Aceita `?isActive=true\|false` (para não-gerentes, força `isActive=true`). |
-| `POST` | `/api/v1/worship-team/functions` | `canManage` | `201 Created` | Cria função/instrumento (`name`, `category`, `displayOrder?`), gerando `slug` único na igreja (`409 CONFLICT` se duplicado). |
-| `POST` | `/api/v1/worship-team/functions/seed-defaults` | `canManage` | `200 OK` | Cria de forma idempotente as 8 funções padrão na igreja e retorna `{ createdCount: number, data: WorshipFunctionDto[] }`. |
-| `PATCH` | `/api/v1/worship-team/functions/:id` | `canManage` | `200 OK` | Atualiza `name`, `category`, `displayOrder` e/ou `isActive` (`404` se fora da igreja, `409` se novo `slug` colidir). |
-| `GET` | `/api/v1/worship-team/eligible-people` | `canManage` | `200 OK` | Retorna `{ data: EligibleWorshipPersonDto[] }` com pessoas ativas da igreja ainda não vinculadas a `worship_team_members` (`?search=`), contendo apenas `{ id, fullName, displayName, gender }`. |
-| `GET` | `/api/v1/worship-team/members` | `canViewTeam` | `200 OK` | Retorna `{ data: WorshipTeamMemberDto[] }` (ou sem `notes` para não-gerentes) com filtros `?search`, `?role`, `?functionId`, `?isActive` (não-gerentes veem apenas `isActive=true` e pessoas ativas). Ordenado por nome da pessoa `ASC`. |
-| `POST` | `/api/v1/worship-team/members` | `canManage` | `201 Created` | Adiciona `Person` ativa da igreja ao ministério (`personId`, `role`, `notes?`, `skills`, `allowedCombinations`). Retorna `404` se pessoa/função não pertence à igreja, `409` se pessoa já está na equipe e `422` para pessoa inativa ou combinação fora das habilidades. |
-| `GET` | `/api/v1/worship-team/members/:id` | `canManage` | `200 OK` | Retorna detalhes completos de `WorshipTeamMemberDto` na igreja (`404` se fora da igreja). |
-| `PATCH` | `/api/v1/worship-team/members/:id` | `canManage` | `200 OK` | Atualiza `role`, `isActive`, `notes`, e/ou substitui `skills` e `allowedCombinations` atomicamente em transação. |
+| Método  | Rota                                           | Acesso                 | Status        | Descrição                                                                                                                                                                                                                                                                |
+| ------- | ---------------------------------------------- | ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`   | `/api/v1/worship-team/me`                      | Autenticado            | `200 OK`      | Retorna `{ membership: WorshipTeamMemberPublicDto \| null, canManage: boolean }` do ator na igreja atual. Nunca expõe `notes`.                                                                                                                                           |
+| `PATCH` | `/api/v1/worship-team/me`                      | Membro ativo do louvor | `200 OK`      | Atualiza apenas `skills` e `allowedCombinations` do próprio membro ativo (com as mesmas regras transacionais e sem expor `notes`, sem alterar `role`, `isActive` ou `notes`). Retorna `403` para quem não é membro ativo.                                                |
+| `GET`   | `/api/v1/worship-team/functions`               | `canViewTeam`          | `200 OK`      | Retorna `{ data: WorshipFunctionDto[] }` ordenado por `displayOrder ASC, name ASC`. Aceita `?isActive=true\|false` (para não-gerentes, força `isActive=true`).                                                                                                           |
+| `POST`  | `/api/v1/worship-team/functions`               | `canManage`            | `201 Created` | Cria função/instrumento (`name`, `category`, `displayOrder?`), gerando `slug` único na igreja (`409 CONFLICT` se duplicado).                                                                                                                                             |
+| `POST`  | `/api/v1/worship-team/functions/seed-defaults` | `canManage`            | `200 OK`      | Cria de forma idempotente as 8 funções padrão na igreja e retorna `{ createdCount: number, data: WorshipFunctionDto[] }`.                                                                                                                                                |
+| `PATCH` | `/api/v1/worship-team/functions/:id`           | `canManage`            | `200 OK`      | Atualiza `name`, `category`, `displayOrder` e/ou `isActive` (`404` se fora da igreja, `409` se novo `slug` colidir).                                                                                                                                                     |
+| `GET`   | `/api/v1/worship-team/eligible-people`         | `canManage`            | `200 OK`      | Retorna `{ data: EligibleWorshipPersonDto[] }` com pessoas ativas da igreja ainda não vinculadas a `worship_team_members` (`?search=`), contendo apenas `{ id, fullName, displayName, gender }`.                                                                         |
+| `GET`   | `/api/v1/worship-team/members`                 | `canViewTeam`          | `200 OK`      | Retorna `{ data: WorshipTeamMemberDto[] }` (ou sem `notes` para não-gerentes) com filtros `?search`, `?role`, `?functionId`, `?isActive` (não-gerentes veem apenas `isActive=true` e pessoas ativas). Ordenado por nome da pessoa `ASC`.                                 |
+| `POST`  | `/api/v1/worship-team/members`                 | `canManage`            | `201 Created` | Adiciona `Person` ativa da igreja ao ministério (`personId`, `role`, `notes?`, `skills`, `allowedCombinations`). Retorna `404` se pessoa/função não pertence à igreja, `409` se pessoa já está na equipe e `422` para pessoa inativa ou combinação fora das habilidades. |
+| `GET`   | `/api/v1/worship-team/members/:id`             | `canManage`            | `200 OK`      | Retorna detalhes completos de `WorshipTeamMemberDto` na igreja (`404` se fora da igreja).                                                                                                                                                                                |
+| `PATCH` | `/api/v1/worship-team/members/:id`             | `canManage`            | `200 OK`      | Atualiza `role`, `isActive`, `notes`, e/ou substitui `skills` e `allowedCombinations` atomicamente em transação.                                                                                                                                                         |
 
 ### Contratos Compartilhados (`packages/shared/src/worship-team.ts`)
 

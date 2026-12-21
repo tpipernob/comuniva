@@ -108,10 +108,7 @@ class InMemoryPrismaService {
       }
       return null;
     },
-    update: async (args: {
-      where: { id: string };
-      data: { name?: string; timezone?: string };
-    }) => {
+    update: async (args: { where: { id: string }; data: { name?: string; timezone?: string } }) => {
       const existing = this.churches.get(args.where.id);
       if (!existing) {
         throw new Prisma.PrismaClientKnownRequestError('Record not found', {

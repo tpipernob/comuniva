@@ -13,14 +13,14 @@
 Conectar automaticamente os avisos de chamada de pais do módulo [`kids-checkin`](./SPEC-kids-checkin.md) ao **Holyrics** instalado no computador Windows da igreja **com custo zero** (sem Holyrics Plano Avançado e sem abrir portas no roteador da igreja), combinando:
 
 1. **Pareamento seguro de pontes por igreja (`holyrics_bridges`)** gerenciado exclusivamente por `ADMIN`, com token opaco exibido uma única vez e armazenado no banco apenas como hash SHA-256.
-2. **Protocolo outbound HTTPS leve** (`agent/poll` + `agent/alerts/:id/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), que mantém o status de saúde da ponte visível no Comuniva e evita *cold start* da API no Render Free durante o culto.
+2. **Protocolo outbound HTTPS leve** (`agent/poll` + `agent/alerts/:id/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), que mantém o status de saúde da ponte visível no Comuniva e evita _cold start_ da API no Render Free durante o culto.
 3. **Micro-agente local para Windows (`apps/holyrics-bridge`)** em TypeScript/Node.js 22+ LTS (zero dependências pesadas, `fetch` nativo) com adapter configurável para a **API Local gratuita do Holyrics** (`http://127.0.0.1:<porta>/api/<endpoint>?token=<token>`), deduplicação em memória, backoff exponencial e fallback garantido pela **Central de Avisos** web (`/kids/alerts`) caso a ponte ou o Holyrics fiquem indisponíveis.
 4. **Validação antes do culto:** indicador de status em tempo real (**Online**, **Holyrics inacessível**, **Offline**) e botão **Enviar aviso de teste** sem precisar abrir sessão nem cadastrar criança.
 
 ### Histórias de Usuário & Critérios de Aceitação
 
 1. **Cadastro, rotação e revogação de pontes (`ADMIN` global):**
-   - Como `ADMIN` da igreja, quero cadastrar uma ponte (ex.: *"PC Projeção — Auditório Principal"*), copiar o token gerado (`cmv_brg_...`) exibido **uma única vez**, rotacionar o token caso necessário ou revogar/desativar uma ponte imediatamente.
+   - Como `ADMIN` da igreja, quero cadastrar uma ponte (ex.: _"PC Projeção — Auditório Principal"_), copiar o token gerado (`cmv_brg_...`) exibido **uma única vez**, rotacionar o token caso necessário ou revogar/desativar uma ponte imediatamente.
    - O banco de dados nunca armazena o token em texto puro — apenas o `tokenHash` (SHA-256) e um `tokenPrefix` mascarado para identificação visual.
    - Usuários `LEADER`, `VOLUNTEER`, `MEDIA` ou `MEMBER` recebem `403 FORBIDDEN` nas rotas de gestão de pontes.
 
@@ -217,16 +217,16 @@ model HolyricsBridgeTestAlert {
 
 Rotas estáticas (`/status`, `/agent/poll`, `/agent/alerts/:alertId/ack`) declaradas antes de `/:id`.
 
-| Método | Rota | Autenticação / Acesso | Status | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/holyrics-bridge/status` | JWT (`canOperateKids` \| `canViewAlerts` \| `ADMIN`) | `200` | Resumo de saúde das pontes ativas da igreja para exibir banner em `/kids/alerts` e `/kids`. |
-| `GET` | `/api/v1/holyrics-bridge` | JWT (`ADMIN`) | `200` | Lista todas as pontes da igreja com estado computado, `tokenPrefix`, `lastSeenAt`, `lastHolyricsStatus`, `lastErrorMessage`, `agentVersion`. |
-| `POST` | `/api/v1/holyrics-bridge` | JWT (`ADMIN`) | `201` | Cria ponte e retorna `{ bridge, plainToken }` (única exibição do token). |
-| `PATCH` | `/api/v1/holyrics-bridge/:id` | JWT (`ADMIN`) | `200` | Atualiza `name` e/ou `isActive` (revogação/reativação). |
-| `POST` | `/api/v1/holyrics-bridge/:id/rotate-token` | JWT (`ADMIN`) | `200` | Gera novo `plainToken` e invalida imediatamente o anterior. |
-| `POST` | `/api/v1/holyrics-bridge/:id/test-alert` | JWT (`canManageKids` \| `ADMIN`) | `201` | Enfileira aviso de teste com validade de 2 minutos para a ponte ativa `:id` (`409` se inativa). |
-| `POST` | `/api/v1/holyrics-bridge/agent/poll` | `@Public()` + `BridgeTokenGuard` (`X-Bridge-Token`) | `200` | Registra heartbeat (`holyricsStatus`, `agentVersion`, `lastErrorMessage`) e retorna `{ serverTime, pollIntervalMs, alerts }` (avisos `KIDS_ALERT` via fachada `KidsCheckinService.listPendingAlertsForBridge` + `TEST_ALERT` válidos da ponte). |
-| `POST` | `/api/v1/holyrics-bridge/agent/alerts/:alertId/ack` | `@Public()` + `BridgeTokenGuard` (`X-Bridge-Token`) | `200` | Confirma projeção no Holyrics (`kind: 'KIDS_ALERT' \| 'TEST_ALERT'`), marcando `DISPLAYED` de forma idempotente via fachada `KidsCheckinService.markAlertDisplayedByBridge` ou atualizando `HolyricsBridgeTestAlert`. |
+| Método  | Rota                                                | Autenticação / Acesso                                | Status | Descrição                                                                                                                                                                                                                                       |
+| ------- | --------------------------------------------------- | ---------------------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/holyrics-bridge/status`                    | JWT (`canOperateKids` \| `canViewAlerts` \| `ADMIN`) | `200`  | Resumo de saúde das pontes ativas da igreja para exibir banner em `/kids/alerts` e `/kids`.                                                                                                                                                     |
+| `GET`   | `/api/v1/holyrics-bridge`                           | JWT (`ADMIN`)                                        | `200`  | Lista todas as pontes da igreja com estado computado, `tokenPrefix`, `lastSeenAt`, `lastHolyricsStatus`, `lastErrorMessage`, `agentVersion`.                                                                                                    |
+| `POST`  | `/api/v1/holyrics-bridge`                           | JWT (`ADMIN`)                                        | `201`  | Cria ponte e retorna `{ bridge, plainToken }` (única exibição do token).                                                                                                                                                                        |
+| `PATCH` | `/api/v1/holyrics-bridge/:id`                       | JWT (`ADMIN`)                                        | `200`  | Atualiza `name` e/ou `isActive` (revogação/reativação).                                                                                                                                                                                         |
+| `POST`  | `/api/v1/holyrics-bridge/:id/rotate-token`          | JWT (`ADMIN`)                                        | `200`  | Gera novo `plainToken` e invalida imediatamente o anterior.                                                                                                                                                                                     |
+| `POST`  | `/api/v1/holyrics-bridge/:id/test-alert`            | JWT (`canManageKids` \| `ADMIN`)                     | `201`  | Enfileira aviso de teste com validade de 2 minutos para a ponte ativa `:id` (`409` se inativa).                                                                                                                                                 |
+| `POST`  | `/api/v1/holyrics-bridge/agent/poll`                | `@Public()` + `BridgeTokenGuard` (`X-Bridge-Token`)  | `200`  | Registra heartbeat (`holyricsStatus`, `agentVersion`, `lastErrorMessage`) e retorna `{ serverTime, pollIntervalMs, alerts }` (avisos `KIDS_ALERT` via fachada `KidsCheckinService.listPendingAlertsForBridge` + `TEST_ALERT` válidos da ponte). |
+| `POST`  | `/api/v1/holyrics-bridge/agent/alerts/:alertId/ack` | `@Public()` + `BridgeTokenGuard` (`X-Bridge-Token`)  | `200`  | Confirma projeção no Holyrics (`kind: 'KIDS_ALERT' \| 'TEST_ALERT'`), marcando `DISPLAYED` de forma idempotente via fachada `KidsCheckinService.markAlertDisplayedByBridge` ou atualizando `HolyricsBridgeTestAlert`.                           |
 
 ### Adapter Configurável do Holyrics (`apps/holyrics-bridge/src/holyrics-client.ts`)
 
@@ -246,7 +246,7 @@ Baseado na documentação oficial da **API Local do Holyrics** (`Arquivo → Con
    - Modal ao criar/rotacionar ponte exibe `plainToken` **uma única vez** com botão **Copiar token**, trecho pronto de `.env` e alerta explícito de que o token não poderá ser visualizado novamente.
    - Botões **Enviar aviso de teste**, **Rotacionar token** e **Desativar / Reativar**.
 2. **Banner de status no topo de `/kids/alerts`:**
-   - Exibe estado consolidado da integração Holyrics (ex.: *"Telão Holyrics: Conectado"* ou *"Telão Holyrics: Offline — use esta tela manualmente"*), atualizando junto ao polling da Central de Avisos.
+   - Exibe estado consolidado da integração Holyrics (ex.: _"Telão Holyrics: Conectado"_ ou _"Telão Holyrics: Offline — use esta tela manualmente"_), atualizando junto ao polling da Central de Avisos.
 
 ---
 

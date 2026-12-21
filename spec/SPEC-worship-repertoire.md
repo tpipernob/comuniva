@@ -26,7 +26,7 @@ O módulo consome exclusivamente as fachadas públicas de `WorshipTeamModule` (`
      - **Link externo de referência** (`referenceUrl`, URL `http`/`https` opcional, ex.: YouTube, Spotify);
      - **Letra completa** (`lyrics`, texto longo opcional para consulta rápida da equipe e projeção manual);
      - **Observações da canção** (`notes`, texto opcional);
-     - **Tags temáticas** (`tags`, ex.: *Celebração*, *Adoração / Lenta*, *Santa Ceia*, *Morte de Cristo*, *Abertura*, *Ministração*), com carga idempotente de **6 tags padrão sugeridas** e criação livre de novas tags por líderes e ministros ativos.
+     - **Tags temáticas** (`tags`, ex.: _Celebração_, _Adoração / Lenta_, _Santa Ceia_, _Morte de Cristo_, _Abertura_, _Ministração_), com carga idempotente de **6 tags padrão sugeridas** e criação livre de novas tags por líderes e ministros ativos.
    - **Permissões no catálogo:**
      - Líderes (`canManageWorshipTeam`) têm gestão completa do catálogo (criar, editar, arquivar/desativar, reativar músicas; carregar presets, criar, renomear e excluir tags).
      - Ministros ativos (`WorshipTeamRole.MINISTER`) podem **criar e editar** canções ativas e **criar novas tags**, mas **não** podem arquivar/desativar/reativar canções nem renomear/excluir/carregar presets de tags (`403 FORBIDDEN`).
@@ -40,7 +40,7 @@ O módulo consome exclusivamente as fachadas públicas de `WorshipTeamModule` (`
    - **Quem monta/edita o repertório de um culto:**
      - Gerente do louvor (`canManageWorshipTeam`) pode editar o repertório de qualquer culto da igreja.
      - Ministro ativo (`WorshipTeamRole.MINISTER`) pode adicionar, editar, reordenar (subir/descer) e remover canções **nos cultos em que estiver escalado como `MINISTER`** (verificado via `WorshipSchedulingService.isMemberAssignedAsMinister`), recebendo `403 FORBIDDEN` ao tentar alterar repertório de outro ministro.
-   - Cada item do repertório do culto armazena: ordem sequencial (`position` `1..N`), canção (`songId`), tom escolhido (`musicalKey`, opcional), ministro responsável pela condução da música (`ministerTeamMemberId`, preenchido automaticamente quando o culto possui exatamente 1 ministro escalado e selecionável quando possui 2+ ministros) e observação da execução naquele culto (`notes`, opcional, até 300 caracteres, ex.: *"Começar só voz e teclado"*).
+   - Cada item do repertório do culto armazena: ordem sequencial (`position` `1..N`), canção (`songId`), tom escolhido (`musicalKey`, opcional), ministro responsável pela condução da música (`ministerTeamMemberId`, preenchido automaticamente quando o culto possui exatamente 1 ministro escalado e selecionável quando possui 2+ ministros) e observação da execução naquele culto (`notes`, opcional, até 300 caracteres, ex.: _"Começar só voz e teclado"_).
    - A mesma canção não pode ser adicionada duas vezes no mesmo culto (`409 CONFLICT`), mantendo unicidade `(serviceId, songId)`.
 
 3. **Memória automática do tom preferido por ministro + pré-sugestão determinística:**
@@ -55,8 +55,8 @@ O módulo consome exclusivamente as fachadas públicas de `WorshipTeamModule` (`
 4. **Alerta de repetição recente (não-bloqueante, janela padrão de 30 dias):**
    - Ao consultar ou montar o repertório de um culto (`serviceDate`), o sistema calcula de forma pura e determinística (`evaluateRecentSongRepetitions`) todas as ocorrências da mesma canção em outros cultos da igreja dentro da janela fixa de **30 dias** (`RECENT_REPETITION_WINDOW_DAYS = 30`, ou seja, `|otherServiceDate - targetServiceDate| <= 30` dias, excluindo o próprio culto):
      - `SAME_DAY` (outro culto na mesma data);
-     - `PAST` (*"Tocada há 14 dias — Culto Domingo (03/05)"*);
-     - `UPCOMING` (*"Prevista em 7 dias — Culto Domingo (24/05)"*).
+     - `PAST` (_"Tocada há 14 dias — Culto Domingo (03/05)"_);
+     - `UPCOMING` (_"Prevista em 7 dias — Culto Domingo (24/05)"_).
    - O alerta é **100% não-bloqueante** — aparece no seletor de músicas ao adicionar/trocar canções e nos cards dos itens já adicionados ao culto, apoiando a decisão pastoral do ministro/líder sem impedir repetições intencionais.
 
 5. **Cópia formatada para WhatsApp em 1 clique:**
@@ -282,6 +282,7 @@ model WorshipServiceRepertoireItem {
 ```
 
 Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
+
 - Em `Church`: `worshipSongTags`, `worshipSongs`, `worshipSongTagAssignments`, `worshipSongMinisterKeys`, `worshipServiceRepertoireItems`
 - Em `User`: `createdWorshipSongs WorshipSong[] @relation("SongCreatedByUser")`, `createdRepertoireItems WorshipServiceRepertoireItem[] @relation("RepertoireItemCreatedByUser")`
 - Em `WorshipTeamMember`: `songMinisterKeys WorshipSongMinisterKey[]`, `repertoireItems WorshipServiceRepertoireItem[]`
@@ -290,6 +291,7 @@ Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
 ### Regras de Banco, Invariantes e Segurança (PostgreSQL / Supabase)
 
 1. **RLS obrigatório em todas as 5 tabelas novas:**
+
    ```sql
    ALTER TABLE "public"."worship_song_tags" ENABLE ROW LEVEL SECURITY;
    ALTER TABLE "public"."worship_songs" ENABLE ROW LEVEL SECURITY;
@@ -297,6 +299,7 @@ Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
    ALTER TABLE "public"."worship_song_minister_keys" ENABLE ROW LEVEL SECURITY;
    ALTER TABLE "public"."worship_service_repertoire_items" ENABLE ROW LEVEL SECURITY;
    ```
+
    sem políticas permissivas para `anon` ou `authenticated`.
 
 2. **Constraints `CHECK` de integridade estrutural na migration SQL:**
@@ -335,23 +338,23 @@ Toda autorização consulta `WorshipTeamService.resolveActorAccess(actor)` e, no
 
 Todas as rotas exigem autenticação via `JwtAuthGuard` global. Rotas estáticas (`/tags/seed-defaults`, `/items/reorder`) são declaradas antes de parâmetros dinâmicos (`:id`, `:itemId`).
 
-| Método | Rota | Acesso | Status | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/worship-repertoire/tags` | `canViewTeam` | `200 OK` | Lista tags temáticas da igreja ordenadas por `name ASC` com contagem de canções ativas (`songCount`). |
-| `POST` | `/api/v1/worship-repertoire/tags/seed-defaults` | `canManage` | `200 OK` | Carrega de forma idempotente as 6 tags padrão sugeridas e retorna `{ createdCount, data }`. |
-| `POST` | `/api/v1/worship-repertoire/tags` | `canManage` ou `MINISTER` ativo | `201 Created` | Cria tag temática (`name`), gerando `slug` único na igreja (`409 CONFLICT` se já existir). |
-| `PATCH` | `/api/v1/worship-repertoire/tags/:id` | `canManage` | `200 OK` | Renomeia tag existente recalculando `slug` (`404` se fora da igreja, `409` se colidir). |
-| `DELETE` | `/api/v1/worship-repertoire/tags/:id` | `canManage` | `200 OK` | Remove a tag (cascateando apenas vínculos em `worship_song_tag_assignments`) e retorna `{ deletedTagId }`. |
-| `GET` | `/api/v1/worship-repertoire/songs` | `canViewTeam` | `200 OK` | Lista canções da igreja com filtros `?search=` (busca case-insensitive em `title`, `artist` e `openingLine`), `?tagId=`, `?key=` e `?isActive=` (para não-gerentes, força `isActive=true`). Inclui `tags` e `ministerKeys` memorizados. |
-| `POST` | `/api/v1/worship-repertoire/songs` | `canManage` ou `MINISTER` ativo | `201 Created` | Cria canção (`title`, `artist?`, `openingLine?`, `defaultKey?`, `frequentKeys?`, `chordChartUrl?`, `referenceUrl?`, `lyrics?`, `notes?`, `tagIds?`), validando tons e pertencimento das tags à igreja. |
-| `GET` | `/api/v1/worship-repertoire/songs/:id` | `canViewTeam` | `200 OK` | Retorna detalhes completos da canção (`WorshipSongDto`), incluindo `lyrics`, `tags` e `ministerKeys` (`404` se fora da igreja ou inativa para não-gerente). |
-| `PATCH` | `/api/v1/worship-repertoire/songs/:id` | `canManage` ou `MINISTER` ativo | `200 OK` | Atualiza campos da canção e substitui `tagIds` quando enviado (`403` se não-gerente enviar `isActive` ou tentar editar canção inativa). |
-| `GET` | `/api/v1/worship-repertoire/services` | `canViewTeam` | `200 OK` | Lista cultos retornados por `WorshipSchedulingService.listServicesForRepertoire` (`?year=`, `?month=`), ocultando cultos em `COLLECTING` para não-gerentes, com `ministers`, `itemCount`, `canEdit`, e preview dos títulos das músicas. |
-| `GET` | `/api/v1/worship-repertoire/services/:serviceId` | `canViewTeam` | `200 OK` | Retorna contexto completo do culto (`service`, `ministers`, `canEdit`, `items` ordenados por `position ASC`, `recentRepetitions` na janela de 30 dias para todas as canções ativas e `recentRepetitions` dos próprios itens). Retorna `403` se `scheduleStatus === COLLECTING` e `!canManage`. |
-| `POST` | `/api/v1/worship-repertoire/services/:serviceId/items` | `canManage` ou `MINISTER` escalado | `201 Created` | Adiciona canção ativa ao repertório do culto (`songId`, `musicalKey?`, `ministerTeamMemberId?`, `notes?`), atribuindo próxima `position`, atualizando memória `(songId, ministerTeamMemberId)` se houver tom + ministro, e retornando detalhe atualizado do culto (`409` se a canção já estiver neste culto). |
-| `PATCH` | `/api/v1/worship-repertoire/services/:serviceId/items/:itemId` | `canManage` ou `MINISTER` escalado | `200 OK` | Atualiza `musicalKey`, `ministerTeamMemberId` e/ou `notes` do item, sincronizando memória de tom se houver tom + ministro, e retorna detalhe atualizado do culto. |
-| `PUT` | `/api/v1/worship-repertoire/services/:serviceId/items/reorder` | `canManage` ou `MINISTER` escalado | `200 OK` | Reordena atomicamente os itens do culto (`itemIds[]` contendo exatamente todos os itens do culto) em transação e retorna detalhe atualizado do culto. |
-| `DELETE` | `/api/v1/worship-repertoire/services/:serviceId/items/:itemId` | `canManage` ou `MINISTER` escalado | `200 OK` | Remove o item do culto, renumera `position` (`1..N`) em transação e retorna detalhe atualizado do culto. |
+| Método   | Rota                                                           | Acesso                             | Status        | Descrição                                                                                                                                                                                                                                                                                                     |
+| -------- | -------------------------------------------------------------- | ---------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/worship-repertoire/tags`                              | `canViewTeam`                      | `200 OK`      | Lista tags temáticas da igreja ordenadas por `name ASC` com contagem de canções ativas (`songCount`).                                                                                                                                                                                                         |
+| `POST`   | `/api/v1/worship-repertoire/tags/seed-defaults`                | `canManage`                        | `200 OK`      | Carrega de forma idempotente as 6 tags padrão sugeridas e retorna `{ createdCount, data }`.                                                                                                                                                                                                                   |
+| `POST`   | `/api/v1/worship-repertoire/tags`                              | `canManage` ou `MINISTER` ativo    | `201 Created` | Cria tag temática (`name`), gerando `slug` único na igreja (`409 CONFLICT` se já existir).                                                                                                                                                                                                                    |
+| `PATCH`  | `/api/v1/worship-repertoire/tags/:id`                          | `canManage`                        | `200 OK`      | Renomeia tag existente recalculando `slug` (`404` se fora da igreja, `409` se colidir).                                                                                                                                                                                                                       |
+| `DELETE` | `/api/v1/worship-repertoire/tags/:id`                          | `canManage`                        | `200 OK`      | Remove a tag (cascateando apenas vínculos em `worship_song_tag_assignments`) e retorna `{ deletedTagId }`.                                                                                                                                                                                                    |
+| `GET`    | `/api/v1/worship-repertoire/songs`                             | `canViewTeam`                      | `200 OK`      | Lista canções da igreja com filtros `?search=` (busca case-insensitive em `title`, `artist` e `openingLine`), `?tagId=`, `?key=` e `?isActive=` (para não-gerentes, força `isActive=true`). Inclui `tags` e `ministerKeys` memorizados.                                                                       |
+| `POST`   | `/api/v1/worship-repertoire/songs`                             | `canManage` ou `MINISTER` ativo    | `201 Created` | Cria canção (`title`, `artist?`, `openingLine?`, `defaultKey?`, `frequentKeys?`, `chordChartUrl?`, `referenceUrl?`, `lyrics?`, `notes?`, `tagIds?`), validando tons e pertencimento das tags à igreja.                                                                                                        |
+| `GET`    | `/api/v1/worship-repertoire/songs/:id`                         | `canViewTeam`                      | `200 OK`      | Retorna detalhes completos da canção (`WorshipSongDto`), incluindo `lyrics`, `tags` e `ministerKeys` (`404` se fora da igreja ou inativa para não-gerente).                                                                                                                                                   |
+| `PATCH`  | `/api/v1/worship-repertoire/songs/:id`                         | `canManage` ou `MINISTER` ativo    | `200 OK`      | Atualiza campos da canção e substitui `tagIds` quando enviado (`403` se não-gerente enviar `isActive` ou tentar editar canção inativa).                                                                                                                                                                       |
+| `GET`    | `/api/v1/worship-repertoire/services`                          | `canViewTeam`                      | `200 OK`      | Lista cultos retornados por `WorshipSchedulingService.listServicesForRepertoire` (`?year=`, `?month=`), ocultando cultos em `COLLECTING` para não-gerentes, com `ministers`, `itemCount`, `canEdit`, e preview dos títulos das músicas.                                                                       |
+| `GET`    | `/api/v1/worship-repertoire/services/:serviceId`               | `canViewTeam`                      | `200 OK`      | Retorna contexto completo do culto (`service`, `ministers`, `canEdit`, `items` ordenados por `position ASC`, `recentRepetitions` na janela de 30 dias para todas as canções ativas e `recentRepetitions` dos próprios itens). Retorna `403` se `scheduleStatus === COLLECTING` e `!canManage`.                |
+| `POST`   | `/api/v1/worship-repertoire/services/:serviceId/items`         | `canManage` ou `MINISTER` escalado | `201 Created` | Adiciona canção ativa ao repertório do culto (`songId`, `musicalKey?`, `ministerTeamMemberId?`, `notes?`), atribuindo próxima `position`, atualizando memória `(songId, ministerTeamMemberId)` se houver tom + ministro, e retornando detalhe atualizado do culto (`409` se a canção já estiver neste culto). |
+| `PATCH`  | `/api/v1/worship-repertoire/services/:serviceId/items/:itemId` | `canManage` ou `MINISTER` escalado | `200 OK`      | Atualiza `musicalKey`, `ministerTeamMemberId` e/ou `notes` do item, sincronizando memória de tom se houver tom + ministro, e retorna detalhe atualizado do culto.                                                                                                                                             |
+| `PUT`    | `/api/v1/worship-repertoire/services/:serviceId/items/reorder` | `canManage` ou `MINISTER` escalado | `200 OK`      | Reordena atomicamente os itens do culto (`itemIds[]` contendo exatamente todos os itens do culto) em transação e retorna detalhe atualizado do culto.                                                                                                                                                         |
+| `DELETE` | `/api/v1/worship-repertoire/services/:serviceId/items/:itemId` | `canManage` ou `MINISTER` escalado | `200 OK`      | Remove o item do culto, renumera `position` (`1..N`) em transação e retorna detalhe atualizado do culto.                                                                                                                                                                                                      |
 
 ### Contratos Compartilhados (`packages/shared/src/worship-repertoire.ts`)
 
@@ -383,14 +386,14 @@ Todas as rotas exigem autenticação via `JwtAuthGuard` global. Rotas estáticas
 
 ### Presets Iniciais de Tags Temáticas (`seed-defaults`)
 
-| Nome | Slug |
-|---|---|
-| Celebração | `celebracao` |
-| Adoração / Lenta | `adoracao-lenta` |
-| Santa Ceia | `santa-ceia` |
-| Morte de Cristo | `morte-de-cristo` |
-| Abertura | `abertura` |
-| Ministração | `ministracao` |
+| Nome             | Slug              |
+| ---------------- | ----------------- |
+| Celebração       | `celebracao`      |
+| Adoração / Lenta | `adoracao-lenta`  |
+| Santa Ceia       | `santa-ceia`      |
+| Morte de Cristo  | `morte-de-cristo` |
+| Abertura         | `abertura`        |
+| Ministração      | `ministracao`     |
 
 ---
 
@@ -411,7 +414,7 @@ Todos os textos visíveis em `pt-BR`, mobile-first (`390px+`), seguindo os token
          - Cabeçalho com título, data/hora, ministro(s) escalado(s), badge `Você ministra neste culto` / `Somente consulta` e botão **Copiar p/ WhatsApp** (1 clique).
          - Lista ordenada de canções do culto exibindo: número de ordem, título, artista, **primeira frase** (quando preenchida), badge de **Tom** (`musicalKey`), ministro da música, observação do item, botões rápidos para abrir **Cifra**, **Referência** e **Ver letra** (`SongLyricsSheet`), além de **badge de alerta não-bloqueante** caso a música tenha repetição nos últimos/próximos 30 dias.
          - Para quem tem `canEdit`: botões **Adicionar música** (`RepertoireItemSheet`), **Subir / Descer** (`reorder`), **Editar tom/obs** e **Remover**.
-         - `RepertoireItemSheet`: busca por título, artista ou **primeira frase**, filtro por tag temática, indicador visual de repetição recente (30 dias) direto na lista de escolha, seletor de ministro (auto-preenchido quando há 1 ministro no culto) e **seletor de tom pré-preenchido** pela memória do ministro (com selo explicativo: *"Tom habitual de `<Ministro>`"*, *"Tom padrão da música"* ou *"Tom frequente"*).
+         - `RepertoireItemSheet`: busca por título, artista ou **primeira frase**, filtro por tag temática, indicador visual de repetição recente (30 dias) direto na lista de escolha, seletor de ministro (auto-preenchido quando há 1 ministro no culto) e **seletor de tom pré-preenchido** pela memória do ministro (com selo explicativo: _"Tom habitual de `<Ministro>`"_, _"Tom padrão da música"_ ou _"Tom frequente"_).
      - **Aba 2 — Catálogo de Músicas:**
        - Busca por título, artista ou **primeira frase**, filtro por **Tag temática**, filtro por **Tom** e (para `canManage`) filtro **Ativas / Arquivadas / Todas**.
        - Botões **Gerenciar tags** (líderes) e **Nova música** (líderes e ministros ativos).

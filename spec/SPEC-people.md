@@ -173,6 +173,7 @@ model Person {
 ```
 
 Relações inversas adicionadas sem alterar tabelas existentes:
+
 - Em `Church`: `people Person[]`
 - Em `User`: `people Person[]`
 
@@ -189,7 +190,7 @@ Relações inversas adicionadas sem alterar tabelas existentes:
    - Strings vazias ou apenas espaços em campos opcionais (`displayName`, `email`, `phone`, `notes`) são normalizadas para `null` na validação Zod para nunca gravar `""` no banco.
 3. **Índices de consulta e FK:**
    - Índice composto `(church_id, is_active, full_name)` cobre filtragem por igreja, filtro por status ativo/inativo e ordenação alfabética.
-   - Índice explícito em `user_id` garante `JOIN`s e `ON DELETE SET NULL` sem *sequential scan*.
+   - Índice explícito em `user_id` garante `JOIN`s e `ON DELETE SET NULL` sem _sequential scan_.
 4. **Integridade referencial segura:**
    - `church_id` usa `ON DELETE RESTRICT`.
    - `user_id` usa `ON DELETE SET NULL` para que eventual remoção de uma conta de autenticação nunca apague o histórico de pessoa/escalas.
@@ -219,16 +220,16 @@ Relações inversas adicionadas sem alterar tabelas existentes:
 
 Todas as rotas exigem autenticação via `JwtAuthGuard` global e autorização via `RolesGuard` contra `church_memberships`. As rotas estáticas `/me` e `/linkable-users` devem ser declaradas antes de `/:id` no controller.
 
-| Método | Rota | Acesso | Status Sucesso | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/people/me` | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK` | Retorna `{ person: MyPersonProfileDto \| null }` do usuário autenticado na igreja atual (com auto-vínculo idempotente por e-mail). Nunca retorna `notes`. |
-| `POST` | `/api/v1/people/me` | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `201 Created` | Cria o próprio cadastro de `Person` (`fullName`, `displayName`, `phone`, `gender`) vinculado à conta atual e herdando `email` normalizado do login (ou vincula atomicamente caso haja `Person` ativa sem vínculo com o mesmo e-mail). Retorna `409 CONFLICT` se já houver cadastro vinculado ou cadastro inativo com o mesmo e-mail. Nunca retorna `notes`. |
-| `PATCH` | `/api/v1/people/me` | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK` | Atualiza `fullName`, `displayName`, `phone` e/ou `gender` da própria `Person` vinculada. Retorna `404 NOT_FOUND` se não houver pessoa vinculada e `403 FORBIDDEN` se a pessoa estiver inativa (`isActive = false`). |
-| `GET` | `/api/v1/people/linkable-users` | `ADMIN`, `LEADER` | `200 OK` | Retorna `{ data: LinkableUserDto[] }` com usuários ativos da igreja atual ainda não vinculados a nenhuma `Person` (suporta `?search=` e `?includeUserId=<uuid>` para manter a conta atual selecionável na edição). |
-| `GET` | `/api/v1/people` | `ADMIN`, `LEADER` | `200 OK` | Lista paginada (`PaginatedResponse<PersonDto>`) da igreja atual ordenada por `fullName ASC`, com filtros `?page`, `?pageSize`, `?search`, `?gender`, `?isActive`, `?hasUser`. |
-| `POST` | `/api/v1/people` | `ADMIN`, `LEADER` | `201 Created` | Cria pessoa na igreja atual e retorna `PersonDto`. Retorna `409 CONFLICT` para e-mail duplicado na igreja ou conta já vinculada; `404 NOT_FOUND` para `userId` inexistente na igreja; `422 VALIDATION_ERROR` para entrada inválida. |
-| `GET` | `/api/v1/people/:id` | `ADMIN`, `LEADER` | `200 OK` | Retorna `PersonDto` da igreja atual (`404 NOT_FOUND` se inexistente ou de outra igreja; `422 VALIDATION_ERROR` se `:id` não for UUID válido). |
-| `PATCH` | `/api/v1/people/:id` | `ADMIN`, `LEADER` | `200 OK` | Atualização parcial (`fullName`, `displayName`, `gender`, `email`, `phone`, `notes`, `isActive`, `userId`). Mesmas garantias de conflito/isolamento de `POST`. |
+| Método  | Rota                            | Acesso                                    | Status Sucesso | Descrição                                                                                                                                                                                                                                                                                                                                                   |
+| ------- | ------------------------------- | ----------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`   | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`       | Retorna `{ person: MyPersonProfileDto \| null }` do usuário autenticado na igreja atual (com auto-vínculo idempotente por e-mail). Nunca retorna `notes`.                                                                                                                                                                                                   |
+| `POST`  | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `201 Created`  | Cria o próprio cadastro de `Person` (`fullName`, `displayName`, `phone`, `gender`) vinculado à conta atual e herdando `email` normalizado do login (ou vincula atomicamente caso haja `Person` ativa sem vínculo com o mesmo e-mail). Retorna `409 CONFLICT` se já houver cadastro vinculado ou cadastro inativo com o mesmo e-mail. Nunca retorna `notes`. |
+| `PATCH` | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`       | Atualiza `fullName`, `displayName`, `phone` e/ou `gender` da própria `Person` vinculada. Retorna `404 NOT_FOUND` se não houver pessoa vinculada e `403 FORBIDDEN` se a pessoa estiver inativa (`isActive = false`).                                                                                                                                         |
+| `GET`   | `/api/v1/people/linkable-users` | `ADMIN`, `LEADER`                         | `200 OK`       | Retorna `{ data: LinkableUserDto[] }` com usuários ativos da igreja atual ainda não vinculados a nenhuma `Person` (suporta `?search=` e `?includeUserId=<uuid>` para manter a conta atual selecionável na edição).                                                                                                                                          |
+| `GET`   | `/api/v1/people`                | `ADMIN`, `LEADER`                         | `200 OK`       | Lista paginada (`PaginatedResponse<PersonDto>`) da igreja atual ordenada por `fullName ASC`, com filtros `?page`, `?pageSize`, `?search`, `?gender`, `?isActive`, `?hasUser`.                                                                                                                                                                               |
+| `POST`  | `/api/v1/people`                | `ADMIN`, `LEADER`                         | `201 Created`  | Cria pessoa na igreja atual e retorna `PersonDto`. Retorna `409 CONFLICT` para e-mail duplicado na igreja ou conta já vinculada; `404 NOT_FOUND` para `userId` inexistente na igreja; `422 VALIDATION_ERROR` para entrada inválida.                                                                                                                         |
+| `GET`   | `/api/v1/people/:id`            | `ADMIN`, `LEADER`                         | `200 OK`       | Retorna `PersonDto` da igreja atual (`404 NOT_FOUND` se inexistente ou de outra igreja; `422 VALIDATION_ERROR` se `:id` não for UUID válido).                                                                                                                                                                                                               |
+| `PATCH` | `/api/v1/people/:id`            | `ADMIN`, `LEADER`                         | `200 OK`       | Atualização parcial (`fullName`, `displayName`, `gender`, `email`, `phone`, `notes`, `isActive`, `userId`). Mesmas garantias de conflito/isolamento de `POST`.                                                                                                                                                                                              |
 
 ### Contratos Compartilhados (`packages/shared/src/people.ts`)
 

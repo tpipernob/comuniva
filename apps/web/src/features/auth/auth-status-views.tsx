@@ -9,7 +9,9 @@ export interface AuthLoadingScreenProps {
   message?: string;
 }
 
-export function AuthLoadingScreen({ message = 'Verificando sua sessão...' }: AuthLoadingScreenProps) {
+export function AuthLoadingScreen({
+  message = 'Verificando sua sessão...',
+}: AuthLoadingScreenProps) {
   const [showWakeHint, setShowWakeHint] = useState(false);
 
   useEffect(() => {

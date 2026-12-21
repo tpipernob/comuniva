@@ -21,7 +21,7 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
 ### Histórias de Usuário & Critérios de Aceitação
 
 1. **Configuração de salas e equipe pela liderança do infantil (`ADMIN`, `LEADER` global ou `KidsTeamRole.LEADER`):**
-   - Quero criar, editar, ordenar, desativar/reativar salas com faixa etária (`minAgeYears`..`maxAgeYears`) e capacidade informativa opcional, além de poder carregar 4 presets sugeridos idempotentes (*Berçário 0–2*, *Jardim 3–5*, *Primários 6–8*, *Juniores 9–11*).
+   - Quero criar, editar, ordenar, desativar/reativar salas com faixa etária (`minAgeYears`..`maxAgeYears`) e capacidade informativa opcional, além de poder carregar 4 presets sugeridos idempotentes (_Berçário 0–2_, _Jardim 3–5_, _Primários 6–8_, _Juniores 9–11_).
    - Quero gerenciar a equipe do Ministério Infantil vinculando pessoas da igreja nos papéis `LEADER`, `VOLUNTEER` ou `MEDIA`.
    - Como líder do infantil (mesmo com papel global `MEMBER`), quero poder vincular um 2º responsável (ex.: cônjuge/avô) a uma criança da igreja delegando para a fachada de `PeopleService`.
 
@@ -34,7 +34,7 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
    - Nunca visualizo `internalNotes` da equipe nem consigo ler/editar cuidados de filhos de outras famílias (`404 NOT_FOUND`).
 
 4. **Check-in de cadastrados e cadastro expresso de visitantes no domingo (`canOperateKids`):**
-   - Quero abrir uma sessão de culto (ex.: *"Culto de Domingo — Manhã"*, data `AAAA-MM-DD`), buscar famílias cadastradas por nome da criança, nome do responsável ou telefone, ver a sala sugerida automaticamente pela idade + destaque de alergias e confirmar check-in em poucos toques.
+   - Quero abrir uma sessão de culto (ex.: _"Culto de Domingo — Manhã"_, data `AAAA-MM-DD`), buscar famílias cadastradas por nome da criança, nome do responsável ou telefone, ver a sala sugerida automaticamente pela idade + destaque de alergias e confirmar check-in em poucos toques.
    - Para uma família visitante (ou ainda sem cadastro), quero concluir um **Check-in Expresso de Visitante** em 1 formulário rápido (criança, data de nascimento ou idade aproximada, alergias/cuidados, responsável + telefone/WhatsApp, sala) que cria criança (`affiliation: VISITOR` por padrão), responsável, vínculo familiar, perfil de cuidados e check-in na mesma transação — sem exigir conta de login.
    - Cada check-in gera um código sequencial curto único na sessão (`01`, `02`, `03`...) e apresenta na confirmação o código destacado + botão gratuito **Enviar no WhatsApp** (`https://wa.me/...`) e **Copiar mensagem**.
    - Não é permitido realizar dois check-ins ativos simultâneos (`CHECKED_IN`) da mesma criança na mesma sessão (`409 CONFLICT`).
@@ -45,7 +45,7 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
    - Ao encerrar a sessão do culto, o sistema alerta se ainda houver crianças sem retirada registrada (exigindo confirmação explícita `forceCloseWithActiveCheckins: true`) e mantém o histórico resumido por culto e por sala (total, cadastrados vs. visitantes).
 
 6. **Disparo de avisos pelas salas e Central de Avisos web (`/kids/alerts`):**
-   - Como voluntária da sala, quero clicar em **Chamar pais** no cartão da criança presente, escolher opcionalmente um motivo interno (*Choro*, *Fralda/Banheiro*, *Alimentação*, *Saúde/Urgência*, *Outro*) e disparar um aviso `PENDING`.
+   - Como voluntária da sala, quero clicar em **Chamar pais** no cartão da criança presente, escolher opcionalmente um motivo interno (_Choro_, _Fralda/Banheiro_, _Alimentação_, _Saúde/Urgência_, _Outro_) e disparar um aviso `PENDING`.
    - O `displayMessage` salvo no alerta segue rigorosamente o `alertDisplayMode` vigente da igreja e **nunca** inclui o motivo interno nem o sobrenome da criança.
    - Cliques duplos acidentais no mesmo check-in enquanto houver alerta `PENDING` ou alerta `DISPLAYED` disparado há menos de `30` segundos são bloqueados com `409 CONFLICT` (`ALERT_COOLDOWN_ACTIVE`).
    - Como operador da mídia (`MEDIA`, `VOLUNTEER`, `LEADER` ou `ADMIN`), quero abrir `/kids/alerts` no PC da projeção para acompanhar avisos em tempo real (polling automático leve + alerta visual e som opcional ativável pelo operador), copiar o texto pronto em 1 clique, marcar como **Exibido** (`DISPLAYED`) e **Atendido** (`RESOLVED`). Usuários com papel `MEDIA` recebem apenas dados públicos de projeção (`displayMessage`, `roomName`, `pickupCode`, `status`, horários) sem acesso a alergias, notas médicas, motivo interno ou telefones.
@@ -54,7 +54,7 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
 
 ## Tech Stack
 
-Herda integralmente a stack do monorepo (`NestJS 11`, `Prisma ORM`, `PostgreSQL / Supabase`, `React 19`, `Vite`, `Tailwind CSS v4`, `shadcn/ui`, `TanStack Query v5`, `Zod`, `Jest + Supertest`, `Vitest + RTL`), sem novas dependências de runtime. *(O som opcional da Central de Avisos usa Web Audio API nativa do navegador, sem bibliotecas externas.)*
+Herda integralmente a stack do monorepo (`NestJS 11`, `Prisma ORM`, `PostgreSQL / Supabase`, `React 19`, `Vite`, `Tailwind CSS v4`, `shadcn/ui`, `TanStack Query v5`, `Zod`, `Jest + Supertest`, `Vitest + RTL`), sem novas dependências de runtime. _(O som opcional da Central de Avisos usa Web Audio API nativa do navegador, sem bibliotecas externas.)_
 
 ---
 
@@ -400,37 +400,37 @@ model KidsParentAlert {
 
 Controlador omite `@Roles(...)` a nível de classe para suportar RBAC híbrido (`KidsTeamRole` + pais em `/me/children/*`); apenas `PATCH /api/v1/kids/settings` aplica `@Roles(ChurchRole.ADMIN)`. Rotas estáticas são declaradas antes de segmentos dinâmicos.
 
-| Método | Rota | Acesso | Status | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/kids/me/access` | Autenticado | `200` | Retorna permissões efetivas do ator no módulo (`canManageKids`, `canOperateKids`, `canViewAlerts`, `canEditAlertSettings`, `role`). |
-| `GET` | `/api/v1/kids/me/children/care` | Autenticado | `200` | Lista alergias/cuidados dos próprios filhos vinculados ao ator (sem `internalNotes`). |
-| `PUT` | `/api/v1/kids/me/children/:childPersonId/care` | Autenticado (responsável vinculado) | `200` | Atualiza apenas `allergies`, `medicalNotes`, `specialNeeds` do próprio filho (`404` se não vinculado, `403` se inativo). |
-| `GET` | `/api/v1/kids/settings` | `canOperateKids` \| `canViewAlerts` \| `ADMIN` | `200` | Retorna configuração de avisos da igreja (ou valores padrão). |
-| `PATCH` | `/api/v1/kids/settings` | `ADMIN` | `200` | Atualiza `alertDisplayMode`, `alertPrefix`, `alertDefaultDurationSeconds`. |
-| `GET` | `/api/v1/kids/team` | `canManageKids` | `200` | Lista membros da equipe do infantil e pessoas ativas vinculáveis. |
-| `POST` | `/api/v1/kids/team` | `canManageKids` | `201` | Adiciona `Person` à equipe (`LEADER` \| `VOLUNTEER` \| `MEDIA`). |
-| `PATCH` | `/api/v1/kids/team/:id` | `canManageKids` | `200` | Atualiza papel, status ativo ou notas da equipe. |
-| `GET` | `/api/v1/kids/rooms` | `canOperateKids` \| `canViewAlerts` | `200` | Lista salas configuradas da igreja ordenadas por `displayOrder`, `minAgeYears`, `name`. |
-| `POST` | `/api/v1/kids/rooms/seed-defaults` | `canManageKids` | `200` | Cria idempotentemente as 4 salas padrão (Berçário, Jardim, Primários, Juniores). |
-| `POST` | `/api/v1/kids/rooms` | `canManageKids` | `201` | Cria sala configurável. |
-| `PATCH` | `/api/v1/kids/rooms/:id` | `canManageKids` | `200` | Edita nome, faixa etária, ordem, capacidade ou status ativo. |
-| `GET` | `/api/v1/kids/children` | `canOperateKids` | `200` | Busca crianças/famílias por nome da criança, nome do responsável ou telefone, retornando idade, responsáveis, alergias/cuidados e sala sugerida. |
-| `PUT` | `/api/v1/kids/children/:childPersonId/profile` | `canOperateKids` | `200` | Cria/atualiza `KidsChildProfile` completo (inclui `defaultRoomId` e `internalNotes`). |
-| `POST` | `/api/v1/kids/children/:childPersonId/guardians` | `canManageKids` | `201` | Permite ao líder do infantil vincular um 2º responsável via fachada `PeopleService.linkGuardianInChurch`. |
-| `GET` | `/api/v1/kids/sessions` | `canOperateKids` \| `canViewAlerts` | `200` | Lista sessões de culto com resumo (presentes, retirados, total, visitantes). |
-| `POST` | `/api/v1/kids/sessions` | `canOperateKids` | `201` | Abre nova sessão de culto (`title`, `sessionDate`, `startTime?`, `notes?`). |
-| `GET` | `/api/v1/kids/sessions/:sessionId` | `canOperateKids` | `200` | Detalhe completo da sessão: salas + check-ins com alergias/cuidados, responsáveis autorizados e alertas ativos. |
-| `PATCH` | `/api/v1/kids/sessions/:sessionId/close` | `canOperateKids` | `200` | Encerra sessão (`409` se houver `CHECKED_IN` sem `forceCloseWithActiveCheckins: true`). |
-| `POST` | `/api/v1/kids/sessions/:sessionId/checkins` | `canOperateKids` | `201` | Realiza check-in de criança cadastrada gerando `pickupCode` sequencial atomicamente. |
-| `POST` | `/api/v1/kids/sessions/:sessionId/quick-visitor-checkin` | `canOperateKids` | `201` | Cadastro expresso + check-in em 1 transação (cria criança, responsável, vínculo familiar, cuidados e check-in). |
-| `PATCH` | `/api/v1/kids/checkins/:checkinId/room` | `canOperateKids` | `200` | Move criança `CHECKED_IN` para outra sala ativa da igreja. |
-| `POST` | `/api/v1/kids/checkins/:checkinId/checkout` | `canOperateKids` | `200` | Registra retirada segura e resolve automaticamente alertas ativos (`PENDING`/`DISPLAYED`) daquele check-in. |
-| `POST` | `/api/v1/kids/checkins/:checkinId/cancel` | `canOperateKids` | `200` | Cancela check-in equivocado e cancela alertas ativos daquele check-in. |
-| `POST` | `/api/v1/kids/checkins/:checkinId/alerts` | `canOperateKids` | `201` | Dispara aviso para o telão (aplica `alertDisplayMode` + cooldown de 30s → `409 ALERT_COOLDOWN_ACTIVE`). |
-| `GET` | `/api/v1/kids/alerts` | `canOperateKids` \| `canViewAlerts` | `200` | Lista avisos (`?sessionId=`, `?status=ACTIVE\|ALL`). Para papel `MEDIA`, omite `reason`, `internalNote` e dados sensíveis da família. |
-| `PATCH` | `/api/v1/kids/alerts/:alertId/display` | `canOperateKids` \| `canViewAlerts` | `200` | Marca aviso como `DISPLAYED` (`displayedBySource: 'WEB_OPERATOR'`). |
-| `PATCH` | `/api/v1/kids/alerts/:alertId/resolve` | `canOperateKids` \| `canViewAlerts` | `200` | Marca aviso como `RESOLVED`. |
-| `PATCH` | `/api/v1/kids/alerts/:alertId/cancel` | `canOperateKids` | `200` | Cancela aviso `PENDING`/`DISPLAYED`. |
+| Método  | Rota                                                     | Acesso                                         | Status | Descrição                                                                                                                                        |
+| ------- | -------------------------------------------------------- | ---------------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET`   | `/api/v1/kids/me/access`                                 | Autenticado                                    | `200`  | Retorna permissões efetivas do ator no módulo (`canManageKids`, `canOperateKids`, `canViewAlerts`, `canEditAlertSettings`, `role`).              |
+| `GET`   | `/api/v1/kids/me/children/care`                          | Autenticado                                    | `200`  | Lista alergias/cuidados dos próprios filhos vinculados ao ator (sem `internalNotes`).                                                            |
+| `PUT`   | `/api/v1/kids/me/children/:childPersonId/care`           | Autenticado (responsável vinculado)            | `200`  | Atualiza apenas `allergies`, `medicalNotes`, `specialNeeds` do próprio filho (`404` se não vinculado, `403` se inativo).                         |
+| `GET`   | `/api/v1/kids/settings`                                  | `canOperateKids` \| `canViewAlerts` \| `ADMIN` | `200`  | Retorna configuração de avisos da igreja (ou valores padrão).                                                                                    |
+| `PATCH` | `/api/v1/kids/settings`                                  | `ADMIN`                                        | `200`  | Atualiza `alertDisplayMode`, `alertPrefix`, `alertDefaultDurationSeconds`.                                                                       |
+| `GET`   | `/api/v1/kids/team`                                      | `canManageKids`                                | `200`  | Lista membros da equipe do infantil e pessoas ativas vinculáveis.                                                                                |
+| `POST`  | `/api/v1/kids/team`                                      | `canManageKids`                                | `201`  | Adiciona `Person` à equipe (`LEADER` \| `VOLUNTEER` \| `MEDIA`).                                                                                 |
+| `PATCH` | `/api/v1/kids/team/:id`                                  | `canManageKids`                                | `200`  | Atualiza papel, status ativo ou notas da equipe.                                                                                                 |
+| `GET`   | `/api/v1/kids/rooms`                                     | `canOperateKids` \| `canViewAlerts`            | `200`  | Lista salas configuradas da igreja ordenadas por `displayOrder`, `minAgeYears`, `name`.                                                          |
+| `POST`  | `/api/v1/kids/rooms/seed-defaults`                       | `canManageKids`                                | `200`  | Cria idempotentemente as 4 salas padrão (Berçário, Jardim, Primários, Juniores).                                                                 |
+| `POST`  | `/api/v1/kids/rooms`                                     | `canManageKids`                                | `201`  | Cria sala configurável.                                                                                                                          |
+| `PATCH` | `/api/v1/kids/rooms/:id`                                 | `canManageKids`                                | `200`  | Edita nome, faixa etária, ordem, capacidade ou status ativo.                                                                                     |
+| `GET`   | `/api/v1/kids/children`                                  | `canOperateKids`                               | `200`  | Busca crianças/famílias por nome da criança, nome do responsável ou telefone, retornando idade, responsáveis, alergias/cuidados e sala sugerida. |
+| `PUT`   | `/api/v1/kids/children/:childPersonId/profile`           | `canOperateKids`                               | `200`  | Cria/atualiza `KidsChildProfile` completo (inclui `defaultRoomId` e `internalNotes`).                                                            |
+| `POST`  | `/api/v1/kids/children/:childPersonId/guardians`         | `canManageKids`                                | `201`  | Permite ao líder do infantil vincular um 2º responsável via fachada `PeopleService.linkGuardianInChurch`.                                        |
+| `GET`   | `/api/v1/kids/sessions`                                  | `canOperateKids` \| `canViewAlerts`            | `200`  | Lista sessões de culto com resumo (presentes, retirados, total, visitantes).                                                                     |
+| `POST`  | `/api/v1/kids/sessions`                                  | `canOperateKids`                               | `201`  | Abre nova sessão de culto (`title`, `sessionDate`, `startTime?`, `notes?`).                                                                      |
+| `GET`   | `/api/v1/kids/sessions/:sessionId`                       | `canOperateKids`                               | `200`  | Detalhe completo da sessão: salas + check-ins com alergias/cuidados, responsáveis autorizados e alertas ativos.                                  |
+| `PATCH` | `/api/v1/kids/sessions/:sessionId/close`                 | `canOperateKids`                               | `200`  | Encerra sessão (`409` se houver `CHECKED_IN` sem `forceCloseWithActiveCheckins: true`).                                                          |
+| `POST`  | `/api/v1/kids/sessions/:sessionId/checkins`              | `canOperateKids`                               | `201`  | Realiza check-in de criança cadastrada gerando `pickupCode` sequencial atomicamente.                                                             |
+| `POST`  | `/api/v1/kids/sessions/:sessionId/quick-visitor-checkin` | `canOperateKids`                               | `201`  | Cadastro expresso + check-in em 1 transação (cria criança, responsável, vínculo familiar, cuidados e check-in).                                  |
+| `PATCH` | `/api/v1/kids/checkins/:checkinId/room`                  | `canOperateKids`                               | `200`  | Move criança `CHECKED_IN` para outra sala ativa da igreja.                                                                                       |
+| `POST`  | `/api/v1/kids/checkins/:checkinId/checkout`              | `canOperateKids`                               | `200`  | Registra retirada segura e resolve automaticamente alertas ativos (`PENDING`/`DISPLAYED`) daquele check-in.                                      |
+| `POST`  | `/api/v1/kids/checkins/:checkinId/cancel`                | `canOperateKids`                               | `200`  | Cancela check-in equivocado e cancela alertas ativos daquele check-in.                                                                           |
+| `POST`  | `/api/v1/kids/checkins/:checkinId/alerts`                | `canOperateKids`                               | `201`  | Dispara aviso para o telão (aplica `alertDisplayMode` + cooldown de 30s → `409 ALERT_COOLDOWN_ACTIVE`).                                          |
+| `GET`   | `/api/v1/kids/alerts`                                    | `canOperateKids` \| `canViewAlerts`            | `200`  | Lista avisos (`?sessionId=`, `?status=ACTIVE\|ALL`). Para papel `MEDIA`, omite `reason`, `internalNote` e dados sensíveis da família.            |
+| `PATCH` | `/api/v1/kids/alerts/:alertId/display`                   | `canOperateKids` \| `canViewAlerts`            | `200`  | Marca aviso como `DISPLAYED` (`displayedBySource: 'WEB_OPERATOR'`).                                                                              |
+| `PATCH` | `/api/v1/kids/alerts/:alertId/resolve`                   | `canOperateKids` \| `canViewAlerts`            | `200`  | Marca aviso como `RESOLVED`.                                                                                                                     |
+| `PATCH` | `/api/v1/kids/alerts/:alertId/cancel`                    | `canOperateKids`                               | `200`  | Cancela aviso `PENDING`/`DISPLAYED`.                                                                                                             |
 
 ### Helpers Puros Compartilhados (`packages/shared/src/kids-checkin.ts`)
 

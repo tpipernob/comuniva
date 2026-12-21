@@ -24,8 +24,7 @@ export function AuthCallbackPage() {
   const hashParams = useMemo(() => parseHashParams(location.hash), [location.hash]);
   const hasHashToken = Boolean(
     hashParams.get('access_token') ||
-      (typeof window !== 'undefined' &&
-        parseHashParams(window.location.hash).get('access_token')),
+    (typeof window !== 'undefined' && parseHashParams(window.location.hash).get('access_token')),
   );
 
   const urlError = searchParams.get('error') ?? hashParams.get('error');
@@ -131,7 +130,10 @@ export function AuthCallbackPage() {
     return <AuthErrorCard onSignedOut={() => navigate('/login', { replace: true })} />;
   }
 
-  if (status === 'unauthenticated' && (( !code && !hasHashToken && !isExchanging ) || fallbackToLogin)) {
+  if (
+    status === 'unauthenticated' &&
+    ((!code && !hasHashToken && !isExchanging) || fallbackToLogin)
+  ) {
     return <Navigate to="/login" replace />;
   }
 

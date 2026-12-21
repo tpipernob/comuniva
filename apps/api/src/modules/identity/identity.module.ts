@@ -6,10 +6,7 @@ import { AuthController } from './auth.controller';
 import { ChurchesController } from './churches.controller';
 import { HealthController } from './health.controller';
 import { IdentityService } from './identity.service';
-import {
-  AUTH_TOKEN_VERIFIER,
-  IDENTITY_CONTEXT_RESOLVER,
-} from './ports/auth-token-verifier.port';
+import { AUTH_TOKEN_VERIFIER, IDENTITY_CONTEXT_RESOLVER } from './ports/auth-token-verifier.port';
 
 @Module({
   controllers: [HealthController, AuthController, ChurchesController],

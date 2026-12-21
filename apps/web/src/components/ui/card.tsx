@@ -20,7 +20,10 @@ export type CardTitleProps = HTMLAttributes<HTMLHeadingElement> & {
 
 export function CardTitle({ as: Heading = 'h1', className, ...props }: CardTitleProps) {
   return (
-    <Heading className={cn('text-xl font-semibold tracking-tight text-ink', className)} {...props} />
+    <Heading
+      className={cn('text-xl font-semibold tracking-tight text-ink', className)}
+      {...props}
+    />
   );
 }
 

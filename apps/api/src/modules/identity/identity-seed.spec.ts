@@ -29,7 +29,9 @@ function createMockSeedPrisma(): {
   const prisma: SeedPrismaClient = {
     church: { upsert: churchUpsert } as unknown as SeedPrismaClient['church'],
     user: { upsert: userUpsert } as unknown as SeedPrismaClient['user'],
-    churchMembership: { upsert: membershipUpsert } as unknown as SeedPrismaClient['churchMembership'],
+    churchMembership: {
+      upsert: membershipUpsert,
+    } as unknown as SeedPrismaClient['churchMembership'],
   };
 
   return { prisma, churchUpsert, userUpsert, membershipUpsert };

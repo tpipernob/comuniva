@@ -20,7 +20,7 @@ Micro-agente leve para Windows (Node.js 22+ LTS, `fetch` nativo, zero dependênc
 ## Passo 2 — Criar a ponte no Comuniva
 
 1. Acesse o Comuniva como **ADMIN** em **Infantil → Configuração → Integração Holyrics**.
-2. Clique em **Nova ponte** (ex.: *"PC Projeção — Auditório Principal"*).
+2. Clique em **Nova ponte** (ex.: _"PC Projeção — Auditório Principal"_).
 3. Copie o **token (`cmv_brg_...`)** exibido **uma única vez** (ele não poderá ser visto novamente — apenas seu hash SHA-256 é salvo no banco).
 
 ## Passo 3 — Configurar o arquivo `.env`
@@ -58,6 +58,7 @@ node --env-file-if-exists=.env dist\index.js
 ## Fallback garantido
 
 Se o computador da projeção estiver desligado ou o Holyrics fechado:
+
 - A ponte **não confirma (`ack`)** o aviso.
 - O banner em `/kids/alerts` mostra **Offline** ou **Holyrics inacessível**.
 - Os avisos permanecem **Pendentes** na **Central de Avisos** web para leitura e ação manual do operador.

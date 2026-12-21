@@ -16,9 +16,7 @@ const OtpSchema = z
   .string()
   .transform((value) => value.replace(/\s+/g, ''))
   .pipe(
-    z
-      .string()
-      .regex(/^\d{6,10}$/, 'Digite o código numérico enviado por e-mail (6 a 10 dígitos).'),
+    z.string().regex(/^\d{6,10}$/, 'Digite o código numérico enviado por e-mail (6 a 10 dígitos).'),
   );
 
 function GoogleIcon() {
@@ -218,7 +216,11 @@ export function LoginPage() {
           </div>
 
           {!sentEmail ? (
-            <form noValidate onSubmit={(event) => void handleEmailSubmit(event)} className="flex flex-col gap-3">
+            <form
+              noValidate
+              onSubmit={(event) => void handleEmailSubmit(event)}
+              className="flex flex-col gap-3"
+            >
               <div className="flex flex-col gap-1.5">
                 <label htmlFor="login-email" className="text-sm font-medium text-ink">
                   E-mail
@@ -242,13 +244,23 @@ export function LoginPage() {
                   }}
                 />
                 {emailError ? (
-                  <p id="login-email-error" role="alert" className="text-xs font-medium text-danger">
+                  <p
+                    id="login-email-error"
+                    role="alert"
+                    className="text-xs font-medium text-danger"
+                  >
                     {emailError}
                   </p>
                 ) : null}
               </div>
 
-              <Button type="submit" variant="outline" size="lg" className="w-full" disabled={isBusy}>
+              <Button
+                type="submit"
+                variant="outline"
+                size="lg"
+                className="w-full"
+                disabled={isBusy}
+              >
                 {isEmailSubmitting ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -301,13 +313,23 @@ export function LoginPage() {
                     }}
                   />
                   {otpError ? (
-                    <p id="login-otp-error" role="alert" className="text-xs font-medium text-danger">
+                    <p
+                      id="login-otp-error"
+                      role="alert"
+                      className="text-xs font-medium text-danger"
+                    >
                       {otpError}
                     </p>
                   ) : null}
                 </div>
 
-                <Button type="submit" variant="primary" size="lg" className="w-full" disabled={isBusy}>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  disabled={isBusy}
+                >
                   {isOtpSubmitting ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

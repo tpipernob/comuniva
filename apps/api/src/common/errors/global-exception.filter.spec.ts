@@ -1,4 +1,10 @@
-import { ArgumentsHost, ForbiddenException, HttpStatus, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import {
+  ArgumentsHost,
+  ForbiddenException,
+  HttpStatus,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ErrorCode } from '@comuniva/shared';
 import { AppException } from './app.exception';
 import { GlobalExceptionFilter } from './global-exception.filter';

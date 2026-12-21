@@ -15,9 +15,7 @@ export function PrivacyPolicyPage() {
             </span>
             <div>
               <CardTitle>Política de Privacidade</CardTitle>
-              <CardDescription>
-                Comuniva — Igreja Missionária de Paranavaí
-              </CardDescription>
+              <CardDescription>Comuniva — Igreja Missionária de Paranavaí</CardDescription>
             </div>
           </div>
         </CardHeader>
@@ -37,9 +35,9 @@ export function PrivacyPolicyPage() {
             </p>
             <ul className="list-disc space-y-1 pl-5 text-muted">
               <li>
-                <span className="font-medium text-ink">Autenticação:</span> nome, endereço de
-                e-mail e foto de perfil (quando fornecida pelo login com Google ou informada via
-                Magic Link/OTP).
+                <span className="font-medium text-ink">Autenticação:</span> nome, endereço de e-mail
+                e foto de perfil (quando fornecida pelo login com Google ou informada via Magic
+                Link/OTP).
               </li>
               <li>
                 <span className="font-medium text-ink">Perfil e ministério:</span> apelido de

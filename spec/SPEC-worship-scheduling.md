@@ -17,7 +17,7 @@ O módulo consome exclusivamente a fronteira pública de `WorshipTeamModule` (`W
 
 1. **Gestão mensal de cultos, prazo visual e vagas padrão:**
    - Como gerente do ministério de louvor (`ChurchRole.ADMIN`/`LEADER` global ou `WorshipTeamRole.LEADER` ativo), quero criar uma escala mensal única por `(churchId, year, month)` com prazo visual opcional (`constraintDeadlineAt`, apenas informativo — nunca bloqueia envios nem edições), observações gerais do mês (`notes`) e status `COLLECTING` (padrão) ou `PUBLISHED`.
-   - Quero gerar cultos em lote por **recorrência semanal** (ex.: Domingos 19:00, Domingos 09:30, Quartas 20:00) e/ou adicionar, editar e remover cultos avulsos (suportando **mais de um culto no mesmo dia**, ex.: Manhã e Noite), cada um contendo título, data (`YYYY-MM-DD` dentro de `year`/`month`), horário local (`HH:mm` no `church.timezone`) e observação do culto (`notes`, ex.: *"Santa Ceia"*, *"Ensaio às 17h30"*).
+   - Quero gerar cultos em lote por **recorrência semanal** (ex.: Domingos 19:00, Domingos 09:30, Quartas 20:00) e/ou adicionar, editar e remover cultos avulsos (suportando **mais de um culto no mesmo dia**, ex.: Manhã e Noite), cada um contendo título, data (`YYYY-MM-DD` dentro de `year`/`month`), horário local (`HH:mm` no `church.timezone`) e observação do culto (`notes`, ex.: _"Santa Ceia"_, _"Ensaio às 17h30"_).
    - Quero manter uma configuração reutilizável de **vagas padrão da igreja** (`worship_default_slots`), aplicada automaticamente a novos cultos (com opção de aplicar em lote aos cultos do mês ou copiar a configuração de vagas do mês anterior) e ajustável individualmente por culto.
    - **Regra de contagem de vagas Ministro vs. Vocais M/F:**
      - Funções de categoria `VOCAL` configuram quantidades por `WorshipSlotGender` (`MALE`, `FEMALE`, `ANY`), representando a **cota total de vozes daquele gênero no culto, incluindo quem estiver escalado como `MINISTER`**.
@@ -34,8 +34,8 @@ O módulo consome exclusivamente a fronteira pública de `WorshipTeamModule` (`W
      - `UNAVAILABLE_SERVICE` — Indisponibilidade / evitar um culto específico do mês (`serviceId`).
      - `MAX_SERVICES_PER_MONTH` — Limite máximo de **cultos distintos** no mês (`maxServices` inteiro `0..31`; um membro que acumula 2 funções simultâneas no mesmo culto conta como `1` culto).
      - `PAIR_WITH_MEMBER` — Vínculo com outro membro ativo da equipe (`targetTeamMemberId`), com **modo escolhível** (`pairMode`):
-       - `SYMMETRIC` (*"Sempre juntos"*): em cada culto do mês, ambos vão ou nenhum dos dois vai.
-       - `DEPENDENCY` (*"Só vou se X for"*): o dono da regra (`teamMemberId`) só pode ir a um culto se o colega (`targetTeamMemberId`) também estiver escalado naquele culto, mas o colega pode ser escalado sozinho.
+       - `SYMMETRIC` (_"Sempre juntos"_): em cada culto do mês, ambos vão ou nenhum dos dois vai.
+       - `DEPENDENCY` (_"Só vou se X for"_): o dono da regra (`teamMemberId`) só pode ir a um culto se o colega (`targetTeamMemberId`) também estiver escalado naquele culto, mas o colega pode ser escalado sozinho.
 
 3. **Motor determinístico e explicável em TypeScript puro (Opções A / B / C):**
    - Como gerente do louvor, quero rodar o solver determinístico (sem mutar o banco automaticamente) e receber até **3 opções distintas e explicáveis** (deduplicadas por assinatura canônica de atribuições — nunca devolvendo opções idênticas):
@@ -330,6 +330,7 @@ model WorshipServiceAssignment {
 ```
 
 Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
+
 - Em `Church`: `worshipDefaultSlots`, `worshipSchedules`, `worshipScheduleServices`, `worshipServiceSlots`, `worshipScheduleConstraints`, `worshipServiceAssignments`
 - Em `User`: `createdWorshipConstraints WorshipScheduleConstraint[] @relation("ConstraintCreatedByUser")`
 - Em `WorshipFunction`: `defaultSlots`, `serviceSlots`, `serviceAssignments`
@@ -338,6 +339,7 @@ Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
 ### Regras de Banco, Invariantes e Segurança (PostgreSQL / Supabase)
 
 1. **RLS obrigatório em todas as 6 tabelas novas:**
+
    ```sql
    ALTER TABLE "public"."worship_default_slots" ENABLE ROW LEVEL SECURITY;
    ALTER TABLE "public"."worship_schedules" ENABLE ROW LEVEL SECURITY;
@@ -346,6 +348,7 @@ Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
    ALTER TABLE "public"."worship_schedule_constraints" ENABLE ROW LEVEL SECURITY;
    ALTER TABLE "public"."worship_service_assignments" ENABLE ROW LEVEL SECURITY;
    ```
+
    sem políticas permissivas para `anon` ou `authenticated`.
 
 2. **Constraints `CHECK` de integridade estrutural na migration SQL:**
@@ -363,6 +366,7 @@ Relações inversas adicionadas sem alterar colunas ou tabelas existentes:
        - `PAIR_WITH_MEMBER` → `service_id IS NULL AND max_services IS NULL AND target_team_member_id IS NOT NULL AND target_team_member_id <> team_member_id AND pair_mode IS NOT NULL`
 
 3. **Índices únicos parciais anti-duplicidade em `worship_schedule_constraints`:**
+
    ```sql
    CREATE UNIQUE INDEX "worship_constraints_unavail_unique"
      ON "public"."worship_schedule_constraints" ("schedule_id", "team_member_id", "service_id")
@@ -401,28 +405,28 @@ Toda autorização consulta `WorshipTeamService.resolveActorAccess(actor)`:
 
 Todas as rotas exigem autenticação via `JwtAuthGuard` global.
 
-| Método | Rota | Acesso | Status | Descrição |
-|---|---|---|---|---|
-| `GET` | `/api/v1/worship-scheduling/default-slots` | `canManage` | `200 OK` | Lista vagas padrão ativas da igreja ordenadas pela ordem da função e gênero vocal. |
-| `PUT` | `/api/v1/worship-scheduling/default-slots` | `canManage` | `200 OK` | Substitui atomicamente as vagas padrão da igreja (`slots[]`), validando funções ativas e regra de gênero (`vocalGender = ANY` fora de `VOCAL`). |
-| `GET` | `/api/v1/worship-scheduling/schedules` | `canViewTeam` | `200 OK` | Lista escalas mensais da igreja (`?year=`), ordenadas por `year DESC, month DESC`, com contadores de cultos, restrições e vagas preenchidas (contadores de atribuições ocultados/zerados para não-gerentes quando `COLLECTING`). |
-| `POST` | `/api/v1/worship-scheduling/schedules` | `canManage` | `201 Created` | Cria escala mensal `(year, month, constraintDeadlineAt?, notes?)`; opcionalmente gera cultos iniciais por recorrência semanal (`recurrences[]`) e copia vagas padrão ou de um mês anterior (`slotSource`: `'DEFAULT' \| 'PREVIOUS_SCHEDULE' \| 'NONE'`). Retorna `409` se `(churchId, year, month)` já existir. |
-| `GET` | `/api/v1/worship-scheduling/schedules/:id` | `canViewTeam` | `200 OK` | Retorna detalhes completos do mês: `schedule`, `services` (com `slots` e `assignments` quando `canManage \|\| status === PUBLISHED`), `myConstraints` (ou `constraints` completas para gerente) e `diagnostics` (somente se `canManage \|\| status === PUBLISHED`). |
-| `PATCH` | `/api/v1/worship-scheduling/schedules/:id` | `canManage` | `200 OK` | Atualiza `status` (`COLLECTING` ↔ `PUBLISHED`, definindo/limpando `publishedAt`), `constraintDeadlineAt` e/ou `notes`. |
-| `DELETE` | `/api/v1/worship-scheduling/schedules/:id` | `canManage` | `200 OK` | Exclui uma escala em `COLLECTING` (`409 CONFLICT` se `status === PUBLISHED`, exigindo voltar para `COLLECTING` antes). |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/services` | `canManage` | `201 Created` | Adiciona culto avulso (`title`, `serviceDate`, `startTime`, `notes?`, `slots?`). Se `slots` omitido, aplica `worship_default_slots`. Valida `serviceDate` pertencente a `(year, month)`. |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/services/batch` | `canManage` | `201 Created` | Gera cultos em lote dentro do mês a partir de regras semanais (`weekday` `0..6`, `startTime`, `title`, `notes?`, `slots?`), ignorando ou evitando duplicata exata `(serviceDate, startTime, title)` se já existir. |
-| `PATCH` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId` | `canManage` | `200 OK` | Atualiza `title`, `serviceDate` (no mês), `startTime`, `notes` e/ou substitui `slots` do culto. Se `slots` mudar, recalcula e devolve `diagnostics` atualizado. |
-| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId` | `canManage` | `200 OK` | Remove culto do mês (cascateia `slots`, `assignments` e `UNAVAILABLE_SERVICE` daquele culto) e devolve `diagnostics` atualizado. |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/apply-default-slots` | `canManage` | `200 OK` | Aplica `worship_default_slots` (ou `sourceScheduleId`) aos cultos do mês (todos ou `serviceIds[]`), sem apagar atribuições manuais existentes. |
-| `GET` | `/api/v1/worship-scheduling/schedules/:id/constraints` | `canViewTeam` | `200 OK` | Gerente lista todas as restrições do mês (com filtros `?teamMemberId=`, `?type=`, `?severity=`); membro comum recebe exclusivamente suas próprias restrições (`teamMemberId === access.teamMemberId`). |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/constraints` | `canManage` ou próprio membro | `201 Created` | Cria restrição/preferência para `teamMemberId` (membro comum só pode enviar o próprio `teamMemberId`, `403` para terceiros). Valida `serviceId` no mesmo mês, `targetTeamMemberId` ativo na equipe (`!= teamMemberId`), e retorna `409` em duplicata. |
-| `PATCH` | `/api/v1/worship-scheduling/schedules/:id/constraints/:constraintId` | `canManage` ou dono | `200 OK` | Atualiza `severity`, `serviceId`, `maxServices`, `targetTeamMemberId`, `pairMode` e/ou `reason` (validando integridade por tipo). |
-| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/constraints/:constraintId` | `canManage` ou dono | `200 OK` | Remove a restrição/preferência. |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/generate` | `canManage` | `200 OK` | Executa o solver determinístico em memória com os cultos, vagas, elenco ativo e restrições atuais do mês, retornando `{ options: WorshipSolverOptionDto[] }` (1 a 3 opções `A`/`B`/`C` deduplicadas) sem mutar o banco. |
-| `PUT` | `/api/v1/worship-scheduling/schedules/:id/assignments` | `canManage` | `200 OK` | Substitui atomicamente em transação as atribuições do mês (ex.: ao aplicar opção `A`, `B` ou `C`, ou salvar edição em lote), validando pertencimento de `serviceId`, `functionId` e `teamMemberId` à igreja, e retorna `{ schedule, diagnostics }` com alertas não-bloqueantes. |
-| `POST` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments` | `canManage` | `201 Created` | Adiciona livremente 1 atribuição `(functionId, teamMemberId)` ao culto (`409` apenas se exatamente o mesmo par `(serviceId, functionId, teamMemberId)` já existir), retornando o culto e `diagnostics` atualizados (com alertas não-bloqueantes se houver conflito). |
-| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments/:assignmentId` | `canManage` | `200 OK` | Remove livremente uma atribuição do culto e retorna `diagnostics` atualizado. |
+| Método   | Rota                                                                                     | Acesso                        | Status        | Descrição                                                                                                                                                                                                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------- | ----------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/worship-scheduling/default-slots`                                               | `canManage`                   | `200 OK`      | Lista vagas padrão ativas da igreja ordenadas pela ordem da função e gênero vocal.                                                                                                                                                                                                                              |
+| `PUT`    | `/api/v1/worship-scheduling/default-slots`                                               | `canManage`                   | `200 OK`      | Substitui atomicamente as vagas padrão da igreja (`slots[]`), validando funções ativas e regra de gênero (`vocalGender = ANY` fora de `VOCAL`).                                                                                                                                                                 |
+| `GET`    | `/api/v1/worship-scheduling/schedules`                                                   | `canViewTeam`                 | `200 OK`      | Lista escalas mensais da igreja (`?year=`), ordenadas por `year DESC, month DESC`, com contadores de cultos, restrições e vagas preenchidas (contadores de atribuições ocultados/zerados para não-gerentes quando `COLLECTING`).                                                                                |
+| `POST`   | `/api/v1/worship-scheduling/schedules`                                                   | `canManage`                   | `201 Created` | Cria escala mensal `(year, month, constraintDeadlineAt?, notes?)`; opcionalmente gera cultos iniciais por recorrência semanal (`recurrences[]`) e copia vagas padrão ou de um mês anterior (`slotSource`: `'DEFAULT' \| 'PREVIOUS_SCHEDULE' \| 'NONE'`). Retorna `409` se `(churchId, year, month)` já existir. |
+| `GET`    | `/api/v1/worship-scheduling/schedules/:id`                                               | `canViewTeam`                 | `200 OK`      | Retorna detalhes completos do mês: `schedule`, `services` (com `slots` e `assignments` quando `canManage \|\| status === PUBLISHED`), `myConstraints` (ou `constraints` completas para gerente) e `diagnostics` (somente se `canManage \|\| status === PUBLISHED`).                                             |
+| `PATCH`  | `/api/v1/worship-scheduling/schedules/:id`                                               | `canManage`                   | `200 OK`      | Atualiza `status` (`COLLECTING` ↔ `PUBLISHED`, definindo/limpando `publishedAt`), `constraintDeadlineAt` e/ou `notes`.                                                                                                                                                                                          |
+| `DELETE` | `/api/v1/worship-scheduling/schedules/:id`                                               | `canManage`                   | `200 OK`      | Exclui uma escala em `COLLECTING` (`409 CONFLICT` se `status === PUBLISHED`, exigindo voltar para `COLLECTING` antes).                                                                                                                                                                                          |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/services`                                      | `canManage`                   | `201 Created` | Adiciona culto avulso (`title`, `serviceDate`, `startTime`, `notes?`, `slots?`). Se `slots` omitido, aplica `worship_default_slots`. Valida `serviceDate` pertencente a `(year, month)`.                                                                                                                        |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/services/batch`                                | `canManage`                   | `201 Created` | Gera cultos em lote dentro do mês a partir de regras semanais (`weekday` `0..6`, `startTime`, `title`, `notes?`, `slots?`), ignorando ou evitando duplicata exata `(serviceDate, startTime, title)` se já existir.                                                                                              |
+| `PATCH`  | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId`                           | `canManage`                   | `200 OK`      | Atualiza `title`, `serviceDate` (no mês), `startTime`, `notes` e/ou substitui `slots` do culto. Se `slots` mudar, recalcula e devolve `diagnostics` atualizado.                                                                                                                                                 |
+| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId`                           | `canManage`                   | `200 OK`      | Remove culto do mês (cascateia `slots`, `assignments` e `UNAVAILABLE_SERVICE` daquele culto) e devolve `diagnostics` atualizado.                                                                                                                                                                                |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/apply-default-slots`                           | `canManage`                   | `200 OK`      | Aplica `worship_default_slots` (ou `sourceScheduleId`) aos cultos do mês (todos ou `serviceIds[]`), sem apagar atribuições manuais existentes.                                                                                                                                                                  |
+| `GET`    | `/api/v1/worship-scheduling/schedules/:id/constraints`                                   | `canViewTeam`                 | `200 OK`      | Gerente lista todas as restrições do mês (com filtros `?teamMemberId=`, `?type=`, `?severity=`); membro comum recebe exclusivamente suas próprias restrições (`teamMemberId === access.teamMemberId`).                                                                                                          |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/constraints`                                   | `canManage` ou próprio membro | `201 Created` | Cria restrição/preferência para `teamMemberId` (membro comum só pode enviar o próprio `teamMemberId`, `403` para terceiros). Valida `serviceId` no mesmo mês, `targetTeamMemberId` ativo na equipe (`!= teamMemberId`), e retorna `409` em duplicata.                                                           |
+| `PATCH`  | `/api/v1/worship-scheduling/schedules/:id/constraints/:constraintId`                     | `canManage` ou dono           | `200 OK`      | Atualiza `severity`, `serviceId`, `maxServices`, `targetTeamMemberId`, `pairMode` e/ou `reason` (validando integridade por tipo).                                                                                                                                                                               |
+| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/constraints/:constraintId`                     | `canManage` ou dono           | `200 OK`      | Remove a restrição/preferência.                                                                                                                                                                                                                                                                                 |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/generate`                                      | `canManage`                   | `200 OK`      | Executa o solver determinístico em memória com os cultos, vagas, elenco ativo e restrições atuais do mês, retornando `{ options: WorshipSolverOptionDto[] }` (1 a 3 opções `A`/`B`/`C` deduplicadas) sem mutar o banco.                                                                                         |
+| `PUT`    | `/api/v1/worship-scheduling/schedules/:id/assignments`                                   | `canManage`                   | `200 OK`      | Substitui atomicamente em transação as atribuições do mês (ex.: ao aplicar opção `A`, `B` ou `C`, ou salvar edição em lote), validando pertencimento de `serviceId`, `functionId` e `teamMemberId` à igreja, e retorna `{ schedule, diagnostics }` com alertas não-bloqueantes.                                 |
+| `POST`   | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments`               | `canManage`                   | `201 Created` | Adiciona livremente 1 atribuição `(functionId, teamMemberId)` ao culto (`409` apenas se exatamente o mesmo par `(serviceId, functionId, teamMemberId)` já existir), retornando o culto e `diagnostics` atualizados (com alertas não-bloqueantes se houver conflito).                                            |
+| `DELETE` | `/api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments/:assignmentId` | `canManage`                   | `200 OK`      | Remove livremente uma atribuição do culto e retorna `diagnostics` atualizado.                                                                                                                                                                                                                                   |
 
 ### Contratos Compartilhados (`packages/shared/src/worship-scheduling.ts`)
 
@@ -466,7 +470,7 @@ export interface RepertoireServiceContext {
   scheduleStatus: WorshipScheduleStatus;
   title: string;
   serviceDate: string; // YYYY-MM-DD
-  startTime: string;   // HH:mm
+  startTime: string; // HH:mm
   notes: string | null;
   ministers: Array<{
     teamMemberId: string;
@@ -510,11 +514,11 @@ export interface RepertoireServiceContext {
    - **Vínculo `PAIR_WITH_MEMBER (HARD)`:**
      - `SYMMETRIC`: para todo culto `s`, `escalado(A, s) === escalado(B, s)`.
      - `DEPENDENCY`: para todo culto `s`, `escalado(A, s) => escalado(B, s)` (`B` pode ir sem `A`, mas `A` nunca vai sem `B`).
-     - *(Nota operacional)*: se no mesmo culto `A` e `B` não tiverem interseção viável nas vagas disponíveis, nenhum dos dois entra nesse culto ou o solver reporta conflito explicativo.
+     - _(Nota operacional)_: se no mesmo culto `A` e `B` não tiverem interseção viável nas vagas disponíveis, nenhum dos dois entra nesse culto ou o solver reporta conflito explicativo.
 
 4. **Estratégia determinística de busca e perfis A / B / C:**
    - Para cada culto, expande os slots em unidades atômicas na ordem: `MINISTER` → `VOCAL (MALE, FEMALE, ANY)` → `INSTRUMENT` → `SUPPORT` (com desempate determinístico por `functionDisplayOrder ASC, functionId ASC`).
-   - Utiliza **busca construtiva determinística com backtracking limitado / beam search** (ordenação de slots por menor número de candidatos elegíveis — *Minimum Remaining Values*, com fallback permitindo deixar o slot descoberto quando nenhuma atribuição válida existe para minimizar lacunas globais).
+   - Utiliza **busca construtiva determinística com backtracking limitado / beam search** (ordenação de slots por menor número de candidatos elegíveis — _Minimum Remaining Values_, com fallback permitindo deixar o slot descoberto quando nenhuma atribuição válida existe para minimizar lacunas globais).
    - **Perfis de pontuação lexicográfica:**
      - **Opção A — Equilibrada (Recomendada):**
        1. Menor número de vagas descobertas (`unfilledCount`);
@@ -552,11 +556,11 @@ Todos os textos visíveis em `pt-BR`, mobile-first (`390px+`), seguindo os token
 2. **Tela Escalas de Louvor (`/worship/schedules`):**
    - Consulta `GET /api/v1/worship-team/me` + `GET /api/v1/worship-scheduling/schedules`:
      - **Usuário fora do louvor:** cartão informativo (sem chamadas administrativas), com atalho para `/profile` ou `/worship/team`.
-     - **Seletor de mês:** lista de meses cadastrados (selecionando automaticamente o mês atual/próximo mais recente) + banner de **prazo visual** (*"Envie suas restrições até DD/MM HH:mm"* — sempre com indicação de que é um lembrete visual e não bloqueia envios).
+     - **Seletor de mês:** lista de meses cadastrados (selecionando automaticamente o mês atual/próximo mais recente) + banner de **prazo visual** (_"Envie suas restrições até DD/MM HH:mm"_ — sempre com indicação de que é um lembrete visual e não bloqueia envios).
    - **Visão de Membro (`MEMBER` / `MINISTER`):**
      - Bloco **Minhas restrições e preferências**: botão **Nova restrição**, lista clara dos cultos do mês, chips de severidade (`Obrigatória` em destaque vs `Preferência` neutra) e modo de vínculo (`Sempre juntos` / `Só vou se X for`), com editar/excluir.
      - Bloco **Escala do mês**:
-       - Se `status === COLLECTING`: cartão claro informando *"Escala em montagem pela liderança"* (listando apenas os cultos programados + observações de cada culto).
+       - Se `status === COLLECTING`: cartão claro informando _"Escala em montagem pela liderança"_ (listando apenas os cultos programados + observações de cada culto).
        - Se `status === PUBLISHED`: exibe a escala completa publicada do mês (destacando onde o próprio usuário está escalado), com botão **Copiar para WhatsApp** (mês inteiro e culto individual).
    - **Visão de Gerente (`canManage === true`):**
      - Cabeçalho com seletor de mês, botões **Novo mês**, **Vagas padrão**, badge de status (`Em coleta` / `Publicada`), botão **Publicar escala** (ou **Voltar para coleta**) e **Copiar mês p/ WhatsApp**.
@@ -686,7 +690,7 @@ export function computeEffectiveVocalQuotas(
 
 1. **Cultos do mês e vagas padrão:** geração em lote por recorrência semanal + cultos avulsos (suportando múltiplos cultos no mesmo dia) + `worship_default_slots` reutilizável e cópia de mês anterior; templates nomeados múltiplos ficam fora da V1.
 2. **Visibilidade da escala:** `COLLECTING` mantém atribuições/rascunhos A/B/C privados para o líder enquanto membros enviam restrições; `PUBLISHED` libera visualização para toda a equipe mantendo edição livre pelo líder.
-3. **Catálogo de restrições:** `UNAVAILABLE_SERVICE`, `MAX_SERVICES_PER_MONTH` e `PAIR_WITH_MEMBER` (com modo escolhível `SYMMETRIC` = *"Sempre juntos"* ou `DEPENDENCY` = *"Só vou se X for"*), todas com severidade `HARD`/`SOFT` escolhível por membro ou líder; `PREFER_SERVICE` e `AVOID_CONSECUTIVE` fora da V1.
+3. **Catálogo de restrições:** `UNAVAILABLE_SERVICE`, `MAX_SERVICES_PER_MONTH` e `PAIR_WITH_MEMBER` (com modo escolhível `SYMMETRIC` = _"Sempre juntos"_ ou `DEPENDENCY` = _"Só vou se X for"_), todas com severidade `HARD`/`SOFT` escolhível por membro ou líder; `PREFER_SERVICE` e `AVOID_CONSECUTIVE` fora da V1.
 4. **Ministro vs. Vocais M/F:** o membro escalado como `MINISTER` conta dentro da cota vocal do seu gênero (`Person.gender`), abatendo automaticamente `1` vaga da cota `VOCAL` correspondente (`MALE`, `FEMALE` ou fallback `ANY`).
 5. **Opções do solver:** `A` Equilibrada (sem penalizar cultos seguidos), `B` Titulares primeiro (`PRIMARY`) e `C` Alternativa/Rodízio, deduplicadas e com diagnóstico explicável + edição manual livre com alertas não-bloqueantes.
 6. **Cópia para WhatsApp:** cópia em 1 clique do mês completo e de cada culto individual, incluindo as observações (`notes`) do culto e do mês.

@@ -12,9 +12,9 @@ services:
       - key: NODE_ENV
         value: production
       - key: ENABLE_SWAGGER
-        value: "false"
+        value: 'false'
       - key: RUN_MIGRATIONS_ON_START
-        value: "false"
+        value: 'false'
       - key: DEFAULT_CHURCH_TIMEZONE
         value: America/Sao_Paulo
       - key: CORS_ORIGINS
