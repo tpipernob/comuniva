@@ -513,6 +513,57 @@ export const QuickVisitorCheckinSchema = z.object({
 
 export type QuickVisitorCheckinInput = z.infer<typeof QuickVisitorCheckinSchema>;
 
+export const UpdateVisitorCheckinSchema = z
+  .object({
+    childFullName: z
+      .string()
+      .trim()
+      .min(2, 'O nome da criança deve ter pelo menos 2 caracteres.')
+      .max(120, 'O nome da criança deve ter no máximo 120 caracteres.')
+      .optional(),
+    childDisplayName: optionalNullableTrimmed(60, 'O apelido deve ter no máximo 60 caracteres.'),
+    childBirthDate: z.preprocess(emptyToNull, BirthDateSchema.nullable().optional()),
+    childApproximateAgeYears: z.preprocess(
+      (value) => (value === '' ? null : value),
+      z.number().int().min(0).max(18).nullable().optional(),
+    ),
+    childGender: z.preprocess(
+      (value) => (value === '' ? null : value),
+      PersonGenderSchema.nullable().optional(),
+    ),
+    allergies: optionalNullableTrimmed(400, 'As alergias devem ter no máximo 400 caracteres.'),
+    guardianFullName: z
+      .string()
+      .trim()
+      .min(2, 'O nome do responsável deve ter pelo menos 2 caracteres.')
+      .max(120, 'O nome do responsável deve ter no máximo 120 caracteres.')
+      .optional(),
+    guardianPhone: optionalNullableTrimmed(30, 'O telefone deve ter no máximo 30 caracteres.'),
+    guardianRelationship: GuardianRelationshipSchema.optional(),
+    roomId: z.string().uuid('Sala inválida.').optional(),
+    checkinNotes: optionalNullableTrimmed(
+      240,
+      'As observações do check-in devem ter no máximo 240 caracteres.',
+    ),
+  })
+  .refine(
+    (data) =>
+      data.childFullName !== undefined ||
+      data.childDisplayName !== undefined ||
+      data.childBirthDate !== undefined ||
+      data.childApproximateAgeYears !== undefined ||
+      data.childGender !== undefined ||
+      data.allergies !== undefined ||
+      data.guardianFullName !== undefined ||
+      data.guardianPhone !== undefined ||
+      data.guardianRelationship !== undefined ||
+      data.roomId !== undefined ||
+      data.checkinNotes !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  );
+
+export type UpdateVisitorCheckinInput = z.infer<typeof UpdateVisitorCheckinSchema>;
+
 export const ChangeCheckinRoomSchema = z.object({
   roomId: z.string().uuid('Sala inválida.'),
 });

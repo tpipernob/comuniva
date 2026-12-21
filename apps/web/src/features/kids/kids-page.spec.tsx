@@ -284,4 +284,130 @@ describe('KidsPage (/kids)', () => {
       );
     });
   });
+
+  it('shows only cancel for registered child and both edit and cancel for visitor child', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const VISITOR_CHECKIN_ID = '550e8400-e29b-41d4-a716-446655440051';
+    const VISITOR_CHILD_ID = '550e8400-e29b-41d4-a716-446655440022';
+    const VISITOR_GUARDIAN_ID = '550e8400-e29b-41d4-a716-446655440023';
+
+    const visitorCheckin: KidsCheckinDto = {
+      ...CHECKIN,
+      id: VISITOR_CHECKIN_ID,
+      childPersonId: VISITOR_CHILD_ID,
+      childFullName: 'Sofia Costa',
+      childDisplayName: null,
+      childAffiliation: PersonAffiliation.VISITOR,
+      pickupNumber: 2,
+      pickupCode: '02',
+      care: { allergies: null, medicalNotes: null, specialNeeds: null },
+      guardians: [
+        {
+          linkId: '550e8400-e29b-41d4-a716-446655440091',
+          guardianPersonId: VISITOR_GUARDIAN_ID,
+          fullName: 'Fernanda Costa',
+          displayName: null,
+          phone: '11988887777',
+          relationship: GuardianRelationship.PARENT,
+          isPrimary: true,
+          canPickup: true,
+        },
+      ],
+    };
+
+    const postMock = vi.fn(async (path: string) => {
+      if (path === `/kids/checkins/${CHECKIN_ID}/cancel`) {
+        return { ...CHECKIN, status: KidsCheckinStatus.CANCELLED } as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const patchMock = vi.fn(async (path: string) => {
+      if (path === `/kids/checkins/${VISITOR_CHECKIN_ID}/visitor`) {
+        return { ...visitorCheckin, childFullName: 'Sofia Oliveira' } as never;
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: true,
+            canOperateKids: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/sessions') return { data: [SESSION] } as never;
+        if (path === '/kids/rooms') return { data: [ROOM] } as never;
+        if (path === `/kids/sessions/${SESSION_ID}`) {
+          return {
+            ...DETAIL,
+            checkins: [CHECKIN, visitorCheckin],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Pedro Henrique Silva')).toBeInTheDocument();
+    expect(screen.getByText('Sofia Costa')).toBeInTheDocument();
+
+    // Only the visitor card renders "Editar visitante"
+    expect(screen.getAllByRole('button', { name: 'Editar visitante' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Cancelar check-in' })).toHaveLength(2);
+
+    // Edit visitor
+    await user.click(screen.getByRole('button', { name: 'Editar visitante' }));
+    const editDialog = await screen.findByRole('dialog');
+    const childNameInput = within(editDialog).getByLabelText('Nome da criança');
+    await user.clear(childNameInput);
+    await user.type(childNameInput, 'Sofia Oliveira');
+    const phoneInput = within(editDialog).getByLabelText('WhatsApp / Telefone');
+    await user.clear(phoneInput);
+    await user.type(phoneInput, '11977776666');
+    await user.click(within(editDialog).getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => {
+      expect(patchMock).toHaveBeenCalledWith(
+        `/kids/checkins/${VISITOR_CHECKIN_ID}/visitor`,
+        expect.objectContaining({
+          childFullName: 'Sofia Oliveira',
+          guardianPhone: '11977776666',
+        }),
+        expect.anything(),
+      );
+    });
+    expect(await screen.findByText('Dados do visitante atualizados.')).toBeInTheDocument();
+
+    // Cancel registered child check-in (first button corresponds to Pedro)
+    const cancelButtons = screen.getAllByRole('button', { name: 'Cancelar check-in' });
+    await user.click(cancelButtons[0]!);
+    const cancelDialog = await screen.findByRole('dialog');
+    expect(within(cancelDialog).getByText(/Pedro Henrique Silva/)).toBeInTheDocument();
+    await user.click(within(cancelDialog).getByRole('button', { name: 'Confirmar cancelamento' }));
+
+    await waitFor(() => {
+      expect(postMock).toHaveBeenCalledWith(
+        `/kids/checkins/${CHECKIN_ID}/cancel`,
+        undefined,
+        expect.anything(),
+      );
+    });
+    expect(
+      await screen.findByText('Check-in de Pedro Henrique Silva (#01) cancelado.'),
+    ).toBeInTheDocument();
+  });
 });

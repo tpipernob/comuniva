@@ -60,6 +60,7 @@ import {
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
   type UpdateKidsTeamMemberInput,
+  type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
   type UpsertMyChildCareInput,
 } from '@comuniva/shared';
@@ -1215,6 +1216,160 @@ export class KidsCheckinService {
     });
 
     return this.hydrateCheckinDto(actor.churchId, updated);
+  }
+
+  async updateVisitorCheckin(
+    actor: AuthenticatedContext,
+    checkinId: string,
+    input: UpdateVisitorCheckinInput,
+  ): Promise<KidsCheckinDto> {
+    await this.requireOperateKids(actor);
+
+    const existing = await this.requireActiveCheckin(actor.churchId, checkinId);
+    const [session, child, guardianLinks] = await Promise.all([
+      this.prisma.kidsCheckinSession.findFirst({
+        where: { id: existing.sessionId, churchId: actor.churchId },
+      }),
+      this.peopleService.findSummaryByIdInChurch(actor.churchId, existing.childPersonId),
+      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, [
+        existing.childPersonId,
+      ]),
+    ]);
+
+    if (!session || !child) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Registro de check-in não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (child.affiliation !== PersonAffiliation.VISITOR) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Apenas check-ins de crianças visitantes podem ser editados.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    if (input.roomId !== undefined && input.roomId !== existing.roomId) {
+      await this.requireActiveRoom(actor.churchId, input.roomId);
+    }
+
+    const sessionDateIso = this.formatUtcDateToIso(session.sessionDate);
+    const hasChildBirthDateChange =
+      input.childBirthDate !== undefined || input.childApproximateAgeYears !== undefined;
+    const nextBirthDate =
+      input.childBirthDate !== undefined
+        ? input.childBirthDate
+        : input.childApproximateAgeYears !== undefined
+          ? input.childApproximateAgeYears === null
+            ? null
+            : this.subtractYearsIso(sessionDateIso, input.childApproximateAgeYears)
+          : undefined;
+
+    if (
+      input.childFullName !== undefined ||
+      input.childDisplayName !== undefined ||
+      input.childGender !== undefined ||
+      hasChildBirthDateChange
+    ) {
+      await this.peopleService.updatePersonBasicForModule(actor.churchId, child.id, {
+        ...(input.childFullName !== undefined ? { fullName: input.childFullName } : {}),
+        ...(input.childDisplayName !== undefined ? { displayName: input.childDisplayName } : {}),
+        ...(input.childGender !== undefined ? { gender: input.childGender } : {}),
+        ...(nextBirthDate !== undefined ? { birthDate: nextBirthDate } : {}),
+      });
+    }
+
+    if (input.allergies !== undefined) {
+      await this.prisma.kidsChildProfile.upsert({
+        where: {
+          churchId_childPersonId: {
+            churchId: actor.churchId,
+            childPersonId: child.id,
+          },
+        },
+        create: {
+          churchId: actor.churchId,
+          childPersonId: child.id,
+          allergies: input.allergies,
+        },
+        update: {
+          allergies: input.allergies,
+        },
+      });
+    }
+
+    const primaryLink = guardianLinks.find((g) => g.isPrimary) ?? guardianLinks[0] ?? null;
+    let updatedDroppedOffByName: string | undefined;
+
+    if (
+      input.guardianFullName !== undefined ||
+      input.guardianPhone !== undefined ||
+      input.guardianRelationship !== undefined
+    ) {
+      if (primaryLink) {
+        if (
+          (input.guardianFullName !== undefined || input.guardianPhone !== undefined) &&
+          primaryLink.guardian.affiliation === PersonAffiliation.VISITOR
+        ) {
+          await this.peopleService.updatePersonBasicForModule(
+            actor.churchId,
+            primaryLink.guardianPersonId,
+            {
+              ...(input.guardianFullName !== undefined ? { fullName: input.guardianFullName } : {}),
+              ...(input.guardianPhone !== undefined ? { phone: input.guardianPhone } : {}),
+            },
+          );
+          if (
+            input.guardianFullName !== undefined &&
+            existing.droppedOffByPersonId === primaryLink.guardianPersonId
+          ) {
+            updatedDroppedOffByName = input.guardianFullName;
+          }
+        }
+
+        if (input.guardianRelationship !== undefined) {
+          await this.peopleService.updateGuardianLink(actor.churchId, child.id, primaryLink.id, {
+            relationship: input.guardianRelationship,
+          });
+        }
+      } else if (input.guardianFullName !== undefined) {
+        const createdGuardian = await this.peopleService.createPersonForModule(actor.churchId, {
+          fullName: input.guardianFullName,
+          phone: input.guardianPhone ?? null,
+          affiliation: PersonAffiliation.VISITOR,
+          userId: null,
+        });
+        await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
+          guardianPersonId: createdGuardian.id,
+          relationship: input.guardianRelationship ?? GuardianRelationship.PARENT,
+          isPrimary: true,
+          canPickup: true,
+        });
+      }
+    }
+
+    const needsCheckinUpdate =
+      input.roomId !== undefined ||
+      input.checkinNotes !== undefined ||
+      updatedDroppedOffByName !== undefined;
+
+    const updatedCheckin = needsCheckinUpdate
+      ? await this.prisma.kidsCheckin.update({
+          where: { id: existing.id },
+          data: {
+            ...(input.roomId !== undefined ? { roomId: input.roomId } : {}),
+            ...(input.checkinNotes !== undefined ? { checkinNotes: input.checkinNotes } : {}),
+            ...(updatedDroppedOffByName !== undefined
+              ? { droppedOffByName: updatedDroppedOffByName }
+              : {}),
+          },
+        })
+      : existing;
+
+    return this.hydrateCheckinDto(actor.churchId, updatedCheckin);
   }
 
   async checkoutCheckin(

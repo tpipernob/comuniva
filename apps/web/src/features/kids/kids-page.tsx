@@ -7,7 +7,7 @@ import {
   type KidsCheckinDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Bell, ExternalLink, Plus, Sparkles } from 'lucide-react';
+import { AlertTriangle, Bell, ExternalLink, Pencil, Plus, Sparkles, XCircle } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input';
 import { getTodayIsoLocal } from '@/features/people/people-helpers';
 import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
+import { EditVisitorCheckinSheet } from './edit-visitor-checkin-sheet';
 import { HolyricsBridgeSection } from './holyrics-bridge-section';
 import {
   KIDS_ALERT_DISPLAY_MODE_LABELS,
@@ -29,6 +30,7 @@ import {
 } from './kids-helpers';
 import {
   useAddKidsTeamMemberMutation,
+  useCancelKidsCheckinMutation,
   useChangeCheckinRoomMutation,
   useCloseKidsSessionMutation,
   useKidsAccessQuery,
@@ -72,6 +74,8 @@ export function KidsPage() {
   const [checkoutTarget, setCheckoutTarget] = useState<KidsCheckinDto | null>(null);
   const [alertTarget, setAlertTarget] = useState<KidsCheckinDto | null>(null);
   const [careTarget, setCareTarget] = useState<KidsCheckinDto | null>(null);
+  const [editVisitorTarget, setEditVisitorTarget] = useState<KidsCheckinDto | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<KidsCheckinDto | null>(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<KidsRoomDto | null>(null);
 
@@ -109,6 +113,7 @@ export function KidsPage() {
   const openSessionMutation = useOpenKidsSessionMutation();
   const closeSessionMutation = useCloseKidsSessionMutation();
   const changeRoomMutation = useChangeCheckinRoomMutation();
+  const cancelCheckinMutation = useCancelKidsCheckinMutation();
   const seedRoomsMutation = useSeedKidsRoomsMutation();
   const addTeamMutation = useAddKidsTeamMemberMutation();
   const updateTeamMutation = useUpdateKidsTeamMemberMutation();
@@ -189,6 +194,26 @@ export function KidsPage() {
       setFeedback({
         variant: 'danger',
         message: getKidsErrorMessage(error, 'Não foi possível trocar a sala.'),
+      });
+    }
+  }
+
+  async function handleConfirmCancelCheckin() {
+    if (!cancelTarget) return;
+    setFeedback(null);
+    const target = cancelTarget;
+    try {
+      await cancelCheckinMutation.mutateAsync(target.id);
+      setCancelTarget(null);
+      setFeedback({
+        variant: 'success',
+        message: `Check-in de ${target.childFullName} (#${target.pickupCode}) cancelado.`,
+      });
+    } catch (error) {
+      setCancelTarget(null);
+      setFeedback({
+        variant: 'danger',
+        message: getKidsErrorMessage(error, 'Não foi possível cancelar o check-in.'),
       });
     }
   }
@@ -552,6 +577,24 @@ export function KidsPage() {
                                 >
                                   Cuidados
                                 </Button>
+                                {checkin.childAffiliation === PersonAffiliation.VISITOR ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setEditVisitorTarget(checkin)}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Editar visitante</span>
+                                  </Button>
+                                ) : null}
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => setCancelTarget(checkin)}
+                                >
+                                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                                  <span>Cancelar check-in</span>
+                                </Button>
                                 <Button size="sm" onClick={() => setCheckoutTarget(checkin)}>
                                   Registrar retirada
                                 </Button>
@@ -914,6 +957,71 @@ export function KidsPage() {
           setFeedback({ variant: 'success', message });
         }}
       />
+
+      <EditVisitorCheckinSheet
+        isOpen={editVisitorTarget !== null}
+        checkin={editVisitorTarget}
+        rooms={rooms}
+        onClose={() => setEditVisitorTarget(null)}
+        onSaved={(message) => {
+          setEditVisitorTarget(null);
+          setFeedback({ variant: 'success', message });
+        }}
+      />
+
+      {cancelTarget ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !cancelCheckinMutation.isPending) {
+              setCancelTarget(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="cancel-checkin-title"
+            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+          >
+            <div className="space-y-1">
+              <h2 id="cancel-checkin-title" className="text-base font-semibold text-ink">
+                Cancelar check-in
+              </h2>
+              <p className="text-sm text-muted">
+                Tem certeza que deseja cancelar o check-in de{' '}
+                <strong className="text-ink">
+                  #{cancelTarget.pickupCode} · {cancelTarget.childFullName}
+                </strong>
+                ?
+              </p>
+              <p className="text-xs text-muted">
+                A criança será removida da lista de presentes e eventuais avisos ativos também serão
+                cancelados.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={cancelCheckinMutation.isPending}
+                onClick={() => setCancelTarget(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                disabled={cancelCheckinMutation.isPending}
+                onClick={() => {
+                  void handleConfirmCancelCheckin();
+                }}
+              >
+                {cancelCheckinMutation.isPending ? 'Cancelando...' : 'Confirmar cancelamento'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </AppShell>
   );
 }

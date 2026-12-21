@@ -7,6 +7,7 @@ import {
   QuickVisitorCheckinSchema,
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
+  UpdateVisitorCheckinSchema,
   UpsertMyChildCareSchema,
   buildWhatsAppShareUrl,
   extractChildFirstName,
@@ -299,5 +300,24 @@ describe('kids-checkin Zod schemas', () => {
       roomId: '550e8400-e29b-41d4-a716-446655440099',
     });
     expect(visitor.childApproximateAgeYears).toBe(4);
+
+    expect(UpdateVisitorCheckinSchema.safeParse({}).success).toBe(false);
+    expect(UpdateVisitorCheckinSchema.safeParse({ childFullName: 'A' }).success).toBe(false);
+    expect(UpdateVisitorCheckinSchema.safeParse({ childApproximateAgeYears: 19 }).success).toBe(
+      false,
+    );
+    expect(
+      UpdateVisitorCheckinSchema.parse({
+        childFullName: '  Sofia Editada ',
+        guardianPhone: '  ',
+        checkinNotes: '',
+        childApproximateAgeYears: 5,
+      }),
+    ).toEqual({
+      childFullName: 'Sofia Editada',
+      guardianPhone: null,
+      checkinNotes: null,
+      childApproximateAgeYears: 5,
+    });
   });
 });

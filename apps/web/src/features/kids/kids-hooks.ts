@@ -13,6 +13,7 @@ import type {
   UpdateKidsChurchSettingsInput,
   UpdateKidsRoomInput,
   UpdateKidsTeamMemberInput,
+  UpdateVisitorCheckinInput,
   UpsertKidsChildProfileInput,
   UpsertMyChildCareInput,
 } from '@comuniva/shared';
@@ -45,6 +46,7 @@ import {
   updateKidsRoom,
   updateKidsSettings,
   updateKidsTeamMember,
+  updateVisitorKidsCheckin,
   upsertKidsChildProfile,
   upsertMyChildCare,
 } from './kids-api';
@@ -314,6 +316,23 @@ export function useChangeCheckinRoomMutation() {
   return useMutation({
     mutationFn: ({ checkinId, input }: { checkinId: string; input: ChangeCheckinRoomInput }) =>
       changeKidsCheckinRoom(apiClient, checkinId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
+    },
+  });
+}
+
+export function useUpdateVisitorCheckinMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ checkinId, input }: { checkinId: string; input: UpdateVisitorCheckinInput }) =>
+      updateVisitorKidsCheckin(apiClient, checkinId, input),
     onSuccess: async () => {
       await Promise.all([
         qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),

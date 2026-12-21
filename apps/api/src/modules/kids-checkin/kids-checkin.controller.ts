@@ -28,6 +28,7 @@ import {
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
   UpdateKidsTeamMemberSchema,
+  UpdateVisitorCheckinSchema,
   UpsertKidsChildProfileSchema,
   UpsertMyChildCareSchema,
   UuidParamSchema,
@@ -64,6 +65,7 @@ import {
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
   type UpdateKidsTeamMemberInput,
+  type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
   type UpsertMyChildCareInput,
 } from '@comuniva/shared';
@@ -279,6 +281,16 @@ export class KidsCheckinController {
     @Body(new ZodValidationPipe(ChangeCheckinRoomSchema)) input: ChangeCheckinRoomInput,
   ): Promise<KidsCheckinDto> {
     return this.kidsService.changeCheckinRoom(actor, checkinId, input);
+  }
+
+  @Patch('checkins/:checkinId/visitor')
+  @ApiOperation({ summary: 'Edita dados de check-in de criança visitante (restrito a VISITOR)' })
+  async updateVisitorCheckin(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('checkinId', new ZodValidationPipe(UuidParamSchema)) checkinId: string,
+    @Body(new ZodValidationPipe(UpdateVisitorCheckinSchema)) input: UpdateVisitorCheckinInput,
+  ): Promise<KidsCheckinDto> {
+    return this.kidsService.updateVisitorCheckin(actor, checkinId, input);
   }
 
   @Post('checkins/:checkinId/checkout')

@@ -250,9 +250,11 @@ function createMocks() {
     findSummariesByIdsInChurch: jest.fn(),
     listActiveSummariesInChurch: jest.fn(),
     createPersonForModule: jest.fn(),
+    updatePersonBasicForModule: jest.fn(),
     listGuardiansForDependentsInChurch: jest.fn(),
     listDependentsForGuardianInChurch: jest.fn(),
     linkGuardianInChurch: jest.fn(),
+    updateGuardianLink: jest.fn(),
   };
 
   return { prisma, peopleService };
@@ -874,6 +876,127 @@ describe('KidsCheckinService', () => {
 
       const cancelledCheckin = await service.cancelCheckin(admin, CHECKIN_ID);
       expect(cancelledCheckin.status).toBe(KidsCheckinStatus.CANCELLED);
+    });
+
+    it('rejects editing non-visitor check-in with 422 and updates visitor child, guardian, allergies, room and notes', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+
+      // Non-visitor (CHURCH) -> 422 VALIDATION_ERROR
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(
+        makeSummary({ affiliation: PersonAffiliation.CHURCH }),
+      );
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+      await expect(
+        service.updateVisitorCheckin(admin, CHECKIN_ID, { childFullName: 'Pedro Editado' }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      // Visitor -> updates child, guardian, relationship, allergies, room, and droppedOffByName
+      const visitorGuardianLink = makeGuardianSummary({
+        guardian: {
+          id: PARENT_PERSON_ID,
+          fullName: 'Fernanda Costa',
+          displayName: null,
+          gender: PersonGender.FEMALE,
+          birthDate: null,
+          phone: '11988887777',
+          affiliation: PersonAffiliation.VISITOR,
+          isActive: true,
+        },
+      });
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(makeCheckin());
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(
+        makeSummary({
+          fullName: 'Sofia Costa',
+          affiliation: PersonAffiliation.VISITOR,
+        }),
+      );
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([visitorGuardianLink]);
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({ id: ROOM_2_ID, name: 'Primários' }),
+      );
+      peopleService.updatePersonBasicForModule.mockResolvedValue(makeSummary());
+      prisma.kidsChildProfile.upsert.mockResolvedValueOnce({
+        childPersonId: CHILD_PERSON_ID,
+        allergies: 'Amendoim',
+      });
+      peopleService.updateGuardianLink.mockResolvedValueOnce({});
+      prisma.kidsCheckin.update.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_2_ID,
+          checkinNotes: 'Chegou com o avô',
+          droppedOffByName: 'Fernanda Oliveira',
+        }),
+      );
+      // hydrateCheckinDto dependencies
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({ id: ROOM_2_ID, name: 'Primários' }),
+      );
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(
+        makeSummary({
+          fullName: 'Sofia Oliveira',
+          affiliation: PersonAffiliation.VISITOR,
+        }),
+      );
+      prisma.kidsChildProfile.findUnique.mockResolvedValueOnce({
+        allergies: 'Amendoim',
+        medicalNotes: null,
+        specialNeeds: null,
+        internalNotes: null,
+      });
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([visitorGuardianLink]);
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+
+      const updated = await service.updateVisitorCheckin(admin, CHECKIN_ID, {
+        childFullName: 'Sofia Oliveira',
+        childApproximateAgeYears: 5,
+        allergies: 'Amendoim',
+        guardianFullName: 'Fernanda Oliveira',
+        guardianPhone: '11977776666',
+        guardianRelationship: GuardianRelationship.GRANDPARENT,
+        roomId: ROOM_2_ID,
+        checkinNotes: 'Chegou com o avô',
+      });
+
+      expect(peopleService.updatePersonBasicForModule).toHaveBeenNthCalledWith(
+        1,
+        CHURCH_ID,
+        CHILD_PERSON_ID,
+        expect.objectContaining({
+          fullName: 'Sofia Oliveira',
+          birthDate: '2021-12-20',
+        }),
+      );
+      expect(peopleService.updatePersonBasicForModule).toHaveBeenNthCalledWith(
+        2,
+        CHURCH_ID,
+        PARENT_PERSON_ID,
+        { fullName: 'Fernanda Oliveira', phone: '11977776666' },
+      );
+      expect(peopleService.updateGuardianLink).toHaveBeenCalledWith(
+        CHURCH_ID,
+        CHILD_PERSON_ID,
+        visitorGuardianLink.id,
+        { relationship: GuardianRelationship.GRANDPARENT },
+      );
+      expect(prisma.kidsCheckin.update).toHaveBeenCalledWith({
+        where: { id: CHECKIN_ID },
+        data: {
+          roomId: ROOM_2_ID,
+          checkinNotes: 'Chegou com o avô',
+          droppedOffByName: 'Fernanda Oliveira',
+        },
+      });
+      expect(updated.roomId).toBe(ROOM_2_ID);
+      expect(updated.childFullName).toBe('Sofia Oliveira');
     });
 
     it('filters adults out of searchChildren while keeping children, visitors with guardians, profiled teens, and already checked-in people', async () => {

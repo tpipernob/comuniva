@@ -18,7 +18,7 @@ const ACTOR: AuthenticatedContext = {
 };
 
 describe('KidsCheckinController', () => {
-  it('delegates all 29 endpoints to KidsCheckinService', async () => {
+  it('delegates all 30 endpoints to KidsCheckinService', async () => {
     const svc = {
       resolveActorAccess: jest.fn().mockResolvedValue({}),
       listMyChildrenCare: jest.fn().mockResolvedValue({ data: [] }),
@@ -42,6 +42,7 @@ describe('KidsCheckinController', () => {
       createCheckin: jest.fn().mockResolvedValue({}),
       quickVisitorCheckin: jest.fn().mockResolvedValue({}),
       changeCheckinRoom: jest.fn().mockResolvedValue({}),
+      updateVisitorCheckin: jest.fn().mockResolvedValue({}),
       checkoutCheckin: jest.fn().mockResolvedValue({}),
       cancelCheckin: jest.fn().mockResolvedValue({}),
       triggerAlert: jest.fn().mockResolvedValue({}),
@@ -81,6 +82,7 @@ describe('KidsCheckinController', () => {
       roomId: ID_2,
     });
     await controller.changeCheckinRoom(ACTOR, ID_1, { roomId: ID_2 });
+    await controller.updateVisitorCheckin(ACTOR, ID_1, { childFullName: 'Sofia Editada' });
     await controller.checkoutCheckin(ACTOR, ID_1, { checkedOutByName: 'Ana' });
     await controller.cancelCheckin(ACTOR, ID_1);
     await controller.triggerAlert(ACTOR, ID_1, {});

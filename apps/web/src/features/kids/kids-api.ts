@@ -50,6 +50,7 @@ import {
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
   type UpdateKidsTeamMemberInput,
+  type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
   type UpsertMyChildCareInput,
 } from '@comuniva/shared';
@@ -196,6 +197,14 @@ export function changeKidsCheckinRoom(
   input: ChangeCheckinRoomInput,
 ): Promise<KidsCheckinDto> {
   return api.patch(`/kids/checkins/${checkinId}/room`, input, KidsCheckinDtoSchema);
+}
+
+export function updateVisitorKidsCheckin(
+  api: ApiClient,
+  checkinId: string,
+  input: UpdateVisitorCheckinInput,
+): Promise<KidsCheckinDto> {
+  return api.patch(`/kids/checkins/${checkinId}/visitor`, input, KidsCheckinDtoSchema);
 }
 
 export function checkoutKidsCheckin(

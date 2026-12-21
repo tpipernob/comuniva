@@ -17,7 +17,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | ------------------------------------------------------------------------------ | ---------- | -------------------- | -------- | ----------------------------------------------------------- | ---------- | --------- |
 | [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Concluído |
 | [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)     | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil     | A definir  | Concluído |
-| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)      | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente      | A definir  | Novo      |
+| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)      | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente      | A definir  | Concluído |
 
 ---
 
@@ -50,5 +50,5 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Módulo:** `kids-checkin`
 - **Tipo:** Melhoria
 - **Prioridade:** A definir
-- **Status:** Novo
-- **Descrição:** Permitir excluir/cancelar ou editar os dados de uma criança cujo check-in no Ministério Infantil foi realizado erroneamente.
+- **Status:** Concluído
+- **Descrição:** Permitir cancelar check-in realizado erroneamente para crianças cadastradas e cancelar ou editar os dados (criança, responsável, alergias, sala e observação) para crianças visitantes.

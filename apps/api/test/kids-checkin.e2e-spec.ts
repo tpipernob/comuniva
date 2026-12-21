@@ -419,6 +419,36 @@ class InMemoryKidsPrisma {
         guardianPerson: this.people.get(created.guardianPersonId as string)!,
       };
     },
+    findFirst: async (args: {
+      where: { id?: string; churchId?: string; dependentPersonId?: string };
+    }) => {
+      return (
+        Array.from(this.personGuardians.values()).find((g) => {
+          if (args.where.id && g.id !== args.where.id) return false;
+          if (args.where.churchId && g.churchId !== args.where.churchId) return false;
+          if (
+            args.where.dependentPersonId &&
+            g.dependentPersonId !== args.where.dependentPersonId
+          ) {
+            return false;
+          }
+          return true;
+        }) ?? null
+      );
+    },
+    update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+      const next: Rec = {
+        ...this.personGuardians.get(args.where.id)!,
+        ...args.data,
+        updatedAt: new Date(),
+      };
+      this.personGuardians.set(next.id, next);
+      return {
+        ...next,
+        dependentPerson: this.people.get(next.dependentPersonId as string)!,
+        guardianPerson: this.people.get(next.guardianPersonId as string)!,
+      };
+    },
   };
 
   readonly kidsChurchSettings = {
@@ -1096,6 +1126,50 @@ describe('KidsCheckinModule (E2E)', () => {
     expect(afterVisitorNames).not.toContain('Carlos Pai');
     expect(afterVisitorNames).not.toContain('Voluntária Clara');
     expect(afterVisitorNames).not.toContain('Operador Mídia');
+
+    // 8c. Editing registered child (CHURCH) check-in is blocked with 422; editing visitor succeeds (200)
+    await request(app.getHttpServer())
+      .patch(`/api/v1/kids/checkins/${c1.body.id}/visitor`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({ childFullName: 'Pedro Editado' })
+      .expect(422);
+
+    const primariosRoom = seed1.body.rooms.find((r: { slug: string }) => r.slug === 'primarios');
+    const editedVisitorRes = await request(app.getHttpServer())
+      .patch(`/api/v1/kids/checkins/${c2.body.id}/visitor`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({
+        childFullName: 'Sofia Costa Editada',
+        guardianPhone: '11977776666',
+        allergies: 'Sem lactose',
+        roomId: primariosRoom.id,
+        checkinNotes: 'Ajuste de cadastro',
+      })
+      .expect(200);
+    expect(editedVisitorRes.body).toMatchObject({
+      childFullName: 'Sofia Costa Editada',
+      roomId: primariosRoom.id,
+      checkinNotes: 'Ajuste de cadastro',
+      care: expect.objectContaining({ allergies: 'Sem lactose' }),
+    });
+    expect(editedVisitorRes.body.guardians[0]?.phone).toBe('11977776666');
+
+    // 8d. Cancelling an erroneous check-in removes it from active count
+    const c3 = await request(app.getHttpServer())
+      .post(`/api/v1/kids/sessions/${sessionId}/quick-visitor-checkin`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({
+        childFullName: 'Erro Checkin',
+        childApproximateAgeYears: 3,
+        guardianFullName: 'Resp Erro',
+        roomId: jardimRoom.id,
+      })
+      .expect(201);
+    const cancelledC3 = await request(app.getHttpServer())
+      .post(`/api/v1/kids/checkins/${c3.body.id}/cancel`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(cancelledC3.body.status).toBe(KidsCheckinStatus.CANCELLED);
 
     // Multi-church isolation: cannot use churchB room
     await request(app.getHttpServer())
