@@ -13,6 +13,8 @@ import {
   formatCheckinReceiptForWhatsApp,
   formatKidsAlertDisplayMessage,
   formatPickupCode,
+  getKidsMaxEligibleAgeYears,
+  isEligibleKidsCheckinChild,
   slugifyKidsRoomName,
   suggestKidsRoomForAge,
 } from './index';
@@ -94,6 +96,148 @@ describe('kids-checkin pure helpers', () => {
     );
     expect(buildWhatsAppShareUrl('12345', 'oi')).toBeNull();
     expect(buildWhatsAppShareUrl(null, 'oi')).toBeNull();
+  });
+
+  it('computes max eligible child age from active rooms capped below adult age', () => {
+    expect(getKidsMaxEligibleAgeYears([])).toBe(12);
+    expect(
+      getKidsMaxEligibleAgeYears([
+        { maxAgeYears: 2, isActive: true },
+        { maxAgeYears: 5, isActive: true },
+        { maxAgeYears: 8, isActive: true },
+        { maxAgeYears: 11, isActive: true },
+      ]),
+    ).toBe(12);
+    expect(getKidsMaxEligibleAgeYears([{ maxAgeYears: 14, isActive: true }])).toBe(14);
+    expect(getKidsMaxEligibleAgeYears([{ maxAgeYears: 16, isActive: false }])).toBe(12);
+    expect(getKidsMaxEligibleAgeYears([{ maxAgeYears: 18, isActive: true }])).toBe(17);
+  });
+
+  it('filters out adults and keeps eligible children for kids check-in search', () => {
+    const presetRooms = [
+      { maxAgeYears: 2, isActive: true },
+      { maxAgeYears: 5, isActive: true },
+      { maxAgeYears: 8, isActive: true },
+      { maxAgeYears: 11, isActive: true },
+    ];
+
+    // Adult 18+ excluded even with guardians or kids profile, unless already checked in
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 18,
+        hasGuardians: true,
+        hasKidsProfile: true,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 35,
+        hasGuardians: true,
+        hasKidsProfile: true,
+        hasUserAccount: true,
+        isCheckedInActiveSession: true,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+
+    // Child 0–12 included even without guardians or profile
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 0,
+        hasGuardians: false,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 12,
+        hasGuardians: false,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+
+    // Teen 15 excluded without matching room/profile, included with active room or profile
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 15,
+        hasGuardians: true,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 15,
+        hasGuardians: false,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: [...presetRooms, { maxAgeYears: 15, isActive: true }],
+      }),
+    ).toBe(true);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: 15,
+        hasGuardians: false,
+        hasKidsProfile: true,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+
+    // Unknown birthDate (null age)
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: null,
+        hasGuardians: false,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: null,
+        hasGuardians: true,
+        hasKidsProfile: false,
+        hasUserAccount: true,
+        rooms: presetRooms,
+      }),
+    ).toBe(false);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: null,
+        hasGuardians: true,
+        hasKidsProfile: false,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: null,
+        hasGuardians: false,
+        hasKidsProfile: true,
+        hasUserAccount: false,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
+    expect(
+      isEligibleKidsCheckinChild({
+        ageYears: null,
+        hasGuardians: false,
+        hasKidsProfile: false,
+        hasUserAccount: true,
+        isCheckedInActiveSession: true,
+        rooms: presetRooms,
+      }),
+    ).toBe(true);
   });
 });
 

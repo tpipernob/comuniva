@@ -17,6 +17,7 @@ import {
   extractChildFirstName,
   formatKidsAlertDisplayMessage,
   formatPickupCode,
+  isEligibleKidsCheckinChild,
   normalizePersonNameForMatch,
   slugifyKidsRoomName,
   suggestKidsRoomForAge,
@@ -672,6 +673,25 @@ export class KidsCheckinService {
     const data: KidsChildSearchItemDto[] = [];
     for (const person of activePeople) {
       const guardians = guardiansByChild.get(person.id) ?? [];
+      const profile = profileByChild.get(person.id);
+      const ageYears = person.birthDate
+        ? calculateAgeInYears(person.birthDate, referenceDate)
+        : null;
+      const isCheckedInActiveSession = checkedInIds.has(person.id);
+
+      if (
+        !isEligibleKidsCheckinChild({
+          ageYears,
+          hasGuardians: guardians.length > 0,
+          hasKidsProfile: profile !== undefined,
+          hasUserAccount: person.userId !== null,
+          isCheckedInActiveSession,
+          rooms,
+        })
+      ) {
+        continue;
+      }
+
       if (normalizedSearch.length > 0 || digitsSearch.length > 0) {
         const matchesChild =
           normalizedSearch.length > 0 &&
@@ -698,11 +718,6 @@ export class KidsCheckinService {
         }
       }
 
-      const profile = profileByChild.get(person.id);
-      const ageYears = person.birthDate
-        ? calculateAgeInYears(person.birthDate, referenceDate)
-        : null;
-
       data.push({
         childPersonId: person.id,
         fullName: person.fullName,
@@ -719,7 +734,7 @@ export class KidsCheckinService {
         defaultRoomId: profile?.defaultRoomId ?? null,
         internalNotes: profile?.internalNotes ?? null,
         suggestedRoomId: suggestKidsRoomForAge(rooms, ageYears, profile?.defaultRoomId),
-        isCheckedInActiveSession: checkedInIds.has(person.id),
+        isCheckedInActiveSession,
         guardians,
       });
     }

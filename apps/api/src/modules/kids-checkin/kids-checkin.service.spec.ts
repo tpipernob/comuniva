@@ -875,5 +875,136 @@ describe('KidsCheckinService', () => {
       const cancelledCheckin = await service.cancelCheckin(admin, CHECKIN_ID);
       expect(cancelledCheckin.status).toBe(KidsCheckinStatus.CANCELLED);
     });
+
+    it('filters adults out of searchChildren while keeping children, visitors with guardians, profiled teens, and already checked-in people', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const VISITOR_CHILD_ID = '550e8400-e29b-41d4-a716-446655440022';
+      const PROFILED_TEEN_ID = '550e8400-e29b-41d4-a716-446655440023';
+      const UNPROFILED_TEEN_ID = '550e8400-e29b-41d4-a716-446655440024';
+      const ADULT_NO_BIRTH_ID = '550e8400-e29b-41d4-a716-446655440025';
+      const ADULT_WITH_USER_AND_GUARDIAN_ID = '550e8400-e29b-41d4-a716-446655440026';
+      const CHECKED_IN_FALLBACK_ID = '550e8400-e29b-41d4-a716-446655440027';
+
+      const people = [
+        makeSummary({
+          id: CHILD_PERSON_ID,
+          fullName: 'Pedro Henrique Silva',
+          birthDate: '2022-05-10',
+        }),
+        makeSummary({
+          id: VISITOR_CHILD_ID,
+          fullName: 'Sofia Visitante',
+          birthDate: null,
+          userId: null,
+          affiliation: PersonAffiliation.VISITOR,
+        }),
+        makeSummary({
+          id: PROFILED_TEEN_ID,
+          fullName: 'Lucas Perfil',
+          birthDate: '2012-01-01', // 14 years old on 2026-12-20
+        }),
+        makeSummary({
+          id: PARENT_PERSON_ID,
+          fullName: 'Carlos Silva',
+          birthDate: '1990-01-01',
+          userId: USER_ID,
+          phone: '11999990000',
+        }),
+        makeSummary({
+          id: ADULT_NO_BIRTH_ID,
+          fullName: 'Voluntária Sem Data',
+          birthDate: null,
+          userId: null,
+        }),
+        makeSummary({
+          id: UNPROFILED_TEEN_ID,
+          fullName: 'Marcos Sem Perfil',
+          birthDate: '2011-01-01', // 15 years old on 2026-12-20
+        }),
+        makeSummary({
+          id: ADULT_WITH_USER_AND_GUARDIAN_ID,
+          fullName: 'Adulto Com Conta E Vínculo',
+          birthDate: null,
+          userId: '550e8400-e29b-41d4-a716-446655440099',
+        }),
+        makeSummary({
+          id: CHECKED_IN_FALLBACK_ID,
+          fullName: 'Presente Na Sessão',
+          birthDate: null,
+          userId: '550e8400-e29b-41d4-a716-446655440098',
+        }),
+      ];
+
+      const guardians = [
+        makeGuardianSummary({ dependentPersonId: CHILD_PERSON_ID }),
+        makeGuardianSummary({
+          id: '550e8400-e29b-41d4-a716-446655440091',
+          dependentPersonId: VISITOR_CHILD_ID,
+        }),
+        makeGuardianSummary({
+          id: '550e8400-e29b-41d4-a716-446655440092',
+          dependentPersonId: ADULT_WITH_USER_AND_GUARDIAN_ID,
+        }),
+      ];
+
+      const profiles = [
+        {
+          childPersonId: PROFILED_TEEN_ID,
+          allergies: null,
+          medicalNotes: null,
+          specialNeeds: null,
+          defaultRoomId: null,
+          internalNotes: null,
+          updatedAt: NOW,
+        },
+      ];
+
+      const mockSearchDeps = () => {
+        peopleService.listActiveSummariesInChurch.mockResolvedValueOnce(people);
+        prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
+        prisma.kidsCheckin.findMany.mockResolvedValueOnce([
+          { childPersonId: CHECKED_IN_FALLBACK_ID },
+        ]);
+        prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+        peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce(guardians);
+        prisma.kidsChildProfile.findMany.mockResolvedValueOnce(profiles);
+      };
+
+      // 1. Without search query, only eligible children appear
+      mockSearchDeps();
+      const allRes = await service.searchChildren(admin, { sessionId: SESSION_ID });
+      expect(allRes.data.map((item) => item.childPersonId)).toEqual([
+        CHILD_PERSON_ID,
+        VISITOR_CHILD_ID,
+        PROFILED_TEEN_ID,
+        CHECKED_IN_FALLBACK_ID,
+      ]);
+      expect(
+        allRes.data.find((item) => item.childPersonId === CHECKED_IN_FALLBACK_ID)
+          ?.isCheckedInActiveSession,
+      ).toBe(true);
+
+      // 2. Searching by guardian name returns linked children, never the adult guardian
+      mockSearchDeps();
+      const byGuardianName = await service.searchChildren(admin, {
+        search: 'Carlos',
+        sessionId: SESSION_ID,
+      });
+      expect(byGuardianName.data.map((item) => item.childPersonId)).toEqual([
+        CHILD_PERSON_ID,
+        VISITOR_CHILD_ID,
+      ]);
+
+      // 3. Searching by guardian phone returns linked children, never the adult guardian
+      mockSearchDeps();
+      const byGuardianPhone = await service.searchChildren(admin, {
+        search: '999990000',
+        sessionId: SESSION_ID,
+      });
+      expect(byGuardianPhone.data.map((item) => item.childPersonId)).toEqual([
+        CHILD_PERSON_ID,
+        VISITOR_CHILD_ID,
+      ]);
+    });
   });
 });

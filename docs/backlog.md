@@ -13,9 +13,10 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 
 ## Resumo
 
-| ID                                                                             | Data       | Módulo               | Tipo     | Título                                                      | Prioridade | Status |
-| ------------------------------------------------------------------------------ | ---------- | -------------------- | -------- | ----------------------------------------------------------- | ---------- | ------ |
-| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Novo   |
+| ID                                                                             | Data       | Módulo               | Tipo     | Título                                                      | Prioridade | Status    |
+| ------------------------------------------------------------------------------ | ---------- | -------------------- | -------- | ----------------------------------------------------------- | ---------- | --------- |
+| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Novo      |
+| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)     | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil     | A definir  | Concluído |
 
 ---
 
@@ -30,3 +31,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Novo
 - **Descrição:** Permitir selecionar e adicionar múltiplas músicas de uma só vez ao montar o repertório de um culto. Hoje, na caixa de seleção de músicas, só é possível selecionar e adicionar uma música por vez.
+
+### BL-002 — Exibir apenas crianças na lista de check-in do infantil
+
+- **Data:** 2026-12-21
+- **Solicitante:** A informar
+- **Módulo:** `kids-checkin`
+- **Tipo:** Correção
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Filtrar a lista exibida durante o check-in do Ministério Infantil para mostrar apenas crianças. Atualmente, a lista está sendo populada também com adultos, o que não faz sentido para o fluxo de check-in infantil.

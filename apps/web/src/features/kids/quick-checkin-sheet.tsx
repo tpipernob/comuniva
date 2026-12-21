@@ -263,12 +263,12 @@ function InnerQuickCheckin({
           </div>
 
           {searchQuery.isPending ? (
-            <p className="py-4 text-center text-sm text-muted">Buscando famílias...</p>
+            <p className="py-4 text-center text-sm text-muted">Buscando crianças...</p>
           ) : null}
 
           {searchQuery.isSuccess && searchQuery.data.data.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted">
-              Nenhuma família encontrada. Use a aba Visitante expresso para cadastrar na hora.
+              Nenhuma criança encontrada. Use a aba Visitante expresso para cadastrar na hora.
             </p>
           ) : null}
 

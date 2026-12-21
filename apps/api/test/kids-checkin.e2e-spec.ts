@@ -529,6 +529,38 @@ class InMemoryKidsPrisma {
       this.kidsRooms.set(created.id, created);
       return created;
     },
+    createMany: async (args: {
+      data: Array<Record<string, unknown>>;
+      skipDuplicates?: boolean;
+    }) => {
+      let count = 0;
+      for (const item of args.data) {
+        const dup = Array.from(this.kidsRooms.values()).find(
+          (r) => r.churchId === item.churchId && r.slug === item.slug,
+        );
+        if (dup) {
+          if (args.skipDuplicates) continue;
+          throw new Prisma.PrismaClientKnownRequestError('Dup', {
+            code: 'P2002',
+            clientVersion: '6.0.0',
+          });
+        }
+        const now = new Date();
+        const created: Rec = {
+          id: randomUUID(),
+          displayOrder: 0,
+          capacity: null,
+          notes: null,
+          isActive: true,
+          createdAt: now,
+          updatedAt: now,
+          ...item,
+        };
+        this.kidsRooms.set(created.id, created);
+        count += 1;
+      }
+      return { count };
+    },
     update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
       const next = { ...this.kidsRooms.get(args.where.id)!, ...args.data, updatedAt: new Date() };
       this.kidsRooms.set(next.id, next);
@@ -1000,6 +1032,23 @@ describe('KidsCheckinModule (E2E)', () => {
       .expect(201);
     const sessionId = sessionRes.body.id as string;
 
+    // 6b. Children search returns only children (no adults) even before any check-in
+    const initialChildrenRes = await request(app.getHttpServer())
+      .get(`/api/v1/kids/children?sessionId=${sessionId}`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(
+      initialChildrenRes.body.data.map((c: { childPersonId: string }) => c.childPersonId),
+    ).toEqual([childId]);
+
+    const guardianSearchRes = await request(app.getHttpServer())
+      .get(`/api/v1/kids/children?search=Carlos&sessionId=${sessionId}`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(
+      guardianSearchRes.body.data.map((c: { childPersonId: string }) => c.childPersonId),
+    ).toEqual([childId]);
+
     // 7. Volunteer checks in registered child (#01) and blocks duplicate check-in
     const c1 = await request(app.getHttpServer())
       .post(`/api/v1/kids/sessions/${sessionId}/checkins`)
@@ -1030,6 +1079,23 @@ describe('KidsCheckinModule (E2E)', () => {
       .expect(201);
     expect(c2.body.pickupCode).toBe('02');
     expect(c2.body.childAffiliation).toBe(PersonAffiliation.VISITOR);
+
+    // 8b. Children search now includes registered + visitor children, never adults/guardians
+    const afterVisitorChildrenRes = await request(app.getHttpServer())
+      .get(`/api/v1/kids/children?sessionId=${sessionId}`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    const afterVisitorNames = afterVisitorChildrenRes.body.data.map(
+      (c: { fullName: string }) => c.fullName,
+    );
+    expect(afterVisitorNames).toHaveLength(2);
+    expect(afterVisitorNames).toEqual(
+      expect.arrayContaining(['Pedro Henrique Silva', 'Sofia Costa']),
+    );
+    expect(afterVisitorNames).not.toContain('Fernanda Costa');
+    expect(afterVisitorNames).not.toContain('Carlos Pai');
+    expect(afterVisitorNames).not.toContain('Voluntária Clara');
+    expect(afterVisitorNames).not.toContain('Operador Mídia');
 
     // Multi-church isolation: cannot use churchB room
     await request(app.getHttpServer())

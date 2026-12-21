@@ -9,6 +9,8 @@ import {
 export const KIDS_ALERT_COOLDOWN_SECONDS = 30;
 export const DEFAULT_KIDS_ALERT_PREFIX = 'Ministério Infantil';
 export const DEFAULT_KIDS_ALERT_DURATION_SECONDS = 20;
+export const DEFAULT_KIDS_MAX_CHILD_AGE_YEARS = 12;
+export const KIDS_ADULT_AGE_YEARS = 18;
 
 export const KidsTeamRole = {
   LEADER: 'LEADER',
@@ -193,6 +195,43 @@ export function suggestKidsRoomForAge(
     (room) => ageYears >= room.minAgeYears && ageYears <= room.maxAgeYears,
   );
   return match?.id ?? null;
+}
+
+export interface KidsChildEligibilityInput {
+  ageYears: number | null;
+  hasGuardians: boolean;
+  hasKidsProfile: boolean;
+  hasUserAccount: boolean;
+  isCheckedInActiveSession?: boolean;
+  rooms: Pick<KidsRoomSuggestionCandidate, 'maxAgeYears' | 'isActive'>[];
+}
+
+export function getKidsMaxEligibleAgeYears(
+  rooms: Pick<KidsRoomSuggestionCandidate, 'maxAgeYears' | 'isActive'>[],
+): number {
+  const activeMaxAges = rooms.filter((room) => room.isActive).map((room) => room.maxAgeYears);
+  if (activeMaxAges.length === 0) {
+    return DEFAULT_KIDS_MAX_CHILD_AGE_YEARS;
+  }
+  return Math.min(
+    KIDS_ADULT_AGE_YEARS - 1,
+    Math.max(DEFAULT_KIDS_MAX_CHILD_AGE_YEARS, Math.max(...activeMaxAges)),
+  );
+}
+
+export function isEligibleKidsCheckinChild(input: KidsChildEligibilityInput): boolean {
+  if (input.isCheckedInActiveSession) {
+    return true;
+  }
+
+  if (input.ageYears !== null) {
+    if (input.ageYears >= KIDS_ADULT_AGE_YEARS) {
+      return false;
+    }
+    return input.ageYears <= getKidsMaxEligibleAgeYears(input.rooms) || input.hasKidsProfile;
+  }
+
+  return input.hasKidsProfile || (input.hasGuardians && !input.hasUserAccount);
 }
 
 export function extractChildFirstName(fullName: string, displayName?: string | null): string {
