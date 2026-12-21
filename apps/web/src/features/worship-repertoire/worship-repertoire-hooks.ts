@@ -1,5 +1,6 @@
 import type {
   AddRepertoireItemInput,
+  AddRepertoireItemsBatchInput,
   CreateWorshipSongInput,
   CreateWorshipSongTagInput,
   ListRepertoireServicesQuery,
@@ -13,6 +14,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
 import {
   addRepertoireItem,
+  addRepertoireItemsBatch,
   createWorshipSong,
   createWorshipSongTag,
   deleteWorshipSongTag,
@@ -169,6 +171,20 @@ export function useAddRepertoireItemMutation(serviceId: string) {
 
   return useMutation({
     mutationFn: (input: AddRepertoireItemInput) => addRepertoireItem(apiClient, serviceId, input),
+    onSuccess: async (detail) => {
+      queryClient.setQueryData(worshipRepertoireKeys.serviceDetail(serviceId), detail);
+      await queryClient.invalidateQueries({ queryKey: worshipRepertoireKeys.all });
+    },
+  });
+}
+
+export function useAddRepertoireItemsBatchMutation(serviceId: string) {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: AddRepertoireItemsBatchInput) =>
+      addRepertoireItemsBatch(apiClient, serviceId, input),
     onSuccess: async (detail) => {
       queryClient.setQueryData(worshipRepertoireKeys.serviceDetail(serviceId), detail);
       await queryClient.invalidateQueries({ queryKey: worshipRepertoireKeys.all });

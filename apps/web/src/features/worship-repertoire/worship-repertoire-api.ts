@@ -8,6 +8,7 @@ import {
   WorshipSongTagsResponseSchema,
   WorshipSongsResponseSchema,
   type AddRepertoireItemInput,
+  type AddRepertoireItemsBatchInput,
   type CreateWorshipSongInput,
   type CreateWorshipSongTagInput,
   type DeleteWorshipTagResponseDto,
@@ -136,6 +137,18 @@ export function addRepertoireItem(
 ): Promise<WorshipServiceRepertoireDetailDto> {
   return apiClient.post(
     `/worship-repertoire/services/${serviceId}/items`,
+    input,
+    WorshipServiceRepertoireDetailDtoSchema,
+  );
+}
+
+export function addRepertoireItemsBatch(
+  apiClient: ApiClient,
+  serviceId: string,
+  input: AddRepertoireItemsBatchInput,
+): Promise<WorshipServiceRepertoireDetailDto> {
+  return apiClient.post(
+    `/worship-repertoire/services/${serviceId}/items/batch`,
     input,
     WorshipServiceRepertoireDetailDtoSchema,
   );

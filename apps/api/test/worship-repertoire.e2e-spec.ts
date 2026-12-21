@@ -1077,6 +1077,7 @@ class InMemoryRepertoirePrismaService {
     }: {
       where: {
         churchId: string;
+        id?: { in: string[] };
         isActive?: boolean;
         tagAssignments?: { some: { tagId: string } };
         AND?: Array<{
@@ -1087,6 +1088,7 @@ class InMemoryRepertoirePrismaService {
       return [...this.songs.values()]
         .filter((song) => {
           if (song.churchId !== where.churchId) return false;
+          if (where.id?.in && !where.id.in.includes(song.id)) return false;
           if (where.isActive !== undefined && song.isActive !== where.isActive) return false;
           if (where.tagAssignments?.some?.tagId) {
             const hasTag = [...this.songTagAssignments.values()].some(
@@ -1722,6 +1724,73 @@ describe('WorshipRepertoireModule E2E', () => {
       .expect(200);
     expect(afterRemoveRes.body.items).toHaveLength(1);
     expect(afterRemoveRes.body.items[0].position).toBe(1);
+
+    // 7b. Batch add 2 songs atomically (BL-001) and reject duplicate already in service
+    const song3Res = await request(app.getHttpServer())
+      .post('/api/v1/worship-repertoire/songs')
+      .set('Authorization', 'Bearer token-minister-a')
+      .send({ title: 'Bondade de Deus', defaultKey: 'A' })
+      .expect(201);
+    const song4Res = await request(app.getHttpServer())
+      .post('/api/v1/worship-repertoire/songs')
+      .set('Authorization', 'Bearer token-minister-a')
+      .send({ title: 'Ousado Amor', defaultKey: 'F#' })
+      .expect(201);
+
+    const batchRes = await request(app.getHttpServer())
+      .post(`/api/v1/worship-repertoire/services/${SERVICE_PUB_1_ID}/items/batch`)
+      .set('Authorization', 'Bearer token-minister-a')
+      .send({
+        items: [
+          { songId: song3Res.body.id, musicalKey: 'G', notes: 'Abertura' },
+          { songId: song4Res.body.id, musicalKey: 'E' },
+        ],
+      })
+      .expect(201);
+    expect(batchRes.body.items).toHaveLength(3);
+    expect(batchRes.body.items[1]).toMatchObject({
+      songId: song3Res.body.id,
+      position: 2,
+      musicalKey: 'G',
+      notes: 'Abertura',
+    });
+    expect(batchRes.body.items[2]).toMatchObject({
+      songId: song4Res.body.id,
+      position: 3,
+      musicalKey: 'E',
+    });
+
+    const song3Detail = await request(app.getHttpServer())
+      .get(`/api/v1/worship-repertoire/songs/${song3Res.body.id}`)
+      .set('Authorization', 'Bearer token-member')
+      .expect(200);
+    expect(song3Detail.body.ministerKeys).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ministerTeamMemberId: TEAM_MINISTER_A_ID,
+          preferredKey: 'G',
+        }),
+      ]),
+    );
+
+    const song4Detail = await request(app.getHttpServer())
+      .get(`/api/v1/worship-repertoire/songs/${song4Res.body.id}`)
+      .set('Authorization', 'Bearer token-member')
+      .expect(200);
+    expect(song4Detail.body.ministerKeys).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ministerTeamMemberId: TEAM_MINISTER_A_ID,
+          preferredKey: 'E',
+        }),
+      ]),
+    );
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/worship-repertoire/services/${SERVICE_PUB_1_ID}/items/batch`)
+      .set('Authorization', 'Bearer token-minister-a')
+      .send({ items: [{ songId: song3Res.body.id, musicalKey: 'A' }] })
+      .expect(409);
 
     // 8. Multi-church isolation (Church B resources return 404)
     await request(app.getHttpServer())

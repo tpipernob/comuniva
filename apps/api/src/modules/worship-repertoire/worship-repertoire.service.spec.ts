@@ -615,6 +615,102 @@ describe('WorshipRepertoireService', () => {
     });
   });
 
+  it('adds multiple repertoire items atomically in batch with sequential positions and key memory', async () => {
+    const SONG_ID_2 = '00000000-0000-4000-8000-000000000302';
+    const publishedSvc = makeServiceContext();
+    worshipSchedulingService.findServiceForRepertoire.mockResolvedValue(publishedSvc);
+
+    // 403 when actor cannot edit
+    worshipSchedulingService.isMemberAssignedAsMinister.mockResolvedValueOnce(false);
+    await expect(
+      service.addRepertoireItemsBatch(MINISTER_ACTOR, SERVICE_ID, {
+        items: [{ songId: SONG_ID }, { songId: SONG_ID_2 }],
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN, status: HttpStatus.FORBIDDEN });
+
+    worshipSchedulingService.isMemberAssignedAsMinister.mockResolvedValue(true);
+
+    // 404 when one or more songs do not belong to church
+    prisma.worshipSong.findMany.mockResolvedValueOnce([makeSongRecord({ id: SONG_ID })]);
+    await expect(
+      service.addRepertoireItemsBatch(MINISTER_ACTOR, SERVICE_ID, {
+        items: [{ songId: SONG_ID }, { songId: SONG_ID_2 }],
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND, status: HttpStatus.NOT_FOUND });
+
+    // 422 when one song is archived
+    prisma.worshipSong.findMany.mockResolvedValueOnce([
+      makeSongRecord({ id: SONG_ID }),
+      makeSongRecord({ id: SONG_ID_2, isActive: false }),
+    ]);
+    await expect(
+      service.addRepertoireItemsBatch(MINISTER_ACTOR, SERVICE_ID, {
+        items: [{ songId: SONG_ID }, { songId: SONG_ID_2 }],
+      }),
+    ).rejects.toMatchObject({
+      code: ErrorCode.VALIDATION_ERROR,
+      status: HttpStatus.UNPROCESSABLE_ENTITY,
+    });
+
+    // 409 when a song is already in the service
+    prisma.worshipSong.findMany.mockResolvedValueOnce([
+      makeSongRecord({ id: SONG_ID }),
+      makeSongRecord({ id: SONG_ID_2 }),
+    ]);
+    prisma.worshipServiceRepertoireItem.findMany.mockResolvedValueOnce([
+      { position: 1, songId: SONG_ID },
+    ]);
+    await expect(
+      service.addRepertoireItemsBatch(MINISTER_ACTOR, SERVICE_ID, {
+        items: [{ songId: SONG_ID }, { songId: SONG_ID_2 }],
+      }),
+    ).rejects.toMatchObject({ code: ErrorCode.CONFLICT, status: HttpStatus.CONFLICT });
+
+    // Happy path: inserts 2 songs at positions 2 and 3 and upserts minister keys for each with musicalKey
+    prisma.worshipSong.findMany.mockResolvedValueOnce([
+      makeSongRecord({ id: SONG_ID }),
+      makeSongRecord({ id: SONG_ID_2 }),
+    ]);
+    prisma.worshipServiceRepertoireItem.findMany
+      .mockResolvedValueOnce([{ position: 1, songId: '00000000-0000-4000-8000-000000000399' }])
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([]);
+
+    await service.addRepertoireItemsBatch(MINISTER_ACTOR, SERVICE_ID, {
+      items: [
+        { songId: SONG_ID, musicalKey: 'G', notes: 'Abertura' },
+        { songId: SONG_ID_2, musicalKey: 'D' },
+      ],
+    });
+
+    expect(prisma.worshipServiceRepertoireItem.create).toHaveBeenCalledTimes(2);
+    expect(prisma.worshipServiceRepertoireItem.create).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          songId: SONG_ID,
+          position: 2,
+          musicalKey: 'G',
+          ministerTeamMemberId: MEMBER_MINISTER_ID,
+          notes: 'Abertura',
+        }),
+      }),
+    );
+    expect(prisma.worshipServiceRepertoireItem.create).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        data: expect.objectContaining({
+          songId: SONG_ID_2,
+          position: 3,
+          musicalKey: 'D',
+          ministerTeamMemberId: MEMBER_MINISTER_ID,
+          notes: null,
+        }),
+      }),
+    );
+    expect(prisma.worshipSongMinisterKey.upsert).toHaveBeenCalledTimes(2);
+  });
+
   it('returns 404 when service or repertoire item does not exist', async () => {
     worshipSchedulingService.findServiceForRepertoire.mockResolvedValueOnce(null);
     await expect(

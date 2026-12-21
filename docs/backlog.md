@@ -15,8 +15,9 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 
 | ID                                                                             | Data       | Módulo               | Tipo     | Título                                                      | Prioridade | Status    |
 | ------------------------------------------------------------------------------ | ---------- | -------------------- | -------- | ----------------------------------------------------------- | ---------- | --------- |
-| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Novo      |
+| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Concluído |
 | [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)     | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil     | A definir  | Concluído |
+| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)      | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente      | A definir  | Novo      |
 
 ---
 
@@ -29,7 +30,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Módulo:** `worship-repertoire`
 - **Tipo:** Melhoria
 - **Prioridade:** A definir
-- **Status:** Novo
+- **Status:** Concluído
 - **Descrição:** Permitir selecionar e adicionar múltiplas músicas de uma só vez ao montar o repertório de um culto. Hoje, na caixa de seleção de músicas, só é possível selecionar e adicionar uma música por vez.
 
 ### BL-002 — Exibir apenas crianças na lista de check-in do infantil
@@ -41,3 +42,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Filtrar a lista exibida durante o check-in do Ministério Infantil para mostrar apenas crianças. Atualmente, a lista está sendo populada também com adultos, o que não faz sentido para o fluxo de check-in infantil.
+
+### BL-003 — Permitir excluir ou editar check-in feito erroneamente
+
+- **Data:** 2026-12-21
+- **Solicitante:** A informar
+- **Módulo:** `kids-checkin`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Novo
+- **Descrição:** Permitir excluir/cancelar ou editar os dados de uma criança cujo check-in no Ministério Infantil foi realizado erroneamente.

@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   AddRepertoireItemSchema,
+  AddRepertoireItemsBatchSchema,
   CreateWorshipSongSchema,
   CreateWorshipSongTagSchema,
   ListRepertoireServicesQuerySchema,
@@ -26,6 +27,7 @@ import {
   UpdateWorshipSongTagSchema,
   UuidParamSchema,
   type AddRepertoireItemInput,
+  type AddRepertoireItemsBatchInput,
   type CreateWorshipSongInput,
   type CreateWorshipSongTagInput,
   type DeleteWorshipTagResponseDto,
@@ -215,6 +217,28 @@ export class WorshipRepertoireController {
     @Body(new ZodValidationPipe(AddRepertoireItemSchema)) input: AddRepertoireItemInput,
   ): Promise<WorshipServiceRepertoireDetailDto> {
     return this.worshipRepertoireService.addRepertoireItem(actor, params.serviceId, input);
+  }
+
+  @Post('services/:serviceId/items/batch')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Adiciona múltiplas canções ao repertório do culto e memoriza o tom do ministro',
+  })
+  @ApiResponse({ status: 201, description: 'Canções adicionadas ao repertório com sucesso' })
+  @ApiResponse({
+    status: 403,
+    description: 'Apenas líderes ou o ministro escalado do culto podem editar',
+  })
+  @ApiResponse({ status: 404, description: 'Culto ou uma ou mais canções não encontradas' })
+  @ApiResponse({ status: 409, description: 'Uma ou mais canções já adicionadas a este culto' })
+  @ApiResponse({ status: 422, description: 'Canção arquivada ou ministro inativo' })
+  async addRepertoireItemsBatch(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(RepertoireServiceIdParamSchema))
+    params: { serviceId: string },
+    @Body(new ZodValidationPipe(AddRepertoireItemsBatchSchema)) input: AddRepertoireItemsBatchInput,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    return this.worshipRepertoireService.addRepertoireItemsBatch(actor, params.serviceId, input);
   }
 
   @Put('services/:serviceId/items/reorder')

@@ -1,5 +1,6 @@
 import {
   AddRepertoireItemSchema,
+  AddRepertoireItemsBatchSchema,
   MUSICAL_KEYS,
   UpdateRepertoireItemSchema,
   WorshipKeySuggestionSource,
@@ -22,8 +23,17 @@ import {
 } from './worship-repertoire-helpers';
 import {
   useAddRepertoireItemMutation,
+  useAddRepertoireItemsBatchMutation,
   useUpdateRepertoireItemMutation,
 } from './worship-repertoire-hooks';
+
+interface SelectedSongDraft {
+  songId: string;
+  musicalKey: string;
+  suggestionSource: WorshipKeySuggestionSource;
+  keyManuallyEdited: boolean;
+  notes: string;
+}
 
 export interface RepertoireItemSheetProps {
   isOpen: boolean;
@@ -45,6 +55,7 @@ function InnerRepertoireItemForm({
 }: Omit<RepertoireItemSheetProps, 'isOpen'>) {
   const isEditing = editingItem !== null;
   const addMutation = useAddRepertoireItemMutation(service.serviceId);
+  const addBatchMutation = useAddRepertoireItemsBatchMutation(service.serviceId);
   const updateMutation = useUpdateRepertoireItemMutation(service.serviceId);
 
   const defaultMinisterId =
@@ -53,32 +64,17 @@ function InnerRepertoireItemForm({
 
   const [search, setSearch] = useState('');
   const [selectedTagId, setSelectedTagId] = useState('');
-  const [selectedSongId, setSelectedSongId] = useState<string>(editingItem?.songId ?? '');
   const [ministerTeamMemberId, setMinisterTeamMemberId] = useState<string>(defaultMinisterId);
 
-  const initialSelectedSong = useMemo(
-    () => songs.find((s) => s.id === (editingItem?.songId ?? '')),
-    [songs, editingItem],
-  );
-  const initialSuggestion = useMemo(() => {
-    if (editingItem) {
-      return {
-        suggestedKey: editingItem.musicalKey,
-        source: WorshipKeySuggestionSource.NONE,
-      };
-    }
-    if (!initialSelectedSong) {
-      return { suggestedKey: null, source: WorshipKeySuggestionSource.NONE };
-    }
-    return suggestKeyForSongAndMinister(initialSelectedSong, defaultMinisterId || null);
-  }, [editingItem, initialSelectedSong, defaultMinisterId]);
+  // Add mode state (supports selecting 1 or more songs while keeping order)
+  const [selectedDrafts, setSelectedDrafts] = useState<SelectedSongDraft[]>([]);
 
-  const [musicalKey, setMusicalKey] = useState<string>(initialSuggestion.suggestedKey ?? '');
-  const [suggestionSource, setSuggestionSource] = useState<WorshipKeySuggestionSource>(
-    initialSuggestion.source,
-  );
+  // Edit mode state (unchanged single-item editing)
+  const [musicalKey, setMusicalKey] = useState<string>(editingItem?.musicalKey ?? '');
   const [notes, setNotes] = useState(editingItem?.notes ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const songsById = useMemo(() => new Map(songs.map((song) => [song.id, song])), [songs]);
 
   const alreadyAddedSongIds = useMemo(
     () => new Set(service.items.map((item) => item.songId)),
@@ -101,10 +97,11 @@ function InnerRepertoireItemForm({
     });
   }, [songs, search, selectedTagId]);
 
-  const selectedSong = useMemo(
-    () => songs.find((s) => s.id === selectedSongId) ?? null,
-    [songs, selectedSongId],
-  );
+  const selectedIndexBySongId = useMemo(() => {
+    const map = new Map<string, number>();
+    selectedDrafts.forEach((draft, idx) => map.set(draft.songId, idx));
+    return map;
+  }, [selectedDrafts]);
 
   const selectedMinisterName = useMemo(
     () =>
@@ -112,23 +109,92 @@ function InnerRepertoireItemForm({
     [service.ministers, ministerTeamMemberId],
   );
 
-  const isSubmitting = addMutation.isPending || updateMutation.isPending;
+  const isSubmitting =
+    addMutation.isPending || addBatchMutation.isPending || updateMutation.isPending;
 
-  function applySuggestedKey(song: WorshipSongDto, ministerId: string) {
-    const suggestion = suggestKeyForSongAndMinister(song, ministerId || null);
-    setMusicalKey(suggestion.suggestedKey ?? '');
-    setSuggestionSource(suggestion.source);
+  const singleDraft = selectedDrafts.length === 1 ? selectedDrafts[0]! : null;
+  const isMultiSelect = !isEditing && selectedDrafts.length > 1;
+
+  const repeatedDrafts = useMemo(() => {
+    if (isEditing) return [];
+    return selectedDrafts
+      .map((draft) => {
+        const song = songsById.get(draft.songId);
+        const reps = service.songRepetitionsBySongId[draft.songId] ?? [];
+        if (!song || reps.length === 0) return null;
+        return { song, reps };
+      })
+      .filter(
+        (
+          entry,
+        ): entry is {
+          song: WorshipSongDto;
+          reps: (typeof service.songRepetitionsBySongId)[string];
+        } => entry !== null,
+      );
+  }, [isEditing, selectedDrafts, songsById, service.songRepetitionsBySongId]);
+
+  function handleToggleSong(song: WorshipSongDto) {
+    setSelectedDrafts((prev) => {
+      const existingIndex = prev.findIndex((draft) => draft.songId === song.id);
+      if (existingIndex >= 0) {
+        return prev.filter((draft) => draft.songId !== song.id);
+      }
+      const suggestion = suggestKeyForSongAndMinister(song, ministerTeamMemberId || null);
+      return [
+        ...prev,
+        {
+          songId: song.id,
+          musicalKey: suggestion.suggestedKey ?? '',
+          suggestionSource: suggestion.source,
+          keyManuallyEdited: false,
+          notes: '',
+        },
+      ];
+    });
   }
 
-  function handleSelectSong(song: WorshipSongDto) {
-    setSelectedSongId(song.id);
-    applySuggestedKey(song, ministerTeamMemberId);
+  function handleRemoveDraft(songId: string) {
+    setSelectedDrafts((prev) => prev.filter((draft) => draft.songId !== songId));
+  }
+
+  function handleDraftKeyChange(songId: string, nextKey: string) {
+    setSelectedDrafts((prev) =>
+      prev.map((draft) =>
+        draft.songId === songId
+          ? {
+              ...draft,
+              musicalKey: nextKey,
+              suggestionSource: WorshipKeySuggestionSource.NONE,
+              keyManuallyEdited: true,
+            }
+          : draft,
+      ),
+    );
+  }
+
+  function handleDraftNotesChange(songId: string, nextNotes: string) {
+    setSelectedDrafts((prev) =>
+      prev.map((draft) => (draft.songId === songId ? { ...draft, notes: nextNotes } : draft)),
+    );
   }
 
   function handleMinisterChange(nextMinisterId: string) {
     setMinisterTeamMemberId(nextMinisterId);
-    if (!isEditing && selectedSong) {
-      applySuggestedKey(selectedSong, nextMinisterId);
+    if (!isEditing) {
+      setSelectedDrafts((prev) =>
+        prev.map((draft) => {
+          if (draft.keyManuallyEdited) return draft;
+          const song = songsById.get(draft.songId);
+          if (!song) return draft;
+          const suggestion = suggestKeyForSongAndMinister(song, nextMinisterId || null);
+          return {
+            ...draft,
+            musicalKey: suggestion.suggestedKey ?? '',
+            suggestionSource: suggestion.source,
+          };
+        }),
+      );
     }
   }
 
@@ -149,12 +215,13 @@ function InnerRepertoireItemForm({
         }
         await updateMutation.mutateAsync({ itemId: editingItem.id, input: parsed.data });
         onSaved('Item do repertório atualizado.');
-      } else {
+      } else if (selectedDrafts.length === 1) {
+        const draft = selectedDrafts[0]!;
         const parsed = AddRepertoireItemSchema.safeParse({
-          songId: selectedSongId,
-          musicalKey: musicalKey || null,
+          songId: draft.songId,
+          musicalKey: draft.musicalKey || null,
           ministerTeamMemberId: ministerTeamMemberId || null,
-          notes,
+          notes: draft.notes,
         });
         if (!parsed.success) {
           setErrorMessage(
@@ -164,6 +231,23 @@ function InnerRepertoireItemForm({
         }
         await addMutation.mutateAsync(parsed.data);
         onSaved('Música adicionada ao repertório do culto.');
+      } else {
+        const parsed = AddRepertoireItemsBatchSchema.safeParse({
+          items: selectedDrafts.map((draft) => ({
+            songId: draft.songId,
+            musicalKey: draft.musicalKey || null,
+            ministerTeamMemberId: ministerTeamMemberId || null,
+            notes: draft.notes,
+          })),
+        });
+        if (!parsed.success) {
+          setErrorMessage(
+            parsed.error.issues[0]?.message ?? 'Selecione ao menos uma música válida.',
+          );
+          return;
+        }
+        await addBatchMutation.mutateAsync(parsed.data);
+        onSaved(`${parsed.data.items.length} músicas adicionadas ao repertório do culto.`);
       }
       onClose();
     } catch (error) {
@@ -173,7 +257,18 @@ function InnerRepertoireItemForm({
     }
   }
 
-  const suggestionHint = formatKeySuggestionSourcePtBr(suggestionSource, selectedMinisterName);
+  const singleSuggestionHint =
+    !isEditing && singleDraft
+      ? formatKeySuggestionSourcePtBr(singleDraft.suggestionSource, selectedMinisterName)
+      : null;
+
+  const submitLabel = isSubmitting
+    ? 'Salvando...'
+    : isEditing
+      ? 'Salvar ajustes'
+      : selectedDrafts.length > 1
+        ? `Adicionar ${selectedDrafts.length} músicas ao culto`
+        : 'Adicionar ao culto';
 
   return (
     <form
@@ -215,6 +310,25 @@ function InnerRepertoireItemForm({
             </select>
           </div>
 
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+            <span>Selecione uma ou mais músicas</span>
+            {selectedDrafts.length > 0 ? (
+              <div className="flex items-center gap-2">
+                <span className="font-medium text-ink">
+                  {selectedDrafts.length}{' '}
+                  {selectedDrafts.length === 1 ? 'selecionada' : 'selecionadas'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedDrafts([])}
+                  className="font-medium text-primary hover:underline"
+                >
+                  Limpar seleção
+                </button>
+              </div>
+            ) : null}
+          </div>
+
           <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-md border border-border bg-bg p-2">
             {filteredSongs.length === 0 ? (
               <p className="py-4 text-center text-xs text-muted">
@@ -223,15 +337,17 @@ function InnerRepertoireItemForm({
             ) : (
               filteredSongs.map((song) => {
                 const isAlreadyInService = alreadyAddedSongIds.has(song.id);
-                const isSelected = selectedSongId === song.id;
+                const selectedIndex = selectedIndexBySongId.get(song.id);
+                const isSelected = selectedIndex !== undefined;
                 const reps = service.songRepetitionsBySongId[song.id] ?? [];
 
                 return (
                   <button
                     key={song.id}
                     type="button"
+                    aria-pressed={isSelected}
                     disabled={isAlreadyInService}
-                    onClick={() => handleSelectSong(song)}
+                    onClick={() => handleToggleSong(song)}
                     className={`flex flex-col gap-1 rounded-md border p-2.5 text-left transition-colors ${
                       isSelected
                         ? 'border-primary bg-success-bg/60'
@@ -259,7 +375,10 @@ function InnerRepertoireItemForm({
                         {isAlreadyInService ? (
                           <Badge variant="secondary">Já no culto</Badge>
                         ) : isSelected ? (
-                          <Check className="h-4 w-4 text-primary" aria-hidden="true" />
+                          <Badge variant="primary" className="gap-1">
+                            <span>#{selectedIndex + 1}</span>
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          </Badge>
                         ) : null}
                       </div>
                     </div>
@@ -290,81 +409,199 @@ function InnerRepertoireItemForm({
         </div>
       )}
 
-      {selectedSongId && (service.songRepetitionsBySongId[selectedSongId]?.length ?? 0) > 0 ? (
+      {repeatedDrafts.length > 0 ? (
         <Alert variant="warning">
           <div className="flex flex-col gap-1">
             <span className="font-medium">Alerta de repetição nos últimos/próximos 30 dias:</span>
-            {service.songRepetitionsBySongId[selectedSongId]!.map((rep) => (
-              <span key={rep.serviceId} className="text-xs">
-                • {formatRepetitionAlertPtBr(rep)}
-              </span>
-            ))}
+            {repeatedDrafts.flatMap(({ song, reps }) =>
+              reps.map((rep) => (
+                <span key={`${song.id}:${rep.serviceId}`} className="text-xs">
+                  •{' '}
+                  {isMultiSelect ? (
+                    <>
+                      <strong className="font-medium">{song.title}:</strong>{' '}
+                    </>
+                  ) : null}
+                  {formatRepetitionAlertPtBr(rep)}
+                </span>
+              )),
+            )}
           </div>
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="repertoire-minister" className="text-sm font-medium text-ink">
-            Ministro responsável (memória de tom)
-          </label>
-          <select
-            id="repertoire-minister"
-            value={ministerTeamMemberId}
-            onChange={(e) => handleMinisterChange(e.target.value)}
-            className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <option value="">Sem ministro definido</option>
-            {service.ministers.map((minister) => (
-              <option key={minister.teamMemberId} value={minister.teamMemberId}>
-                {minister.memberName}
-              </option>
-            ))}
-          </select>
-        </div>
+      {isMultiSelect ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="repertoire-minister" className="text-sm font-medium text-ink">
+              Ministro responsável (memória de tom)
+            </label>
+            <select
+              id="repertoire-minister"
+              value={ministerTeamMemberId}
+              onChange={(e) => handleMinisterChange(e.target.value)}
+              className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <option value="">Sem ministro definido</option>
+              {service.ministers.map((minister) => (
+                <option key={minister.teamMemberId} value={minister.teamMemberId}>
+                  {minister.memberName}
+                </option>
+              ))}
+            </select>
+          </div>
 
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="repertoire-key" className="text-sm font-medium text-ink">
-            Tom neste culto
-          </label>
-          <select
-            id="repertoire-key"
-            value={musicalKey}
-            onChange={(e) => {
-              setMusicalKey(e.target.value);
-              setSuggestionSource(WorshipKeySuggestionSource.NONE);
-            }}
-            className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          >
-            <option value="">Definir depois</option>
-            {MUSICAL_KEYS.map((key) => (
-              <option key={key} value={key}>
-                {key}
-              </option>
-            ))}
-          </select>
-          {suggestionHint ? <p className="text-xs text-primary">{suggestionHint}</p> : null}
-        </div>
-      </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-ink">
+              Músicas selecionadas ({selectedDrafts.length})
+            </p>
+            <div className="flex flex-col gap-2">
+              {selectedDrafts.map((draft, index) => {
+                const song = songsById.get(draft.songId);
+                if (!song) return null;
+                const hint = formatKeySuggestionSourcePtBr(
+                  draft.suggestionSource,
+                  selectedMinisterName,
+                );
+                return (
+                  <div
+                    key={draft.songId}
+                    className="flex flex-col gap-2 rounded-md border border-border bg-surface-muted/40 p-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <Badge variant="outline" className="shrink-0">
+                          #{index + 1}
+                        </Badge>
+                        <p className="truncate text-sm font-medium text-ink">
+                          {song.title}
+                          {song.artist ? (
+                            <span className="font-normal text-muted"> — {song.artist}</span>
+                          ) : null}
+                        </p>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remover ${song.title} da seleção`}
+                        onClick={() => handleRemoveDraft(draft.songId)}
+                        className="h-7 w-7 shrink-0 p-0"
+                      >
+                        <X className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+                    </div>
 
-      <div className="flex flex-col gap-1.5">
-        <label htmlFor="repertoire-item-notes" className="text-sm font-medium text-ink">
-          Observação para o culto
-        </label>
-        <Input
-          id="repertoire-item-notes"
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder="Ex.: Começar só voz e teclado"
-        />
-      </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div className="flex flex-col gap-1">
+                        <select
+                          aria-label={`Tom para ${song.title}`}
+                          value={draft.musicalKey}
+                          onChange={(e) => handleDraftKeyChange(draft.songId, e.target.value)}
+                          className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                        >
+                          <option value="">Definir depois</option>
+                          {MUSICAL_KEYS.map((key) => (
+                            <option key={key} value={key}>
+                              {key}
+                            </option>
+                          ))}
+                        </select>
+                        {hint ? <p className="text-[11px] text-primary">{hint}</p> : null}
+                      </div>
+                      <Input
+                        aria-label={`Observação para ${song.title}`}
+                        value={draft.notes}
+                        onChange={(e) => handleDraftNotesChange(draft.songId, e.target.value)}
+                        placeholder="Observação (opcional)"
+                        className="h-9 sm:col-span-2"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="repertoire-minister" className="text-sm font-medium text-ink">
+                Ministro responsável (memória de tom)
+              </label>
+              <select
+                id="repertoire-minister"
+                value={ministerTeamMemberId}
+                onChange={(e) => handleMinisterChange(e.target.value)}
+                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <option value="">Sem ministro definido</option>
+                {service.ministers.map((minister) => (
+                  <option key={minister.teamMemberId} value={minister.teamMemberId}>
+                    {minister.memberName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor="repertoire-key" className="text-sm font-medium text-ink">
+                Tom neste culto
+              </label>
+              <select
+                id="repertoire-key"
+                value={isEditing ? musicalKey : (singleDraft?.musicalKey ?? '')}
+                onChange={(e) => {
+                  if (isEditing) {
+                    setMusicalKey(e.target.value);
+                  } else if (singleDraft) {
+                    handleDraftKeyChange(singleDraft.songId, e.target.value);
+                  }
+                }}
+                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <option value="">Definir depois</option>
+                {MUSICAL_KEYS.map((key) => (
+                  <option key={key} value={key}>
+                    {key}
+                  </option>
+                ))}
+              </select>
+              {singleSuggestionHint ? (
+                <p className="text-xs text-primary">{singleSuggestionHint}</p>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="repertoire-item-notes" className="text-sm font-medium text-ink">
+              Observação para o culto
+            </label>
+            <Input
+              id="repertoire-item-notes"
+              value={isEditing ? notes : (singleDraft?.notes ?? '')}
+              onChange={(e) => {
+                if (isEditing) {
+                  setNotes(e.target.value);
+                } else if (singleDraft) {
+                  handleDraftNotesChange(singleDraft.songId, e.target.value);
+                }
+              }}
+              placeholder="Ex.: Começar só voz e teclado"
+            />
+          </div>
+        </>
+      )}
 
       <div className="flex justify-end gap-2 border-t border-border pt-3">
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={isSubmitting || (!isEditing && !selectedSongId)}>
-          {isSubmitting ? 'Salvando...' : isEditing ? 'Salvar ajustes' : 'Adicionar ao culto'}
+        <Button
+          type="submit"
+          disabled={isSubmitting || (!isEditing && selectedDrafts.length === 0)}
+        >
+          {submitLabel}
         </Button>
       </div>
     </form>
@@ -408,7 +645,7 @@ export function RepertoireItemSheet({
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
           <h2 id="repertoire-item-title" className="text-base font-semibold text-ink">
-            {editingItem ? 'Editar música no culto' : 'Adicionar música ao culto'}
+            {editingItem ? 'Editar música no culto' : 'Adicionar músicas ao culto'}
           </h2>
           <Button variant="ghost" size="sm" aria-label="Fechar modal" onClick={onClose}>
             <X className="h-4 w-4" />

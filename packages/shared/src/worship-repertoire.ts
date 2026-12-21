@@ -303,6 +303,30 @@ export const AddRepertoireItemSchema = z.object({
 
 export type AddRepertoireItemInput = z.infer<typeof AddRepertoireItemSchema>;
 
+export const AddRepertoireItemsBatchSchema = z
+  .object({
+    items: z
+      .array(AddRepertoireItemSchema)
+      .min(1, 'Selecione ao menos uma música para adicionar.')
+      .max(30, 'Você pode adicionar no máximo 30 músicas por vez.'),
+  })
+  .superRefine((value, ctx) => {
+    const seen = new Set<string>();
+    for (const item of value.items) {
+      if (seen.has(item.songId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['items'],
+          message: 'Não é possível adicionar a mesma música mais de uma vez.',
+        });
+        break;
+      }
+      seen.add(item.songId);
+    }
+  });
+
+export type AddRepertoireItemsBatchInput = z.infer<typeof AddRepertoireItemsBatchSchema>;
+
 export const UpdateRepertoireItemSchema = z.object({
   musicalKey: z.preprocess(emptyToNull, MusicalKeySchema.nullable().optional()),
   ministerTeamMemberId: z.preprocess(

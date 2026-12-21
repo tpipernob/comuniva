@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AddRepertoireItemSchema,
+  AddRepertoireItemsBatchSchema,
   CreateWorshipSongSchema,
   CreateWorshipSongTagSchema,
   ListRepertoireServicesQuerySchema,
@@ -147,6 +148,55 @@ describe('worship-repertoire shared contracts', () => {
         itemIds: [],
       }).success,
     ).toBe(false);
+  });
+
+  it('validates AddRepertoireItemsBatchSchema with normalization, duplicates, empty list and max 30 cap', () => {
+    expect(
+      AddRepertoireItemsBatchSchema.parse({
+        items: [
+          {
+            songId: SONG_ID_1,
+            musicalKey: 'G',
+            ministerTeamMemberId: MINISTER_ID_1,
+            notes: '  Abertura  ',
+          },
+          {
+            songId: SONG_ID_2,
+            musicalKey: '',
+            ministerTeamMemberId: '',
+            notes: '  ',
+          },
+        ],
+      }),
+    ).toEqual({
+      items: [
+        {
+          songId: SONG_ID_1,
+          musicalKey: 'G',
+          ministerTeamMemberId: MINISTER_ID_1,
+          notes: 'Abertura',
+        },
+        {
+          songId: SONG_ID_2,
+          musicalKey: null,
+          ministerTeamMemberId: null,
+          notes: null,
+        },
+      ],
+    });
+
+    expect(AddRepertoireItemsBatchSchema.safeParse({ items: [] }).success).toBe(false);
+
+    expect(
+      AddRepertoireItemsBatchSchema.safeParse({
+        items: [{ songId: SONG_ID_1 }, { songId: SONG_ID_1 }],
+      }).success,
+    ).toBe(false);
+
+    const tooManyItems = Array.from({ length: 31 }, (_, index) => ({
+      songId: `550e8400-e29b-41d4-a716-44665544${String(index + 1000)}`,
+    }));
+    expect(AddRepertoireItemsBatchSchema.safeParse({ items: tooManyItems }).success).toBe(false);
   });
 
   it('suggests keys in deterministic priority: MINISTER_MEMORY -> SONG_DEFAULT -> FREQUENT_KEY -> NONE', () => {

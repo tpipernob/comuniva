@@ -34,6 +34,7 @@ describe('WorshipRepertoireController', () => {
       listServices: jest.fn(),
       getServiceRepertoireDetail: jest.fn(),
       addRepertoireItem: jest.fn(),
+      addRepertoireItemsBatch: jest.fn(),
       reorderRepertoireItems: jest.fn(),
       updateRepertoireItem: jest.fn(),
       removeRepertoireItem: jest.fn(),
@@ -42,7 +43,7 @@ describe('WorshipRepertoireController', () => {
     controller = new WorshipRepertoireController(service);
   });
 
-  it('delegates all 15 endpoints cleanly to WorshipRepertoireService', async () => {
+  it('delegates all 16 endpoints cleanly to WorshipRepertoireService', async () => {
     await controller.listTags(ACTOR);
     expect(service.listTags).toHaveBeenCalledWith(ACTOR);
 
@@ -84,6 +85,15 @@ describe('WorshipRepertoireController', () => {
     expect(service.addRepertoireItem).toHaveBeenCalledWith(ACTOR, SERVICE_ID, {
       songId: SONG_ID,
       musicalKey: 'G',
+    });
+
+    await controller.addRepertoireItemsBatch(
+      ACTOR,
+      { serviceId: SERVICE_ID },
+      { items: [{ songId: SONG_ID, musicalKey: 'G' }] },
+    );
+    expect(service.addRepertoireItemsBatch).toHaveBeenCalledWith(ACTOR, SERVICE_ID, {
+      items: [{ songId: SONG_ID, musicalKey: 'G' }],
     });
 
     await controller.reorderRepertoireItems(

@@ -6,6 +6,7 @@ import {
   RECENT_REPETITION_WINDOW_DAYS,
   slugifyWorshipTagName,
   type AddRepertoireItemInput,
+  type AddRepertoireItemsBatchInput,
   type CreateWorshipSongInput,
   type CreateWorshipSongTagInput,
   type DeleteWorshipTagResponseDto,
@@ -678,6 +679,138 @@ export class WorshipRepertoireService {
         throw new AppException(
           ErrorCode.CONFLICT,
           'Esta música já faz parte do repertório deste culto.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+
+    return this.loadServiceRepertoireDetail(actor.churchId, service, access, true);
+  }
+
+  async addRepertoireItemsBatch(
+    actor: AuthenticatedContext,
+    serviceId: string,
+    input: AddRepertoireItemsBatchInput,
+  ): Promise<WorshipServiceRepertoireDetailDto> {
+    const access = await this.requireCanViewTeam(actor);
+    const service = await this.findServiceForRepertoireOrThrow(actor.churchId, serviceId);
+    const canEdit = await this.canEditServiceRepertoire(access, actor.churchId, service);
+
+    if (!canEdit) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Apenas líderes ou o ministro escalado deste culto podem editar o repertório.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const requestedSongIds = input.items.map((item) => item.songId);
+    const songs = await this.prisma.worshipSong.findMany({
+      where: { churchId: actor.churchId, id: { in: requestedSongIds } },
+    });
+    if (songs.length !== requestedSongIds.length) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Uma ou mais músicas não foram encontradas no catálogo desta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const inactiveSong = songs.find((song) => !song.isActive);
+    if (inactiveSong) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Uma ou mais músicas selecionadas estão arquivadas e não podem ser adicionadas ao culto.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const resolvedMinisters = input.items.map((item) => {
+      if (item.ministerTeamMemberId !== undefined) {
+        return item.ministerTeamMemberId;
+      }
+      return service.ministers.length === 1 ? service.ministers[0]!.teamMemberId : null;
+    });
+
+    const explicitMinisterIds = Array.from(
+      new Set(
+        input.items
+          .map((item) => item.ministerTeamMemberId)
+          .filter((id): id is string => typeof id === 'string'),
+      ),
+    );
+    for (const ministerId of explicitMinisterIds) {
+      await this.assertActiveTeamMemberInChurch(actor.churchId, ministerId);
+    }
+
+    const serviceDateObj = new Date(`${service.serviceDate}T00:00:00.000Z`);
+
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        const currentItems = await tx.worshipServiceRepertoireItem.findMany({
+          where: { churchId: actor.churchId, serviceId: service.serviceId },
+          select: { position: true, songId: true },
+          orderBy: [{ position: 'desc' }],
+        });
+
+        const existingSongIds = new Set(currentItems.map((item) => item.songId));
+        if (input.items.some((item) => existingSongIds.has(item.songId))) {
+          throw new AppException(
+            ErrorCode.CONFLICT,
+            'Uma ou mais músicas selecionadas já fazem parte do repertório deste culto.',
+            HttpStatus.CONFLICT,
+          );
+        }
+
+        let nextPosition = (currentItems[0]?.position ?? 0) + 1;
+
+        for (let i = 0; i < input.items.length; i += 1) {
+          const item = input.items[i]!;
+          const effectiveMinisterId = resolvedMinisters[i] ?? null;
+
+          await tx.worshipServiceRepertoireItem.create({
+            data: {
+              churchId: actor.churchId,
+              serviceId: service.serviceId,
+              songId: item.songId,
+              position: nextPosition,
+              musicalKey: item.musicalKey ?? null,
+              ministerTeamMemberId: effectiveMinisterId,
+              notes: item.notes ?? null,
+              createdByUserId: actor.userId,
+            },
+          });
+          nextPosition += 1;
+
+          if (item.musicalKey && effectiveMinisterId) {
+            await tx.worshipSongMinisterKey.upsert({
+              where: {
+                songId_ministerTeamMemberId: {
+                  songId: item.songId,
+                  ministerTeamMemberId: effectiveMinisterId,
+                },
+              },
+              update: {
+                preferredKey: item.musicalKey,
+                lastUsedServiceDate: serviceDateObj,
+              },
+              create: {
+                churchId: actor.churchId,
+                songId: item.songId,
+                ministerTeamMemberId: effectiveMinisterId,
+                preferredKey: item.musicalKey,
+                lastUsedServiceDate: serviceDateObj,
+              },
+            });
+          }
+        }
+      });
+    } catch (error) {
+      if (this.isPrismaUniqueViolation(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Uma ou mais músicas selecionadas já fazem parte do repertório deste culto.',
           HttpStatus.CONFLICT,
         );
       }

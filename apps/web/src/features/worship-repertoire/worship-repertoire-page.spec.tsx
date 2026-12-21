@@ -599,4 +599,166 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
       ),
     );
   });
+
+  it('allows selecting multiple songs and adding them in one batch request with per-song keys', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('ana@igreja.com'));
+    const tags = [makeTag()];
+    const SONG_ID_3 = '550e8400-e29b-41d4-a716-446655440603';
+    const ITEM_ID_3 = '550e8400-e29b-41d4-a716-446655440703';
+    const songs: WorshipSongDto[] = [
+      ...makeSongs(),
+      {
+        id: SONG_ID_3,
+        churchId: CHURCH_ID,
+        title: 'Bondade de Deus',
+        artist: 'Isaias Saad',
+        openingLine: 'Te amo, Deus',
+        defaultKey: 'A',
+        frequentKeys: ['A'],
+        chordChartUrl: null,
+        referenceUrl: null,
+        lyrics: null,
+        notes: null,
+        isActive: true,
+        tags: [],
+        ministerKeys: [],
+        createdAt: '2026-04-01T12:00:00.000Z',
+        updatedAt: '2026-04-01T12:00:00.000Z',
+      },
+    ];
+    let detail = makeServiceDetail({ canEdit: true });
+
+    const postMock = vi.fn(async (path: string, body: unknown) => {
+      if (path === `/worship-repertoire/services/${SERVICE_ID}/items/batch`) {
+        const input = body as {
+          items: Array<{
+            songId: string;
+            musicalKey?: string | null;
+            notes?: string | null;
+          }>;
+        };
+        const nextItems = input.items.map((item, idx) => {
+          const song = songs.find((s) => s.id === item.songId)!;
+          return {
+            id: idx === 0 ? ITEM_ID_2 : ITEM_ID_3,
+            serviceId: SERVICE_ID,
+            songId: song.id,
+            position: detail.items.length + idx + 1,
+            title: song.title,
+            artist: song.artist,
+            openingLine: song.openingLine,
+            musicalKey: (item.musicalKey as WorshipSongDto['defaultKey']) ?? null,
+            defaultKey: song.defaultKey,
+            frequentKeys: song.frequentKeys,
+            chordChartUrl: song.chordChartUrl,
+            referenceUrl: song.referenceUrl,
+            hasLyrics: false,
+            notes: item.notes ?? null,
+            ministerTeamMemberId: MINISTER_TEAM_ID,
+            ministerName: 'Ana Paula',
+            tags: song.tags,
+            recentRepetitions: detail.songRepetitionsBySongId[song.id] ?? [],
+          };
+        });
+        detail = { ...detail, items: [...detail.items, ...nextItems] };
+        return detail;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') {
+          return createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+        }
+        if (path === '/worship-team/me') {
+          return {
+            membership: {
+              id: MINISTER_TEAM_ID,
+              churchId: CHURCH_ID,
+              personId: PERSON_ID_1,
+              person: {
+                id: PERSON_ID_1,
+                fullName: 'Ana Paula Souza',
+                displayName: 'Ana Paula',
+                gender: PersonGender.FEMALE,
+                isActive: true,
+                hasLinkedUser: true,
+              },
+              role: WorshipTeamRole.MINISTER,
+              isActive: true,
+              skills: [],
+              allowedCombinations: [],
+              createdAt: '2026-04-01T12:00:00.000Z',
+              updatedAt: '2026-04-01T12:00:00.000Z',
+            },
+            canManage: false,
+          } satisfies MyWorshipTeamResponseDto;
+        }
+        if (path === '/worship-repertoire/tags') return { data: tags };
+        if (path.startsWith('/worship-repertoire/songs')) return { data: [...songs] };
+        if (path === '/worship-repertoire/services') {
+          return { data: [makeServiceSummary({ canEdit: true })] };
+        }
+        if (path === `/worship-repertoire/services/${SERVICE_ID}`) return detail;
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      put: vi.fn() as ApiClient['put'],
+      patch: vi.fn() as ApiClient['patch'],
+      delete: vi.fn() as ApiClient['delete'],
+    };
+
+    renderAuthApp({
+      initialEntries: ['/worship/repertoire'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('Você pode editar')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Adicionar música' }));
+    const dialog = await screen.findByRole('dialog');
+
+    // Select 2 songs (toggles selection in order #1, #2)
+    await user.click(within(dialog).getByRole('button', { name: /A Casa É Sua/i }));
+    await user.click(within(dialog).getByRole('button', { name: /Bondade de Deus/i }));
+
+    expect(within(dialog).getByText('2 selecionadas')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('Tom para A Casa É Sua')).toHaveValue('E');
+    expect(within(dialog).getByLabelText('Tom para Bondade de Deus')).toHaveValue('A');
+
+    // Adjust key of the second song
+    await user.selectOptions(within(dialog).getByLabelText('Tom para Bondade de Deus'), 'G');
+    await user.type(within(dialog).getByLabelText('Observação para A Casa É Sua'), 'Abertura');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Adicionar 2 músicas ao culto' }));
+
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        `/worship-repertoire/services/${SERVICE_ID}/items/batch`,
+        {
+          items: [
+            {
+              songId: SONG_ID_1,
+              musicalKey: 'E',
+              ministerTeamMemberId: MINISTER_TEAM_ID,
+              notes: 'Abertura',
+            },
+            {
+              songId: SONG_ID_3,
+              musicalKey: 'G',
+              ministerTeamMemberId: MINISTER_TEAM_ID,
+              notes: null,
+            },
+          ],
+        },
+        expect.anything(),
+      ),
+    );
+    expect(postMock).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('A Casa É Sua')).toBeInTheDocument();
+    expect(await screen.findByText('Bondade de Deus')).toBeInTheDocument();
+  });
 });
