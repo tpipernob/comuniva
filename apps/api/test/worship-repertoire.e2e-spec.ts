@@ -920,13 +920,19 @@ class InMemoryRepertoirePrismaService {
     },
   };
 
+  private countActiveAssignmentsForTag(tagId: string): number {
+    return [...this.songTagAssignments.values()].filter(
+      (a) => a.tagId === tagId && (this.songs.get(a.songId)?.isActive ?? false),
+    ).length;
+  }
+
   worshipSongTag = {
     findMany: async ({
       where,
       include,
     }: {
       where: { churchId: string; id?: { in: string[] } };
-      include?: { assignments?: unknown };
+      include?: { assignments?: unknown; _count?: unknown };
     }) => {
       return [...this.songTags.values()]
         .filter((tag) => {
@@ -946,6 +952,13 @@ class InMemoryRepertoirePrismaService {
                       isActive: this.songs.get(a.songId)?.isActive ?? false,
                     },
                   })),
+              }
+            : {}),
+          ...(include?._count
+            ? {
+                _count: {
+                  assignments: this.countActiveAssignmentsForTag(tag.id),
+                },
               }
             : {}),
         }));
@@ -984,7 +997,7 @@ class InMemoryRepertoirePrismaService {
       include,
     }: {
       data: { churchId: string; name: string; slug: string };
-      include?: { assignments?: unknown };
+      include?: { assignments?: unknown; _count?: unknown };
     }) => {
       const dup = [...this.songTags.values()].some(
         (t) => t.churchId === data.churchId && t.slug === data.slug,
@@ -1003,6 +1016,7 @@ class InMemoryRepertoirePrismaService {
       return {
         ...created,
         ...(include?.assignments ? { assignments: [] } : {}),
+        ...(include?._count ? { _count: { assignments: 0 } } : {}),
       };
     },
     update: async ({
@@ -1012,7 +1026,7 @@ class InMemoryRepertoirePrismaService {
     }: {
       where: { id: string };
       data: { name: string; slug: string };
-      include?: { assignments?: unknown };
+      include?: { assignments?: unknown; _count?: unknown };
     }) => {
       const existing = this.songTags.get(where.id)!;
       const dup = [...this.songTags.values()].some(
@@ -1035,6 +1049,13 @@ class InMemoryRepertoirePrismaService {
                 .map((a) => ({
                   song: { isActive: this.songs.get(a.songId)?.isActive ?? false },
                 })),
+            }
+          : {}),
+        ...(include?._count
+          ? {
+              _count: {
+                assignments: this.countActiveAssignmentsForTag(updated.id),
+              },
             }
           : {}),
       };
