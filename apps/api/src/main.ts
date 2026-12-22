@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import compression from 'compression';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import type { EnvConfig } from './config/env.schema';
@@ -9,10 +10,12 @@ async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   const configService = app.get<ConfigService<EnvConfig, true>>(ConfigService);
 
+  app.use(compression());
   app.use(helmet());
   app.enableCors({
     origin: configService.get('CORS_ORIGINS', { infer: true }),
     credentials: true,
+    maxAge: 86400,
   });
   app.setGlobalPrefix('api/v1');
 

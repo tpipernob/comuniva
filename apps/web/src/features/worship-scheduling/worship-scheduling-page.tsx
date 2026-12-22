@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   WorshipConstraintSeverity,
   WorshipConstraintType,
   WorshipFunctionCategory,
@@ -69,14 +70,15 @@ import {
 type ManagerTab = 'services' | 'constraints' | 'build';
 
 export function WorshipSchedulingPage() {
-  const { church } = useAuth();
+  const { church, role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
 
-  const canManage = myTeamQuery.data?.canManage ?? false;
+  const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const canManage = isGlobalManager || (myTeamQuery.data?.canManage ?? false);
   const myMembership = myTeamQuery.data?.membership ?? null;
   const canViewSchedules = Boolean(canManage || myMembership);
 
-  const schedulesQuery = useWorshipSchedulesQuery({}, canViewSchedules);
+  const schedulesQuery = useWorshipSchedulesQuery({ includeLatestDetail: true }, canViewSchedules);
   const [explicitScheduleId, setExplicitScheduleId] = useState<string | null>(null);
 
   const schedulesList = useMemo(() => schedulesQuery.data?.data ?? [], [schedulesQuery.data]);

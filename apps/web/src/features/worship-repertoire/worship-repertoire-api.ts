@@ -44,6 +44,9 @@ export function buildRepertoireServicesPath(
   const params = new URLSearchParams();
   if (query.year !== undefined) params.set('year', String(query.year));
   if (query.month !== undefined) params.set('month', String(query.month));
+  if (query.includeFirstDetail !== undefined) {
+    params.set('includeFirstDetail', String(query.includeFirstDetail));
+  }
   const qs = params.toString();
   return qs.length > 0 ? `/worship-repertoire/services?${qs}` : '/worship-repertoire/services';
 }

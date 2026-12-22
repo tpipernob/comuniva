@@ -19,8 +19,9 @@ const CHURCH_CACHE_TTL_MS = 5 * 60 * 1000;
 
 @Injectable()
 export class IdentityService implements IdentityContextResolver {
-  private readonly churchIdCache = new Map<string, { id: string; expiresAt: number }>();
-  private readonly churchIdInFlight = new Map<string, Promise<{ id: string } | null>>();
+  private readonly churchBySlugCache = new Map<string, { church: ChurchDto; expiresAt: number }>();
+  private readonly churchByIdCache = new Map<string, { church: ChurchDto; expiresAt: number }>();
+  private readonly churchBySlugInFlight = new Map<string, Promise<ChurchDto | null>>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -33,9 +34,9 @@ export class IdentityService implements IdentityContextResolver {
       .trim()
       .toLowerCase();
 
-    const churchId = await this.resolveDefaultChurchId(defaultChurchSlug);
+    const church = await this.resolveDefaultChurch(defaultChurchSlug);
 
-    if (!churchId) {
+    if (!church) {
       throw new AppException(
         ErrorCode.INTERNAL_ERROR,
         'Igreja padrão não configurada. Execute o seed inicial.',
@@ -48,7 +49,7 @@ export class IdentityService implements IdentityContextResolver {
       where: { authUserId: token.subject },
       include: {
         memberships: {
-          where: { churchId },
+          where: { churchId: church.id },
           select: { role: true },
         },
       },
@@ -65,14 +66,18 @@ export class IdentityService implements IdentityContextResolver {
 
       const existingMembership = byAuthId.memberships?.[0];
       const membership =
-        existingMembership ?? (await this.findOrCreateMembership(churchId, byAuthId.id));
+        existingMembership ?? (await this.findOrCreateMembership(church.id, byAuthId.id));
 
       return {
         userId: byAuthId.id,
         authUserId: token.subject,
         email: byAuthId.email,
-        churchId,
+        churchId: church.id,
         role: this.toSharedRole(membership.role),
+        userProfile: {
+          name: byAuthId.name,
+          avatarUrl: byAuthId.avatarUrl,
+        },
       };
     }
 
@@ -86,34 +91,39 @@ export class IdentityService implements IdentityContextResolver {
       );
     }
 
-    const membership = await this.findOrCreateMembership(churchId, user.id);
+    const membership = await this.findOrCreateMembership(church.id, user.id);
 
     return {
       userId: user.id,
       authUserId: token.subject,
       email: user.email,
-      churchId,
+      churchId: church.id,
       role: this.toSharedRole(membership.role),
+      userProfile: {
+        name: user.name,
+        avatarUrl: user.avatarUrl,
+      },
     };
   }
 
-  private async resolveDefaultChurchId(slug: string): Promise<string | null> {
-    const cached = this.churchIdCache.get(slug);
+  private async resolveDefaultChurch(slug: string): Promise<ChurchDto | null> {
+    const cached = this.churchBySlugCache.get(slug);
     if (cached && Date.now() < cached.expiresAt) {
-      return cached.id;
+      return cached.church;
     }
 
-    let inFlight = this.churchIdInFlight.get(slug);
+    let inFlight = this.churchBySlugInFlight.get(slug);
     if (!inFlight) {
       inFlight = this.prisma.church
         .findUnique({
           where: { slug },
-          select: { id: true },
+          select: { id: true, name: true, slug: true, timezone: true },
         })
+        .then((row) => (row ? this.toChurchDto(row) : null))
         .finally(() => {
-          this.churchIdInFlight.delete(slug);
+          this.churchBySlugInFlight.delete(slug);
         });
-      this.churchIdInFlight.set(slug, inFlight);
+      this.churchBySlugInFlight.set(slug, inFlight);
     }
 
     const church = await inFlight;
@@ -121,14 +131,39 @@ export class IdentityService implements IdentityContextResolver {
       return null;
     }
 
-    this.churchIdCache.set(slug, {
-      id: church.id,
+    this.cacheChurch(church);
+    return church;
+  }
+
+  private cacheChurch(church: ChurchDto): void {
+    const entry = {
+      church,
       expiresAt: Date.now() + CHURCH_CACHE_TTL_MS,
-    });
-    return church.id;
+    };
+    this.churchBySlugCache.set(church.slug, entry);
+    this.churchByIdCache.set(church.id, entry);
   }
 
   async getSession(actor: AuthenticatedContext): Promise<AuthSessionDto> {
+    if (actor.userProfile) {
+      const cached = this.churchByIdCache.get(actor.churchId);
+      const church =
+        cached && Date.now() < cached.expiresAt
+          ? cached.church
+          : await this.getCurrentChurch(actor.churchId);
+
+      return {
+        user: {
+          id: actor.userId,
+          email: actor.email,
+          name: actor.userProfile.name,
+          avatarUrl: actor.userProfile.avatarUrl,
+        },
+        church,
+        role: actor.role,
+      };
+    }
+
     const membership = await this.prisma.churchMembership.findUnique({
       where: {
         churchId_userId: {
@@ -158,6 +193,9 @@ export class IdentityService implements IdentityContextResolver {
       );
     }
 
+    const church = this.toChurchDto(membership.church);
+    this.cacheChurch(church);
+
     return {
       user: {
         id: membership.user.id,
@@ -165,12 +203,17 @@ export class IdentityService implements IdentityContextResolver {
         name: membership.user.name,
         avatarUrl: membership.user.avatarUrl,
       },
-      church: this.toChurchDto(membership.church),
+      church,
       role: this.toSharedRole(membership.role),
     };
   }
 
   async getCurrentChurch(churchId: string): Promise<ChurchDto> {
+    const cached = this.churchByIdCache.get(churchId);
+    if (cached && Date.now() < cached.expiresAt) {
+      return cached.church;
+    }
+
     const church = await this.prisma.church.findUnique({
       where: { id: churchId },
     });
@@ -179,7 +222,9 @@ export class IdentityService implements IdentityContextResolver {
       throw new AppException(ErrorCode.NOT_FOUND, 'Igreja não encontrada.', HttpStatus.NOT_FOUND);
     }
 
-    return this.toChurchDto(church);
+    const dto = this.toChurchDto(church);
+    this.cacheChurch(dto);
+    return dto;
   }
 
   async updateCurrentChurch(churchId: string, input: UpdateChurchInput): Promise<ChurchDto> {
@@ -191,7 +236,9 @@ export class IdentityService implements IdentityContextResolver {
           ...(input.timezone !== undefined ? { timezone: input.timezone } : {}),
         },
       });
-      return this.toChurchDto(updated);
+      const dto = this.toChurchDto(updated);
+      this.cacheChurch(dto);
+      return dto;
     } catch (error) {
       if (this.isRecordNotFoundError(error)) {
         throw new AppException(ErrorCode.NOT_FOUND, 'Igreja não encontrada.', HttpStatus.NOT_FOUND);

@@ -284,6 +284,7 @@ export type ListWorshipSongsQuery = z.infer<typeof ListWorshipSongsQuerySchema>;
 export const ListRepertoireServicesQuerySchema = z.object({
   year: optionalQueryInt(2020, 2100, 'Ano inválido.'),
   month: optionalQueryInt(1, 12, 'Mês inválido.'),
+  includeFirstDetail: optionalQueryBoolean(),
 });
 
 export type ListRepertoireServicesQuery = z.infer<typeof ListRepertoireServicesQuerySchema>;
@@ -508,14 +509,6 @@ export type WorshipServiceRepertoireSummaryDto = z.infer<
   typeof WorshipServiceRepertoireSummaryDtoSchema
 >;
 
-export const WorshipServiceRepertoireListResponseSchema = z.object({
-  data: z.array(WorshipServiceRepertoireSummaryDtoSchema),
-});
-
-export type WorshipServiceRepertoireListResponseDto = z.infer<
-  typeof WorshipServiceRepertoireListResponseSchema
->;
-
 export const WorshipServiceRepertoireDetailDtoSchema = z.object({
   serviceId: z.string().uuid(),
   scheduleId: z.string().uuid(),
@@ -534,6 +527,15 @@ export const WorshipServiceRepertoireDetailDtoSchema = z.object({
 
 export type WorshipServiceRepertoireDetailDto = z.infer<
   typeof WorshipServiceRepertoireDetailDtoSchema
+>;
+
+export const WorshipServiceRepertoireListResponseSchema = z.object({
+  data: z.array(WorshipServiceRepertoireSummaryDtoSchema),
+  initialDetail: WorshipServiceRepertoireDetailDtoSchema.nullable().optional(),
+});
+
+export type WorshipServiceRepertoireListResponseDto = z.infer<
+  typeof WorshipServiceRepertoireListResponseSchema
 >;
 
 export interface SuggestKeyInputSong {

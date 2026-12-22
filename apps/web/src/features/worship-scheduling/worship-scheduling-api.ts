@@ -40,6 +40,9 @@ export function buildSchedulesListPath(query: Partial<ListWorshipSchedulesQuery>
   if (query.year !== undefined) {
     params.set('year', String(query.year));
   }
+  if (query.includeLatestDetail !== undefined) {
+    params.set('includeLatestDetail', String(query.includeLatestDetail));
+  }
   const qs = params.toString();
   return qs.length > 0 ? `/worship-scheduling/schedules?${qs}` : '/worship-scheduling/schedules';
 }

@@ -276,8 +276,16 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
           } satisfies MyWorshipTeamResponseDto;
         }
         if (path === '/worship-repertoire/tags') return { data: tags };
+        if (path.startsWith('/worship-repertoire/songs/')) {
+          const id = path.slice('/worship-repertoire/songs/'.length);
+          return songs.find((song) => song.id === id) ?? null;
+        }
         if (path.startsWith('/worship-repertoire/songs')) return { data: songs };
-        if (path === '/worship-repertoire/services') return { data: [makeServiceSummary()] };
+        if (
+          path === '/worship-repertoire/services' ||
+          path === '/worship-repertoire/services?includeFirstDetail=true'
+        )
+          return { data: [makeServiceSummary()] };
         if (path === `/worship-repertoire/services/${SERVICE_ID}`) return detail;
         throw new Error(`Unexpected GET ${path}`);
       }) as ApiClient['get'],
@@ -423,7 +431,10 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
         }
         if (path === '/worship-repertoire/tags') return { data: tags };
         if (path.startsWith('/worship-repertoire/songs')) return { data: [...songs] };
-        if (path === '/worship-repertoire/services') {
+        if (
+          path === '/worship-repertoire/services' ||
+          path === '/worship-repertoire/services?includeFirstDetail=true'
+        ) {
           return { data: [makeServiceSummary({ canEdit: true })] };
         }
         if (path === `/worship-repertoire/services/${SERVICE_ID}`) return detail;
@@ -555,7 +566,10 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
           }
           return { data: songs };
         }
-        if (path === '/worship-repertoire/services') {
+        if (
+          path === '/worship-repertoire/services' ||
+          path === '/worship-repertoire/services?includeFirstDetail=true'
+        ) {
           return { data: [makeServiceSummary({ canEdit: true })] };
         }
         if (path === `/worship-repertoire/services/${SERVICE_ID}`) {
@@ -698,7 +712,10 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
         }
         if (path === '/worship-repertoire/tags') return { data: tags };
         if (path.startsWith('/worship-repertoire/songs')) return { data: [...songs] };
-        if (path === '/worship-repertoire/services') {
+        if (
+          path === '/worship-repertoire/services' ||
+          path === '/worship-repertoire/services?includeFirstDetail=true'
+        ) {
           return { data: [makeServiceSummary({ canEdit: true })] };
         }
         if (path === `/worship-repertoire/services/${SERVICE_ID}`) return detail;

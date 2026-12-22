@@ -113,6 +113,27 @@ function emptyToUndefined(value: unknown): unknown {
   return trimmed.length === 0 ? undefined : trimmed;
 }
 
+function optionalQueryBoolean() {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+    if (typeof value === 'boolean') {
+      return value;
+    }
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === 'true') {
+        return true;
+      }
+      if (normalized === 'false') {
+        return false;
+      }
+    }
+    return value;
+  }, z.boolean().optional());
+}
+
 function optionalNullableTrimmedString(max: number, maxMessage: string) {
   return z.preprocess(emptyToNull, z.string().max(max, maxMessage).nullable().optional());
 }
@@ -287,6 +308,7 @@ export const ListWorshipSchedulesQuerySchema = z.object({
     }
     return value;
   }, ScheduleYearSchema.optional()),
+  includeLatestDetail: optionalQueryBoolean(),
 });
 
 export type ListWorshipSchedulesQuery = z.infer<typeof ListWorshipSchedulesQuerySchema>;
@@ -749,12 +771,6 @@ export const WorshipScheduleSummaryDtoSchema = z.object({
 
 export type WorshipScheduleSummaryDto = z.infer<typeof WorshipScheduleSummaryDtoSchema>;
 
-export const WorshipSchedulesListResponseSchema = z.object({
-  data: z.array(WorshipScheduleSummaryDtoSchema),
-});
-
-export type WorshipSchedulesListResponseDto = z.infer<typeof WorshipSchedulesListResponseSchema>;
-
 export const WorshipScheduleDetailDtoSchema = z.object({
   schedule: WorshipScheduleSummaryDtoSchema,
   services: z.array(WorshipScheduleServiceDtoSchema),
@@ -763,6 +779,13 @@ export const WorshipScheduleDetailDtoSchema = z.object({
 });
 
 export type WorshipScheduleDetailDto = z.infer<typeof WorshipScheduleDetailDtoSchema>;
+
+export const WorshipSchedulesListResponseSchema = z.object({
+  data: z.array(WorshipScheduleSummaryDtoSchema),
+  initialDetail: WorshipScheduleDetailDtoSchema.nullable().optional(),
+});
+
+export type WorshipSchedulesListResponseDto = z.infer<typeof WorshipSchedulesListResponseSchema>;
 
 export const WorshipSolverOptionDtoSchema = z.object({
   optionKey: SolverOptionKeySchema,

@@ -41,6 +41,7 @@ import {
   type KidsTeamMemberDto,
   type KidsTeamResponseDto,
   type ListKidsAlertsQuery,
+  type ListKidsSessionsQuery,
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
   type PersonGuardianDto,
@@ -149,8 +150,16 @@ export function linkKidsChildGuardian(
   return api.post(`/kids/children/${childPersonId}/guardians`, input, PersonGuardianDtoSchema);
 }
 
-export function listKidsSessions(api: ApiClient): Promise<KidsSessionsListResponseDto> {
-  return api.get('/kids/sessions', KidsSessionsListResponseSchema);
+export function listKidsSessions(
+  api: ApiClient,
+  query: ListKidsSessionsQuery = {},
+): Promise<KidsSessionsListResponseDto> {
+  const params = new URLSearchParams();
+  if (query.includeActiveDetail !== undefined) {
+    params.set('includeActiveDetail', String(query.includeActiveDetail));
+  }
+  const qs = params.toString();
+  return api.get(qs ? `/kids/sessions?${qs}` : '/kids/sessions', KidsSessionsListResponseSchema);
 }
 
 export function openKidsSession(

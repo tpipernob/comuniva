@@ -49,6 +49,7 @@ import {
   type KidsTeamMemberDto,
   type KidsTeamResponseDto,
   type ListKidsAlertsQuery,
+  type ListKidsSessionsQuery,
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
   type PersonGuardianDto,
@@ -806,7 +807,10 @@ export class KidsCheckinService {
 
   // --- Sessions ---
 
-  async listSessions(actor: AuthenticatedContext): Promise<KidsSessionsListResponseDto> {
+  async listSessions(
+    actor: AuthenticatedContext,
+    query: ListKidsSessionsQuery = {},
+  ): Promise<KidsSessionsListResponseDto> {
     const access = await this.resolveActorAccess(actor, { includeTeamRole: false });
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
@@ -879,6 +883,18 @@ export class KidsCheckinService {
       );
     });
 
+    if (query.includeActiveDetail && access.canOperateKids) {
+      const openSession = sessions.find((s) => s.status === PrismaKidsSessionStatus.OPEN);
+      if (openSession) {
+        const initialDetail = await this.buildSessionDetailForSession(
+          actor.churchId,
+          openSession,
+          rooms,
+        );
+        return { data, initialDetail };
+      }
+    }
+
     return { data };
   }
 
@@ -921,18 +937,29 @@ export class KidsCheckinService {
       );
     }
 
+    return this.buildSessionDetailForSession(actor.churchId, session);
+  }
+
+  private async buildSessionDetailForSession(
+    churchId: string,
+    session: KidsCheckinSession,
+    preloadedRooms?: KidsRoom[],
+  ): Promise<KidsSessionDetailDto> {
+    const sessionId = session.id;
     const [rooms, checkins, alerts] = await Promise.all([
-      this.prisma.kidsRoom.findMany({
-        where: { churchId: actor.churchId },
-        orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
-      }),
+      preloadedRooms
+        ? Promise.resolve(preloadedRooms)
+        : this.prisma.kidsRoom.findMany({
+            where: { churchId },
+            orderBy: [{ displayOrder: 'asc' }, { minAgeYears: 'asc' }, { name: 'asc' }],
+          }),
       this.prisma.kidsCheckin.findMany({
-        where: { churchId: actor.churchId, sessionId },
+        where: { churchId, sessionId },
         orderBy: [{ pickupNumber: 'asc' }],
       }),
       this.prisma.kidsParentAlert.findMany({
         where: {
-          churchId: actor.churchId,
+          churchId,
           sessionId,
           status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
         },
@@ -943,11 +970,11 @@ export class KidsCheckinService {
 
     const childIds = Array.from(new Set(checkins.map((c) => c.childPersonId)));
     const [childSummaries, guardianLinks, profiles] = await Promise.all([
-      this.peopleService.findSummariesByIdsInChurch(actor.churchId, childIds),
-      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, childIds),
+      this.peopleService.findSummariesByIdsInChurch(churchId, childIds),
+      this.peopleService.listGuardiansForDependentsInChurch(churchId, childIds),
       childIds.length > 0
         ? this.prisma.kidsChildProfile.findMany({
-            where: { churchId: actor.churchId, childPersonId: { in: childIds } },
+            where: { churchId, childPersonId: { in: childIds } },
           })
         : Promise.resolve([]),
     ]);

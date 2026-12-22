@@ -59,9 +59,19 @@ export function useWorshipSchedulesQuery(
   enabled = true,
 ) {
   const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: worshipSchedulingKeys.schedules(query),
-    queryFn: () => listWorshipSchedules(apiClient, query),
+    queryFn: async () => {
+      const response = await listWorshipSchedules(apiClient, query);
+      if (response.initialDetail) {
+        queryClient.setQueryData(
+          worshipSchedulingKeys.scheduleDetail(response.initialDetail.schedule.id),
+          response.initialDetail,
+        );
+      }
+      return response;
+    },
     enabled,
   });
 }

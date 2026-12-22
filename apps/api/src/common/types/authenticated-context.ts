@@ -7,6 +7,10 @@ export interface AuthenticatedContext {
   email: string;
   churchId: string;
   role: ChurchRole;
+  userProfile?: {
+    name: string;
+    avatarUrl: string | null;
+  };
 }
 
 export interface AuthenticatedRequest extends Request {

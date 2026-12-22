@@ -23,6 +23,7 @@ import {
   CreateKidsTeamMemberSchema,
   CreatePersonGuardianSchema,
   ListKidsAlertsQuerySchema,
+  ListKidsSessionsQuerySchema,
   QuickVisitorCheckinSchema,
   SearchKidsChildrenQuerySchema,
   UpdateKidsChurchSettingsSchema,
@@ -56,6 +57,7 @@ import {
   type KidsTeamMemberDto,
   type KidsTeamResponseDto,
   type ListKidsAlertsQuery,
+  type ListKidsSessionsQuery,
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
   type PersonGuardianDto,
@@ -218,8 +220,9 @@ export class KidsCheckinController {
   @ApiOperation({ summary: 'Lista sessões de culto do infantil com resumos' })
   async listSessions(
     @CurrentUser() actor: AuthenticatedContext,
+    @Query(new ZodValidationPipe(ListKidsSessionsQuerySchema)) query: ListKidsSessionsQuery = {},
   ): Promise<KidsSessionsListResponseDto> {
-    return this.kidsService.listSessions(actor);
+    return this.kidsService.listSessions(actor, query);
   }
 
   @Post('sessions')

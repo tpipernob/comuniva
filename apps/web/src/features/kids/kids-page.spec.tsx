@@ -229,7 +229,8 @@ describe('KidsPage (/kids)', () => {
             role: null,
           } as never;
         }
-        if (path === '/kids/sessions') return { data: [SESSION] } as never;
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true')
+          return { data: [SESSION] } as never;
         if (path === '/kids/rooms') return { data: [ROOM] } as never;
         if (path === `/kids/sessions/${SESSION_ID}`) return DETAIL as never;
         if (path === '/kids/team') return { members: [], eligiblePeople: [] } as never;
@@ -344,7 +345,8 @@ describe('KidsPage (/kids)', () => {
             role: null,
           } as never;
         }
-        if (path === '/kids/sessions') return { data: [SESSION] } as never;
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true')
+          return { data: [SESSION] } as never;
         if (path === '/kids/rooms') return { data: [ROOM] } as never;
         if (path === `/kids/sessions/${SESSION_ID}`) {
           return {

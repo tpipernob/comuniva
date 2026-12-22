@@ -315,7 +315,10 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/worship-team/me') return myRes as never;
         if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
-        if (path === '/worship-scheduling/schedules') {
+        if (
+          path === '/worship-scheduling/schedules' ||
+          path === '/worship-scheduling/schedules?includeLatestDetail=true'
+        ) {
           return { data: [makeScheduleSummary(currentStatus)] } as never;
         }
         if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
@@ -422,7 +425,10 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
         if (path === '/worship-team/functions?isActive=true') return { data: FUNCTIONS } as never;
         if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
         if (path === '/worship-scheduling/default-slots') return { data: [] } as never;
-        if (path === '/worship-scheduling/schedules') {
+        if (
+          path === '/worship-scheduling/schedules' ||
+          path === '/worship-scheduling/schedules?includeLatestDetail=true'
+        ) {
           return { data: [currentDetail.schedule] } as never;
         }
         if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {

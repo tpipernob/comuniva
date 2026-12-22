@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   KidsAlertDisplayMode,
   KidsCheckinStatus,
   KidsSessionStatus,
@@ -16,6 +17,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/auth-context';
 import { getTodayIsoLocal } from '@/features/people/people-helpers';
 import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
@@ -51,6 +53,7 @@ import { TriggerAlertSheet } from './trigger-alert-sheet';
 type Tab = 'session' | 'history' | 'settings';
 
 export function KidsPage() {
+  const { role } = useAuth();
   const accessQuery = useKidsAccessQuery(true);
   const access = accessQuery.data;
 
@@ -88,11 +91,12 @@ export function KidsPage() {
   const [draftPrefix, setDraftPrefix] = useState<string | null>(null);
   const [draftDuration, setDraftDuration] = useState<string | null>(null);
 
-  const canOperate = Boolean(access?.canOperateKids);
-  const canManage = Boolean(access?.canManageKids);
-  const canEditSettings = Boolean(access?.canEditAlertSettings);
+  const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const canOperate = isGlobalKidsManager || Boolean(access?.canOperateKids);
+  const canManage = isGlobalKidsManager || Boolean(access?.canManageKids);
+  const canEditSettings = role === ChurchRole.ADMIN || Boolean(access?.canEditAlertSettings);
 
-  const sessionsQuery = useKidsSessionsQuery(canOperate);
+  const sessionsQuery = useKidsSessionsQuery(canOperate, { includeActiveDetail: true });
   const roomsQuery = useKidsRoomsQuery(canOperate);
   const teamQuery = useKidsTeamQuery(canManage && tab === 'settings');
   const settingsQuery = useKidsSettingsQuery(canManage && tab === 'settings');

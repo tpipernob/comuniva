@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   MUSICAL_KEYS,
   WorshipScheduleStatus,
   WorshipTeamRole,
@@ -33,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/auth-context';
 import { useMyWorshipTeamQuery } from '@/features/worship-team/worship-team-hooks';
 import { RepertoireItemSheet } from './repertoire-item-sheet';
 import { SongEditorSheet } from './song-editor-sheet';
@@ -58,8 +60,10 @@ import {
 type RepertoireTab = 'services' | 'catalog';
 
 export function WorshipRepertoirePage() {
+  const { role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
-  const canManage = myTeamQuery.data?.canManage ?? false;
+  const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const canManage = isGlobalManager || (myTeamQuery.data?.canManage ?? false);
   const myMembership = myTeamQuery.data?.membership ?? null;
   const canViewRepertoire = Boolean(canManage || myMembership);
   const canAuthorCatalog = Boolean(
@@ -98,7 +102,10 @@ export function WorshipRepertoirePage() {
   }, [catalogSearch]);
 
   const tagsQuery = useWorshipSongTagsQuery(canViewRepertoire);
-  const activeSongsQuery = useWorshipSongsQuery({ isActive: true }, canViewRepertoire);
+  const activeSongsQuery = useWorshipSongsQuery(
+    { isActive: true },
+    canViewRepertoire && itemSheetOpen,
+  );
   const catalogSongsQuery = useWorshipSongsQuery(
     {
       search: debouncedCatalogSearch || undefined,
@@ -110,7 +117,7 @@ export function WorshipRepertoirePage() {
     canViewRepertoire && activeTab === 'catalog',
   );
 
-  const servicesQuery = useRepertoireServicesQuery({}, canViewRepertoire);
+  const servicesQuery = useRepertoireServicesQuery({ includeFirstDetail: true }, canViewRepertoire);
 
   const monthOptions = useMemo(() => {
     const map = new Map<string, { year: number; month: number; label: string }>();

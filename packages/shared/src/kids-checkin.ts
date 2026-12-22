@@ -587,6 +587,33 @@ export const CreateKidsAlertSchema = z.object({
 
 export type CreateKidsAlertInput = z.infer<typeof CreateKidsAlertSchema>;
 
+function optionalQueryBoolean() {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+    if (typeof value === 'boolean') {
+      return value;
+    }
+    if (typeof value === 'string') {
+      const normalized = value.trim().toLowerCase();
+      if (normalized === 'true') {
+        return true;
+      }
+      if (normalized === 'false') {
+        return false;
+      }
+    }
+    return value;
+  }, z.boolean().optional());
+}
+
+export const ListKidsSessionsQuerySchema = z.object({
+  includeActiveDetail: optionalQueryBoolean(),
+});
+
+export type ListKidsSessionsQuery = z.infer<typeof ListKidsSessionsQuerySchema>;
+
 export const ListKidsAlertsQuerySchema = z.object({
   sessionId: z.preprocess(emptyToUndefined, z.string().uuid('Sessão inválida.').optional()),
   status: z.enum(['ACTIVE', 'ALL']).optional(),
@@ -783,12 +810,6 @@ export const KidsSessionSummaryDtoSchema = z.object({
 
 export type KidsSessionSummaryDto = z.infer<typeof KidsSessionSummaryDtoSchema>;
 
-export const KidsSessionsListResponseSchema = z.object({
-  data: z.array(KidsSessionSummaryDtoSchema),
-});
-
-export type KidsSessionsListResponseDto = z.infer<typeof KidsSessionsListResponseSchema>;
-
 export const KidsAlertDtoSchema = z.object({
   id: z.string().uuid(),
   churchId: z.string().uuid(),
@@ -855,6 +876,13 @@ export const KidsSessionDetailDtoSchema = z.object({
 });
 
 export type KidsSessionDetailDto = z.infer<typeof KidsSessionDetailDtoSchema>;
+
+export const KidsSessionsListResponseSchema = z.object({
+  data: z.array(KidsSessionSummaryDtoSchema),
+  initialDetail: KidsSessionDetailDtoSchema.nullable().optional(),
+});
+
+export type KidsSessionsListResponseDto = z.infer<typeof KidsSessionsListResponseSchema>;
 
 export const BridgePendingAlertDtoSchema = z.object({
   id: z.string().uuid(),

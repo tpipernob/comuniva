@@ -75,11 +75,15 @@ describe('IdentityService', () => {
         email: 'leader@gmail.com',
         churchId: CHURCH.id,
         role: ChurchRole.LEADER,
+        userProfile: {
+          name: 'Maria',
+          avatarUrl: null,
+        },
       });
       expect(prisma.church.findUnique).toHaveBeenCalledTimes(1);
       expect(prisma.church.findUnique).toHaveBeenCalledWith({
         where: { slug: 'igreja-local' },
-        select: { id: true },
+        select: { id: true, name: true, slug: true, timezone: true },
       });
       expect(prisma.user.findUnique).toHaveBeenCalledWith({
         where: { authUserId: 'sub-1' },
@@ -330,7 +334,7 @@ describe('IdentityService', () => {
       ).rejects.toMatchObject({ code: ErrorCode.INTERNAL_ERROR });
 
       // Subsequent request retries DB lookup after seeding instead of serving cached null.
-      prisma.church.findUnique.mockResolvedValueOnce({ id: CHURCH.id });
+      prisma.church.findUnique.mockResolvedValueOnce(CHURCH);
       prisma.user.findUnique.mockResolvedValueOnce({
         id: '550e8400-e29b-41d4-a716-446655440001',
         authUserId: 'sub-1',
@@ -387,6 +391,40 @@ describe('IdentityService', () => {
       });
     });
 
+    it('returns AuthSessionDto with 0 extra DB queries when context carries userProfile and church cache is warm', async () => {
+      const { prisma, service } = createMockDependencies();
+      const userId = '550e8400-e29b-41d4-a716-446655440012';
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: userId,
+        authUserId: 'sub-fast',
+        email: 'fast@gmail.com',
+        name: 'Fast User',
+        avatarUrl: 'https://example.com/fast.png',
+        isActive: true,
+        memberships: [{ role: PrismaChurchRole.ADMIN }],
+      });
+
+      const actor = await service.resolveFromVerifiedToken({
+        subject: 'sub-fast',
+        email: 'fast@gmail.com',
+        emailVerified: true,
+      });
+
+      const session = await service.getSession(actor);
+      expect(session).toEqual({
+        user: {
+          id: userId,
+          email: 'fast@gmail.com',
+          name: 'Fast User',
+          avatarUrl: 'https://example.com/fast.png',
+        },
+        church: CHURCH,
+        role: ChurchRole.ADMIN,
+      });
+      expect(prisma.churchMembership.findUnique).not.toHaveBeenCalled();
+      expect(prisma.church.findUnique).toHaveBeenCalledTimes(1);
+    });
+
     it('rejects inactive user or missing membership in getSession', async () => {
       const { prisma, service } = createMockDependencies();
       const actor = {
@@ -436,6 +474,8 @@ describe('IdentityService', () => {
         where: { id: CHURCH.id },
         data: { name: 'Igreja Missionária' },
       });
+      await expect(service.getCurrentChurch(CHURCH.id)).resolves.toEqual(updated);
+      expect(prisma.church.findUnique).not.toHaveBeenCalled();
 
       prisma.church.update.mockRejectedValueOnce(
         new Prisma.PrismaClientKnownRequestError('Record not found', {

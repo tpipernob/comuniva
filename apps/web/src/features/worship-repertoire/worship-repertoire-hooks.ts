@@ -75,9 +75,19 @@ export function useRepertoireServicesQuery(
   enabled = true,
 ) {
   const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: worshipRepertoireKeys.services(query),
-    queryFn: () => listRepertoireServices(apiClient, query),
+    queryFn: async () => {
+      const response = await listRepertoireServices(apiClient, query);
+      if (response.initialDetail) {
+        queryClient.setQueryData(
+          worshipRepertoireKeys.serviceDetail(response.initialDetail.serviceId),
+          response.initialDetail,
+        );
+      }
+      return response;
+    },
     enabled,
   });
 }

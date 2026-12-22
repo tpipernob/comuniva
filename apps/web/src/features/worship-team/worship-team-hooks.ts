@@ -39,6 +39,7 @@ export function useMyWorshipTeamQuery() {
   return useQuery({
     queryKey: worshipTeamKeys.me(),
     queryFn: () => getMyWorshipTeam(apiClient),
+    staleTime: 5 * 60_000,
   });
 }
 

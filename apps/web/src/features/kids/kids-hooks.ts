@@ -72,6 +72,7 @@ export function useKidsAccessQuery(enabled = true) {
   return useQuery({
     queryKey: kidsKeys.access(),
     queryFn: () => getKidsAccess(apiClient),
+    staleTime: 5 * 60_000,
     enabled,
   });
 }
@@ -231,11 +232,28 @@ export function useUpsertKidsChildProfileMutation() {
   });
 }
 
-export function useKidsSessionsQuery(enabled = true) {
+export function useKidsSessionsQuery(
+  enabled = true,
+  options: { includeActiveDetail?: boolean } = {},
+) {
   const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  const query =
+    options.includeActiveDetail !== undefined
+      ? { includeActiveDetail: options.includeActiveDetail }
+      : undefined;
   return useQuery({
-    queryKey: kidsKeys.sessions(),
-    queryFn: () => listKidsSessions(apiClient),
+    queryKey: query ? [...kidsKeys.sessions(), query] : kidsKeys.sessions(),
+    queryFn: async () => {
+      const response = await listKidsSessions(apiClient, query);
+      if (response.initialDetail) {
+        qc.setQueryData(
+          kidsKeys.sessionDetail(response.initialDetail.session.id),
+          response.initialDetail,
+        );
+      }
+      return response;
+    },
     enabled,
   });
 }

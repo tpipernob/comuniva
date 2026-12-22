@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   WorshipSkillPriority,
   WorshipTeamRole,
   type WorshipFunctionDto,
@@ -14,6 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { useAuth } from '@/features/auth/auth-context';
 import { formatGenderLabel } from '@/features/people/people-helpers';
 import { WorshipFunctionSheet } from './worship-function-sheet';
 import { WorshipMemberSheet } from './worship-member-sheet';
@@ -81,9 +83,11 @@ function MemberSkillsAndCombinations({
 }
 
 export function WorshipTeamPage() {
+  const { role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
 
-  const canManage = myTeamQuery.data?.canManage ?? false;
+  const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const canManage = isGlobalManager || (myTeamQuery.data?.canManage ?? false);
   const membership = myTeamQuery.data?.membership ?? null;
   const canViewTeam = canManage || membership !== null;
 

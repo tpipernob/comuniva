@@ -117,7 +117,24 @@ export class WorshipTeamService {
     private readonly peopleService: PeopleService,
   ) {}
 
-  async resolveActorAccess(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
+  async resolveActorAccess(
+    actor: AuthenticatedContext,
+    options: { includeTeamMember?: boolean } = {},
+  ): Promise<WorshipActorAccess> {
+    const includeTeamMember = options.includeTeamMember ?? true;
+    const isGlobalManager = actor.role === ChurchRole.ADMIN || actor.role === ChurchRole.LEADER;
+
+    if (isGlobalManager && !includeTeamMember) {
+      return {
+        personId: null,
+        teamMemberId: null,
+        teamRole: null,
+        isTeamMemberActive: false,
+        canManageWorshipTeam: true,
+        canViewWorshipTeam: true,
+      };
+    }
+
     const person = await this.peopleService.resolvePersonForUser(
       actor.churchId,
       actor.userId,
@@ -136,7 +153,6 @@ export class WorshipTeamService {
       : null;
 
     const isTeamMemberActive = Boolean(person?.isActive && member?.isActive);
-    const isGlobalManager = actor.role === ChurchRole.ADMIN || actor.role === ChurchRole.LEADER;
     const canManageWorshipTeam =
       isGlobalManager || (isTeamMemberActive && member?.role === PrismaWorshipTeamRole.LEADER);
     const canViewWorshipTeam = canManageWorshipTeam || isTeamMemberActive;
@@ -152,28 +168,41 @@ export class WorshipTeamService {
   }
 
   async getMyTeamStatus(actor: AuthenticatedContext): Promise<MyWorshipTeamResponseDto> {
-    const access = await this.resolveActorAccess(actor);
+    const isGlobalManager = actor.role === ChurchRole.ADMIN || actor.role === ChurchRole.LEADER;
+    const person = await this.peopleService.resolvePersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
 
-    if (!access.isTeamMemberActive || !access.teamMemberId) {
+    if (!person || !person.isActive) {
       return {
         membership: null,
-        canManage: access.canManageWorshipTeam,
+        canManage: isGlobalManager,
       };
     }
 
     const member = await this.prisma.worshipTeamMember.findFirst({
       where: {
-        id: access.teamMemberId,
         churchId: actor.churchId,
+        personId: person.id,
         isActive: true,
         person: { isActive: true },
       },
       include: MEMBER_INCLUDE,
     });
 
+    if (!member) {
+      return {
+        membership: null,
+        canManage: isGlobalManager,
+      };
+    }
+
+    const canManage = isGlobalManager || member.role === PrismaWorshipTeamRole.LEADER;
     return {
-      membership: member ? this.toPublicMemberDto(member, true) : null,
-      canManage: access.canManageWorshipTeam,
+      membership: this.toPublicMemberDto(member, true),
+      canManage,
     };
   }
 
@@ -760,7 +789,7 @@ export class WorshipTeamService {
   // --- Internal helpers ---
 
   private async requireViewAccess(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamMember: false });
     if (!access.canViewWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,
@@ -772,7 +801,7 @@ export class WorshipTeamService {
   }
 
   private async requireManageAccess(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.resolveActorAccess(actor);
+    const access = await this.resolveActorAccess(actor, { includeTeamMember: false });
     if (!access.canManageWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,

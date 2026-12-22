@@ -209,7 +209,7 @@ describe('WorshipTeamService', () => {
   });
 
   describe('resolveActorAccess & getMyTeamStatus', () => {
-    it('grants manage/view to global ADMIN/LEADER even without worship team membership', async () => {
+    it('grants manage/view to global ADMIN/LEADER even without worship team membership and skips DB lookups on internal fast-path', async () => {
       peopleService.resolvePersonForUser.mockResolvedValue(null);
 
       const access = await service.resolveActorAccess(makeActor({ role: ChurchRole.ADMIN }));
@@ -222,15 +222,26 @@ describe('WorshipTeamService', () => {
         canViewWorshipTeam: true,
       });
 
+      peopleService.resolvePersonForUser.mockClear();
+      const fastAccess = await service.resolveActorAccess(makeActor({ role: ChurchRole.LEADER }), {
+        includeTeamMember: false,
+      });
+      expect(fastAccess).toEqual({
+        personId: null,
+        teamMemberId: null,
+        teamRole: null,
+        isTeamMemberActive: false,
+        canManageWorshipTeam: true,
+        canViewWorshipTeam: true,
+      });
+      expect(peopleService.resolvePersonForUser).not.toHaveBeenCalled();
+
       const myStatus = await service.getMyTeamStatus(makeActor({ role: ChurchRole.LEADER }));
       expect(myStatus).toEqual({ membership: null, canManage: true });
     });
 
-    it('grants manage/view to ChurchRole.MEMBER promoted to active WorshipTeamRole.LEADER', async () => {
+    it('grants manage/view to ChurchRole.MEMBER promoted to active WorshipTeamRole.LEADER in a single teamMember query', async () => {
       peopleService.resolvePersonForUser.mockResolvedValue(makePersonSummary());
-      prisma.worshipTeamMember.findUnique.mockResolvedValue(
-        makeTeamMemberRow({ role: PrismaWorshipTeamRole.LEADER }),
-      );
       prisma.worshipTeamMember.findFirst.mockResolvedValue(
         makeFullMember({ role: PrismaWorshipTeamRole.LEADER }),
       );
@@ -240,6 +251,8 @@ describe('WorshipTeamService', () => {
       expect(status.canManage).toBe(true);
       expect(status.membership?.role).toBe(WorshipTeamRole.LEADER);
       expect('notes' in (status.membership as object)).toBe(false);
+      expect(prisma.worshipTeamMember.findUnique).not.toHaveBeenCalled();
+      expect(prisma.worshipTeamMember.findFirst).toHaveBeenCalledTimes(1);
     });
 
     it('denies non-active team members and returns membership null + canManage false for non-team users', async () => {

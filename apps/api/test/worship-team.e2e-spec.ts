@@ -643,15 +643,21 @@ class InMemoryWorshipTeamPrismaService {
     },
     findFirst: async (args: {
       where: {
-        id: string;
+        id?: string;
+        personId?: string;
         churchId: string;
         isActive?: boolean;
         person?: { isActive?: boolean };
       };
       include?: unknown;
     }) => {
-      const found = this.worshipTeamMembers.get(args.where.id);
+      const found = args.where.id
+        ? this.worshipTeamMembers.get(args.where.id)
+        : Array.from(this.worshipTeamMembers.values()).find(
+            (m) => m.churchId === args.where.churchId && m.personId === args.where.personId,
+          );
       if (!found || found.churchId !== args.where.churchId) return null;
+      if (args.where.personId && found.personId !== args.where.personId) return null;
       if (args.where.isActive !== undefined && found.isActive !== args.where.isActive) return null;
       const person = this.people.get(found.personId)!;
       if (

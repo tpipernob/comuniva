@@ -557,6 +557,18 @@ export class WorshipRepertoireService {
       };
     });
 
+    if (query.includeFirstDetail && visibleServices.length > 0) {
+      const firstService = visibleServices[0]!;
+      const firstSummary = summaries[0]!;
+      const initialDetail = await this.loadServiceRepertoireDetail(
+        actor.churchId,
+        firstService,
+        access,
+        firstSummary.canEdit,
+      );
+      return { data: summaries, initialDetail };
+    }
+
     return { data: summaries };
   }
 
@@ -1001,7 +1013,9 @@ export class WorshipRepertoireService {
   // --- Authorization & internal helpers ---
 
   private async requireCanViewTeam(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    const access = await this.worshipTeamService.resolveActorAccess(actor, {
+      includeTeamMember: false,
+    });
     if (!access.canViewWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,
@@ -1013,7 +1027,9 @@ export class WorshipRepertoireService {
   }
 
   private async requireCanManage(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    const access = await this.worshipTeamService.resolveActorAccess(actor, {
+      includeTeamMember: false,
+    });
     if (!access.canManageWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,
@@ -1025,7 +1041,9 @@ export class WorshipRepertoireService {
   }
 
   private async requireCanAuthorCatalog(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    const access = await this.worshipTeamService.resolveActorAccess(actor, {
+      includeTeamMember: false,
+    });
     const canAuthor =
       access.canManageWorshipTeam ||
       (access.isTeamMemberActive && access.teamRole === WorshipTeamRole.MINISTER);

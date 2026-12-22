@@ -146,11 +146,13 @@ export function AuthProvider({
   }, [resolvedAuthClient, queryClient]);
 
   const accessToken = supabaseSession?.access_token ?? null;
+  const authUserKey = supabaseSession?.user?.id ?? accessToken;
 
   const meQuery = useQuery({
-    queryKey: ['auth', 'me', accessToken],
+    queryKey: ['auth', 'me', authUserKey],
     queryFn: () => resolvedApiClient.get('/auth/me', AuthSessionDtoSchema),
     enabled: supabaseReady && Boolean(accessToken),
+    staleTime: 5 * 60_000,
     retry: shouldRetryAuthMe,
     retryDelay: meRetryDelayMs,
   });

@@ -234,7 +234,9 @@ export class WorshipSchedulingService {
   ) {}
 
   private async requireCanManage(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.worshipTeamService.resolveActorAccess(actor);
+    const access = await this.worshipTeamService.resolveActorAccess(actor, {
+      includeTeamMember: false,
+    });
     if (!access.canManageWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,
@@ -245,8 +247,13 @@ export class WorshipSchedulingService {
     return access;
   }
 
-  private async requireCanViewTeam(actor: AuthenticatedContext): Promise<WorshipActorAccess> {
-    const access = await this.worshipTeamService.resolveActorAccess(actor);
+  private async requireCanViewTeam(
+    actor: AuthenticatedContext,
+    options: { includeTeamMember?: boolean } = {},
+  ): Promise<WorshipActorAccess> {
+    const access = await this.worshipTeamService.resolveActorAccess(actor, {
+      includeTeamMember: options.includeTeamMember ?? false,
+    });
     if (!access.canViewWorshipTeam) {
       throw new AppException(
         ErrorCode.FORBIDDEN,
@@ -349,29 +356,35 @@ export class WorshipSchedulingService {
       orderBy: [{ year: 'desc' }, { month: 'desc' }],
     });
 
-    return {
-      data: schedules.map((item) => {
-        const showAssignments =
-          access.canManageWorshipTeam || item.status === PrismaWorshipScheduleStatus.PUBLISHED;
-        const requiredSlotCount = item.services.reduce(
-          (sum, svc) => sum + svc.slots.reduce((slotSum, sl) => slotSum + sl.requiredCount, 0),
-          0,
-        );
-        const assignedCount = showAssignments
-          ? item.services.reduce((sum, svc) => sum + svc._count.assignments, 0)
-          : 0;
-        const constraintCount = access.canManageWorshipTeam
-          ? item.constraints.length
-          : item.constraints.filter((c) => c.teamMemberId === access.teamMemberId).length;
+    const data = schedules.map((item) => {
+      const showAssignments =
+        access.canManageWorshipTeam || item.status === PrismaWorshipScheduleStatus.PUBLISHED;
+      const requiredSlotCount = item.services.reduce(
+        (sum, svc) => sum + svc.slots.reduce((slotSum, sl) => slotSum + sl.requiredCount, 0),
+        0,
+      );
+      const assignedCount = showAssignments
+        ? item.services.reduce((sum, svc) => sum + svc._count.assignments, 0)
+        : 0;
+      const constraintCount = access.canManageWorshipTeam
+        ? item.constraints.length
+        : item.constraints.filter((c) => c.teamMemberId === access.teamMemberId).length;
 
-        return this.toScheduleSummaryDto(item, {
-          serviceCount: item.services.length,
-          constraintCount,
-          requiredSlotCount,
-          assignedCount,
-        });
-      }),
-    };
+      return this.toScheduleSummaryDto(item, {
+        serviceCount: item.services.length,
+        constraintCount,
+        requiredSlotCount,
+        assignedCount,
+      });
+    });
+
+    if (query.includeLatestDetail && schedules.length > 0) {
+      const record = await this.loadFullScheduleRecord(actor.churchId, schedules[0]!.id);
+      const initialDetail = await this.buildScheduleDetailDto(record, access, actor.churchId);
+      return { data, initialDetail };
+    }
+
+    return { data };
   }
 
   async createSchedule(
@@ -828,7 +841,7 @@ export class WorshipSchedulingService {
     scheduleId: string,
     input: CreateWorshipConstraintInput,
   ): Promise<WorshipConstraintDto> {
-    const access = await this.requireCanViewTeam(actor);
+    const access = await this.requireCanViewTeam(actor, { includeTeamMember: true });
     await this.findScheduleOrThrow(actor.churchId, scheduleId);
 
     let ownerTeamMemberId: string;
