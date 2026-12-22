@@ -10,7 +10,10 @@ node_modules
 .env.*
 !.env.example
 .agents
+docs
 spec
 tasks
+apps/web
+apps/holyrics-bridge
 *.log
 .DS_Store
