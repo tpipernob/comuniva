@@ -46,6 +46,7 @@ import {
   useUpdateKidsSettingsMutation,
   useUpdateKidsTeamMemberMutation,
 } from './kids-hooks';
+import { KidsSubNav } from './kids-subnav';
 import { KidsRoomSheet } from './kids-room-sheet';
 import { QuickCheckinSheet } from './quick-checkin-sheet';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
@@ -245,9 +246,12 @@ export function KidsPage() {
 
   return (
     <AppShell>
+      <KidsSubNav />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Ministério Infantil</h1>
+          <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+            Ministério Infantil
+          </h1>
           <p className="text-sm text-muted">
             Check-in, salas por faixa etária, alergias e avisos para os pais.
           </p>

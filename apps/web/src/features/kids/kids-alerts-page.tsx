@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { KidsSubNav } from './kids-subnav';
 import { HolyricsStatusBanner } from './holyrics-status-banner';
 import {
   KIDS_ALERT_REASON_LABELS,
@@ -93,11 +94,14 @@ export function KidsAlertsPage() {
 
   return (
     <AppShell>
+      <KidsSubNav />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Bell className="h-5 w-5 text-primary" aria-hidden="true" />
-            <h1 className="text-xl font-semibold tracking-tight text-ink">Central de Avisos</h1>
+            <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+              Central de Avisos
+            </h1>
           </div>
           <p className="text-sm text-muted">
             Painel da mídia / projeção — atualização automática a cada 5s.
