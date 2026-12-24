@@ -27,7 +27,7 @@ Micro-agente leve para Windows (Node.js 22+ LTS, `fetch` nativo, zero dependênc
 
 1. Copie `.env.example` para `.env` dentro de `apps/holyrics-bridge/`.
 2. Preencha:
-   - `COMUNIVA_API_URL`: URL da API do Comuniva (ex.: `https://sua-api.onrender.com`).
+   - `COMUNIVA_API_URL`: URL da API do Comuniva (ex.: `https://comuniva-api-857334194532.southamerica-east1.run.app`).
    - `COMUNIVA_BRIDGE_TOKEN`: token `cmv_brg_...` copiado no passo anterior.
    - `HOLYRICS_BASE_URL`: endereço local do Holyrics (ex.: `http://127.0.0.1:8091`).
    - `HOLYRICS_API_TOKEN`: token da API Local do Holyrics.

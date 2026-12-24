@@ -8,7 +8,7 @@ import {
 } from '@comuniva/shared';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createFakeAuthClient,
   createMockAuthSessionDto,
@@ -39,7 +39,15 @@ function makeBridge(overrides: Partial<HolyricsBridgeDto> = {}): HolyricsBridgeD
 }
 
 describe('HolyricsBridgeSection', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('creates a bridge with one-time token modal, sends test alert, rotates token, and toggles active status', async () => {
+    vi.stubEnv(
+      'VITE_API_URL',
+      'https://comuniva-api-857334194532.southamerica-east1.run.app/api/v1',
+    );
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
@@ -104,7 +112,8 @@ describe('HolyricsBridgeSection', () => {
             role: null,
           } as never;
         }
-        if (path === '/kids/sessions') return { data: [] } as never;
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true')
+          return { data: [] } as never;
         if (path === '/kids/rooms') return { data: [] } as never;
         if (path === '/kids/team') return { members: [], eligiblePeople: [] } as never;
         if (path === '/kids/settings') {
@@ -137,6 +146,12 @@ describe('HolyricsBridgeSection', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('cmv_brg_one_time_secret_token_1')).toBeInTheDocument();
     expect(within(dialog).getByText(/uma única vez/)).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        /COMUNIVA_API_URL=https:\/\/comuniva-api-857334194532\.southamerica-east1\.run\.app/,
+      ),
+    ).toBeInTheDocument();
+    expect(dialog.textContent).not.toContain('onrender.com');
     expect(
       within(dialog).getByText(/COMUNIVA_BRIDGE_TOKEN=cmv_brg_one_time_secret_token_1/),
     ).toBeInTheDocument();

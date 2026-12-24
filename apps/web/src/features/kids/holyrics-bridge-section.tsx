@@ -51,9 +51,22 @@ function formatLastSeen(iso: string | null): string {
   });
 }
 
+const DEFAULT_BRIDGE_API_ORIGIN = 'https://comuniva-api-857334194532.southamerica-east1.run.app';
+
+function resolveBridgeApiOrigin(): string {
+  const raw = import.meta.env.VITE_API_URL;
+  if (typeof raw === 'string' && raw.trim().length > 0) {
+    return raw
+      .trim()
+      .replace(/\/+$/, '')
+      .replace(/\/api\/v1$/i, '');
+  }
+  return DEFAULT_BRIDGE_API_ORIGIN;
+}
+
 function buildEnvSnippet(plainToken: string): string {
   return [
-    'COMUNIVA_API_URL=https://sua-api-comuniva.onrender.com',
+    `COMUNIVA_API_URL=${resolveBridgeApiOrigin()}`,
     `COMUNIVA_BRIDGE_TOKEN=${plainToken}`,
     'HOLYRICS_BASE_URL=http://127.0.0.1:8091',
     'HOLYRICS_API_TOKEN=coloque_o_token_da_api_local_do_holyrics',

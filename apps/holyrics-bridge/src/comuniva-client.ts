@@ -20,7 +20,7 @@ export class ComunivaClient {
   private readonly fetchFn: typeof fetch;
 
   constructor(private readonly options: ComunivaClientOptions) {
-    this.apiUrl = options.apiUrl.replace(/\/+$/, '');
+    this.apiUrl = options.apiUrl.replace(/\/+$/, '').replace(/\/api\/v1$/i, '');
     this.timeoutMs = options.timeoutMs ?? 8000;
     this.fetchFn = options.fetchFn ?? fetch;
   }

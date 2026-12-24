@@ -28,7 +28,7 @@ export const BridgeConfigSchema = z
       .string()
       .trim()
       .url('COMUNIVA_API_URL deve ser uma URL válida.')
-      .transform((url) => url.replace(/\/+$/, '')),
+      .transform((url) => url.replace(/\/+$/, '').replace(/\/api\/v1$/i, '')),
     COMUNIVA_BRIDGE_TOKEN: z
       .string()
       .trim()
