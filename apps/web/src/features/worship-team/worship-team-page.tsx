@@ -17,6 +17,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatGenderLabel } from '@/features/people/people-helpers';
+import { WorshipSubNav } from './worship-subnav';
 import { WorshipFunctionSheet } from './worship-function-sheet';
 import { WorshipMemberSheet } from './worship-member-sheet';
 import {
@@ -240,6 +241,7 @@ export function WorshipTeamPage() {
 
   return (
     <AppShell>
+      <WorshipSubNav />
       {myTeamQuery.isPending ? (
         <Card>
           <CardHeader>

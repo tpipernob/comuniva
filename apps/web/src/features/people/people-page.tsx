@@ -136,7 +136,9 @@ export function PeoplePage() {
     <AppShell>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-ink">Pessoas</h1>
+          <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+            Pessoas
+          </h1>
           <p className="text-sm text-muted">
             {pagination
               ? `${pagination.totalItems} ${pagination.totalItems === 1 ? 'pessoa encontrada' : 'pessoas encontradas'}`

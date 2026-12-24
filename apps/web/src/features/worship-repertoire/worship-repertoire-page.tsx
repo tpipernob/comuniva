@@ -36,6 +36,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
 import { useMyWorshipTeamQuery } from '@/features/worship-team/worship-team-hooks';
+import { WorshipSubNav } from '@/features/worship-team/worship-subnav';
 import { RepertoireItemSheet } from './repertoire-item-sheet';
 import { SongEditorSheet } from './song-editor-sheet';
 import { SongLyricsSheet } from './song-lyrics-sheet';
@@ -290,10 +291,13 @@ export function WorshipRepertoirePage() {
 
   return (
     <AppShell>
+      <WorshipSubNav />
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-ink">Repertório de Louvor</h1>
+            <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+              Repertório de Louvor
+            </h1>
             <p className="text-sm text-muted">
               Canções da igreja, memória de tom por ministro e repertório de cada culto.
             </p>

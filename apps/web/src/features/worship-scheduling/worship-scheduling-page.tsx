@@ -37,6 +37,7 @@ import {
 import { ConstraintSheet } from './constraint-sheet';
 import { DefaultSlotsSheet } from './default-slots-sheet';
 import { ScheduleAssignmentsEditor } from './schedule-assignments-editor';
+import { WorshipSubNav } from '@/features/worship-team/worship-subnav';
 import { ScheduleCreateSheet } from './schedule-create-sheet';
 import { ServiceEditorSheet } from './service-editor-sheet';
 import { SolverOptionsPanel } from './solver-options-panel';
@@ -298,10 +299,13 @@ export function WorshipSchedulingPage() {
 
   return (
     <AppShell>
+      <WorshipSubNav />
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-semibold text-ink">Escalas de Louvor</h1>
+            <h1 className="font-display text-[26px] font-semibold leading-tight tracking-[-0.02em] text-ink sm:text-3xl">
+              Escalas de Louvor
+            </h1>
             <p className="text-sm text-muted">
               {canManage
                 ? 'Configure cultos, vagas, restrições da equipe e gere opções de escala.'

@@ -5,7 +5,6 @@ import { Link, Navigate, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from './auth-context';
 import { sanitizeRedirectPath } from './auth-helpers';
@@ -163,24 +162,38 @@ export function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="gap-2">
-          <div className="flex items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-fg"
+    <main className="flex min-h-dvh flex-col bg-bg px-6 py-8">
+      <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-7">
+        <div className="flex flex-col gap-3.5">
+          <span
+            aria-hidden="true"
+            className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-primary text-primary-fg"
+          >
+            <svg
+              width="24"
+              height="24"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
             >
-              C
-            </span>
-            <div>
-              <CardTitle>Comuniva</CardTitle>
-              <CardDescription>Entre para acessar a área da sua igreja</CardDescription>
-            </div>
+              <path d="M12 4v16" />
+              <path d="M7 9h10" />
+            </svg>
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <h1 className="font-display text-[34px] font-semibold leading-tight tracking-[-0.02em] text-ink">
+              Comuniva
+            </h1>
+            <p className="text-[15px] leading-relaxed text-muted">
+              Entre para acessar a área da sua igreja
+            </p>
           </div>
-        </CardHeader>
+        </div>
 
-        <CardContent className="flex flex-col gap-5">
+        <div className="flex flex-col gap-5">
           {actionError ? (
             <Alert variant="danger" title="Não foi possível entrar">
               <p>{actionError}</p>
@@ -188,7 +201,7 @@ export function LoginPage() {
           ) : null}
 
           <Button
-            variant="primary"
+            variant="outline"
             size="lg"
             className="w-full"
             disabled={isBusy}
@@ -198,7 +211,10 @@ export function LoginPage() {
           >
             {isGoogleSubmitting ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <Loader2
+                  className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
                 Conectando com o Google...
               </>
             ) : (
@@ -209,10 +225,10 @@ export function LoginPage() {
             )}
           </Button>
 
-          <div className="relative flex items-center py-1">
-            <div className="grow border-t border-border" />
-            <span className="shrink px-3 text-xs font-medium text-muted">ou entre por e-mail</span>
-            <div className="grow border-t border-border" />
+          <div className="flex items-center gap-3">
+            <div className="h-px flex-1 bg-border" />
+            <span className="shrink-0 text-xs font-medium text-muted">ou entre por e-mail</span>
+            <div className="h-px flex-1 bg-border" />
           </div>
 
           {!sentEmail ? (
@@ -222,7 +238,7 @@ export function LoginPage() {
               className="flex flex-col gap-3"
             >
               <div className="flex flex-col gap-1.5">
-                <label htmlFor="login-email" className="text-sm font-medium text-ink">
+                <label htmlFor="login-email" className="text-[13px] font-semibold text-ink">
                   E-mail
                 </label>
                 <Input
@@ -231,7 +247,8 @@ export function LoginPage() {
                   type="email"
                   inputMode="email"
                   autoComplete="email"
-                  placeholder="voce@exemplo.com"
+                  spellCheck={false}
+                  placeholder="voce@igreja.com.br"
                   value={email}
                   disabled={isBusy}
                   aria-invalid={Boolean(emailError)}
@@ -256,14 +273,17 @@ export function LoginPage() {
 
               <Button
                 type="submit"
-                variant="outline"
+                variant="primary"
                 size="lg"
                 className="w-full"
                 disabled={isBusy}
               >
                 {isEmailSubmitting ? (
                   <>
-                    <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    <Loader2
+                      className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
                     Enviando...
                   </>
                 ) : (
@@ -290,7 +310,7 @@ export function LoginPage() {
                 className="flex flex-col gap-3"
               >
                 <div className="flex flex-col gap-1.5">
-                  <label htmlFor="login-otp" className="text-sm font-medium text-ink">
+                  <label htmlFor="login-otp" className="text-[13px] font-semibold text-ink">
                     Código de verificação
                   </label>
                   <Input
@@ -299,6 +319,7 @@ export function LoginPage() {
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    spellCheck={false}
                     maxLength={10}
                     placeholder="Digite o código recebido"
                     value={otpCode}
@@ -332,7 +353,10 @@ export function LoginPage() {
                 >
                   {isOtpSubmitting ? (
                     <>
-                      <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                      <Loader2
+                        className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />
                       Confirmando...
                     </>
                   ) : (
@@ -367,20 +391,20 @@ export function LoginPage() {
           )}
 
           <p className="text-center text-xs leading-relaxed text-muted">
-            Sem senhas para lembrar. No primeiro acesso, sua conta de membro é criada
-            automaticamente.
+            Sem senhas para lembrar. No primeiro acesso, você recebe um link mágico ou código de 6 a
+            10 dígitos.
           </p>
+        </div>
+      </div>
 
-          <div className="text-center">
-            <Link
-              to="/privacy"
-              className="text-xs text-muted underline underline-offset-4 hover:text-ink"
-            >
-              Política de Privacidade
-            </Link>
-          </div>
-        </CardContent>
-      </Card>
+      <footer className="mt-6 text-center">
+        <Link
+          to="/privacy"
+          className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+        >
+          Política de Privacidade
+        </Link>
+      </footer>
     </main>
   );
 }

@@ -1,233 +1,379 @@
-import { ChurchRole } from '@comuniva/shared';
+import { ChurchRole, KidsSessionStatus, WorshipScheduleStatus } from '@comuniva/shared';
 import {
-  ArrowRight,
   Baby,
-  Building2,
+  Bell,
   Calendar,
-  Clock,
+  ChevronRight,
   ListMusic,
   Music,
   UserCircle,
   Users,
 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Badge } from '@/components/ui/badge';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { buttonVariants } from '@/components/ui/button';
+import { PageHeader } from '@/components/ui/page-header';
+import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
-import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
+import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
+import { useKidsSessionsQuery } from '@/features/kids/kids-hooks';
 import { canManagePeople } from '@/features/people/people-helpers';
+import { useMyDependentsQuery } from '@/features/people/people-hooks';
+import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-scheduling-hooks';
+import { formatServiceDatePtBr } from '@/features/worship-scheduling/worship-scheduling-helpers';
+import { cn } from '@/lib/cn';
 
-const ROLE_BADGE_VARIANT: Record<ChurchRole, 'primary' | 'warning' | 'secondary'> = {
-  [ChurchRole.ADMIN]: 'primary',
-  [ChurchRole.LEADER]: 'warning',
-  [ChurchRole.MEMBER]: 'secondary',
-};
+type HomeViewMode = 'personal' | 'leadership';
 
 export function HomePage() {
   const { user, church, role } = useAuth();
+  const isLeadership = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const [viewMode, setViewMode] = useState<HomeViewMode>(isLeadership ? 'leadership' : 'personal');
+
+  const isReady = Boolean(user && church);
+  const schedulesQuery = useWorshipSchedulesQuery({ includeLatestDetail: true }, isReady);
+  const kidsSessionsQuery = useKidsSessionsQuery(isReady);
+  const holyricsQuery = useHolyricsBridgeStatusQuery({
+    enabled: Boolean(isReady && isLeadership),
+  });
+  const dependentsQuery = useMyDependentsQuery(isReady);
+
+  const schedulesList = useMemo(() => schedulesQuery.data?.data ?? [], [schedulesQuery.data]);
+  const openKidsSessions = useMemo(
+    () => (kidsSessionsQuery.data?.data ?? []).filter((s) => s.status === KidsSessionStatus.OPEN),
+    [kidsSessionsQuery.data],
+  );
+  const dependents = dependentsQuery.data?.data ?? [];
+
+  const collectingSchedule = useMemo(
+    () => schedulesList.find((item) => item.status === WorshipScheduleStatus.COLLECTING) ?? null,
+    [schedulesList],
+  );
+
+  const upcomingServices = useMemo(() => {
+    const services = schedulesQuery.data?.initialDetail?.services ?? [];
+    if (services.length === 0) {
+      return [];
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const future = services.filter((s) => s.serviceDate >= today);
+    return (future.length > 0 ? future : services).slice(0, 3);
+  }, [schedulesQuery.data]);
+
+  const nextService = upcomingServices[0] ?? null;
+  const openKidsSession = openKidsSessions[0] ?? null;
+  const holyricsStatus = holyricsQuery.data ?? null;
+  const holyricsIsOnline = holyricsStatus !== null && holyricsStatus.onlineCount > 0;
 
   if (!user || !church || !role) {
     return null;
   }
 
   const showPeopleDirectory = canManagePeople(role);
+  const effectiveView: HomeViewMode = isLeadership ? viewMode : 'personal';
 
   return (
     <AppShell>
-      <Card>
-        <CardHeader className="flex flex-row items-start gap-3.5">
-          {user.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={`Foto de ${user.name}`}
-              width={48}
-              height={48}
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className="h-12 w-12 shrink-0 rounded-full border border-border object-cover"
-            />
-          ) : (
-            <div
-              aria-hidden="true"
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-border bg-surface-muted text-sm font-semibold text-ink"
+      <PageHeader
+        subtitle={church.name}
+        title={`Olá, ${user.name}`}
+        action={
+          isLeadership && holyricsStatus ? (
+            <Badge
+              variant={holyricsIsOnline ? 'success' : 'danger'}
+              dot
+              aria-label={holyricsIsOnline ? 'Holyrics online' : 'Holyrics offline'}
             >
-              {getUserInitials(user.name)}
-            </div>
-          )}
+              Holyrics
+            </Badge>
+          ) : undefined
+        }
+      />
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              <CardTitle className="truncate text-lg">Olá, {user.name}</CardTitle>
-              <Badge variant={ROLE_BADGE_VARIANT[role]}>{CHURCH_ROLE_LABELS[role]}</Badge>
-            </div>
-            <CardDescription className="truncate">{user.email}</CardDescription>
-          </div>
-        </CardHeader>
+      {isLeadership ? (
+        <div className="max-w-md">
+          <SegmentedTabs
+            ariaLabel="Perspectiva da tela inicial"
+            items={[
+              { id: 'personal', label: 'Minha agenda' },
+              { id: 'leadership', label: 'Visão liderança' },
+            ]}
+            activeId={effectiveView}
+            onChange={setViewMode}
+          />
+        </div>
+      ) : null}
 
-        <CardContent className="flex flex-col gap-2.5 border-t border-border pt-4 text-sm text-muted">
-          <div className="flex items-center gap-2">
-            <Building2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>
-              Igreja: <strong className="font-medium text-ink">{church.name}</strong>
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Clock className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>
-              Fuso horário: <strong className="font-medium text-ink">{church.timezone}</strong>
-            </span>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle as="h2" className="text-base">
-            Módulos da igreja
-          </CardTitle>
-          <CardDescription>
-            Acesse rapidamente os recursos disponíveis para a sua conta em {church.name}.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="flex flex-col gap-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {showPeopleDirectory ? (
-              <Link
-                to="/people"
-                className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-              >
-                <div className="flex items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
-                    <Users className="h-4 w-4" aria-hidden="true" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-ink">Pessoas</p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                      Cadastre membros, gerencie contatos e vincule contas de acesso.
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                  Abrir diretório
-                  <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                </span>
-              </Link>
-            ) : null}
-
-            <Link
-              to="/worship/team"
-              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
-                  <Music className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">Equipe de Louvor</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Funções, instrumentos, habilidades e combinações simultâneas do ministério.
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Abrir ministério
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        {/* Main column */}
+        <div className="flex flex-col gap-5 lg:col-span-7">
+          {/* Hero Deep Navy — Próximo Culto */}
+          <section
+            aria-label="Próximo culto"
+            className="flex flex-col gap-4 rounded-xl bg-primary p-5 text-primary-fg sm:p-6"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="rounded-full bg-white/14 px-2.5 py-1 text-xs font-semibold text-white">
+                {nextService
+                  ? `${formatServiceDatePtBr(nextService.serviceDate)} · ${nextService.startTime}`
+                  : 'Agenda de Louvor'}
               </span>
-            </Link>
+              {collectingSchedule ? (
+                <span className="text-xs font-semibold text-[#f6c58f]">Escala em coleta</span>
+              ) : nextService ? (
+                <span className="text-xs font-semibold text-[#a7f3d0]">Escala ativa</span>
+              ) : null}
+            </div>
 
-            <Link
-              to="/worship/schedules"
-              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
+            <div className="flex flex-col gap-1">
+              <h2 className="font-display text-2xl font-medium leading-tight tracking-[-0.015em] text-white sm:text-[26px]">
+                {nextService ? nextService.title : 'Pronto para o próximo culto'}
+              </h2>
+              <p className="text-sm text-primary-muted">
+                {nextService
+                  ? `${nextService.assignments.length} escalado(s) · Acompanhe o repertório e as vagas do culto.`
+                  : 'Organize escalas mensais, monte o repertório e compartilhe tudo no WhatsApp em 1 clique.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2.5 pt-1">
+              <Link
+                to={nextService ? '/worship/repertoire' : '/worship/schedules'}
+                className={cn(
+                  buttonVariants({ variant: 'onDark', size: 'sm' }),
+                  'flex-1 sm:flex-none',
+                )}
+              >
+                {nextService ? 'Abrir repertório' : 'Abrir escalas'}
+              </Link>
+              <Link
+                to="/worship/team"
+                className={cn(
+                  buttonVariants({ variant: 'onDarkGhost', size: 'sm' }),
+                  'flex-1 sm:flex-none',
+                )}
+              >
+                Ver equipe
+              </Link>
+            </div>
+          </section>
+
+          {/* Atenção agora (lista aberta com hairlines, sem cards empilhados) */}
+          <section aria-label="Atenção agora" className="flex flex-col">
+            <h2 className="pb-2 text-[13px] font-semibold text-muted">
+              {effectiveView === 'leadership' ? 'Atenção agora' : 'Sua rotina'}
+            </h2>
+
+            <div className="divide-y divide-border border-t border-b border-border">
+              <Link
+                to="/worship/schedules"
+                className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-accent-bg text-accent">
                   <Calendar className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">Escalas de Louvor</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Cultos do mês, restrições da equipe, geração automática e envio para WhatsApp.
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {collectingSchedule
+                      ? `Escala ${String(collectingSchedule.month).padStart(2, '0')}/${collectingSchedule.year} em coleta`
+                      : 'Escalas de Louvor'}
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {collectingSchedule
+                      ? 'Acompanhe indisponibilidades e gere opções A, B e C.'
+                      : 'Consulte os cultos do mês, vagas e publicações.'}
                   </p>
                 </div>
-              </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Abrir escalas
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </Link>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+              </Link>
 
-            <Link
-              to="/worship/repertoire"
-              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
-                  <ListMusic className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">Repertório de Louvor</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Catálogo de canções, tons por ministro, alerta de repetição e repertório do
-                    culto.
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Abrir repertório
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </span>
-            </Link>
-
-            <Link
-              to="/kids"
-              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-            >
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-primary">
+              <Link
+                to="/kids"
+                className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-success-bg text-success">
                   <Baby className="h-4 w-4" aria-hidden="true" />
                 </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">Ministério Infantil</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Salas por idade, check-in/out com código, alergias e Central de Avisos.
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {openKidsSession
+                      ? `Infantil · ${openKidsSession.title}`
+                      : 'Ministério Infantil'}
+                  </p>
+                  <p className="truncate text-xs text-muted">
+                    {openKidsSession
+                      ? `${openKidsSession.activeCheckinsCount} criança(s) presente(s) · Check-in aberto.`
+                      : 'Salas por idade, check-in com código e Central de Avisos.'}
                   </p>
                 </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+              </Link>
+
+              <Link
+                to="/worship/repertoire"
+                className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
+                  <ListMusic className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">Repertório de Louvor</p>
+                  <p className="truncate text-xs text-muted">
+                    Catálogo de canções, tons por ministro e alerta de repetição.
+                  </p>
+                </div>
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+              </Link>
+            </div>
+          </section>
+
+          {/* Próximas datas */}
+          {upcomingServices.length > 1 ? (
+            <section aria-label="Próximos cultos" className="flex flex-col gap-2.5">
+              <h2 className="text-[13px] font-semibold text-muted">Próximos cultos</h2>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {upcomingServices.slice(1, 3).map((service) => (
+                  <Link
+                    key={service.id}
+                    to="/worship/schedules"
+                    className="flex flex-col gap-1 rounded-lg border border-border bg-surface p-3.5 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <p className="text-xs font-medium text-muted">
+                      {formatServiceDatePtBr(service.serviceDate)} · {service.startTime}
+                    </p>
+                    <p className="truncate text-sm font-semibold text-ink">{service.title}</p>
+                    <p className="text-xs font-semibold text-primary">
+                      {service.assignments.length} escalado(s)
+                    </p>
+                  </Link>
+                ))}
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Abrir infantil
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+            </section>
+          ) : null}
+        </div>
+
+        {/* Side / Pulse column */}
+        <div className="flex flex-col gap-5 lg:col-span-5">
+          {effectiveView === 'leadership' ? (
+            <section
+              aria-label="Pulso de hoje"
+              className="flex divide-x divide-border rounded-lg border border-border bg-surface py-3.5"
+            >
+              <div className="flex flex-1 flex-col gap-0.5 px-3.5">
+                <span className="text-lg font-bold tabular-nums text-ink">
+                  {nextService ? nextService.startTime : '—'}
+                </span>
+                <span className="text-xs font-medium text-muted">Próximo culto</span>
+              </div>
+              <div className="flex flex-1 flex-col gap-0.5 px-3.5">
+                <span
+                  className={cn(
+                    'text-lg font-bold tabular-nums',
+                    collectingSchedule ? 'text-accent' : 'text-ink',
+                  )}
+                >
+                  {schedulesQuery.data ? schedulesList.length : '—'}
+                </span>
+                <span className="text-xs font-medium text-muted">Escalas</span>
+              </div>
+              <div className="flex flex-1 flex-col gap-0.5 px-3.5">
+                <span className="text-lg font-bold tabular-nums text-success">
+                  {openKidsSession ? openKidsSession.activeCheckinsCount : '—'}
+                </span>
+                <span className="text-xs font-medium text-muted">Infantil</span>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Ações de 1 toque */}
+          <section aria-label="Ações rápidas" className="grid grid-cols-2 gap-2.5">
+            <Link
+              to="/kids"
+              className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-success">
+                <Baby className="h-4 w-4" aria-hidden="true" />
               </span>
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold text-ink">Check-in</p>
+                <p className="truncate text-xs text-muted">
+                  {openKidsSession
+                    ? `${openKidsSession.activeCheckinsCount} presentes`
+                    : 'Infantil'}
+                </p>
+              </div>
             </Link>
 
             <Link
-              to="/profile"
-              className="group flex flex-col justify-between gap-3 rounded-lg border border-border bg-surface p-4 transition-colors hover:border-primary hover:bg-surface-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+              to="/kids/alerts"
+              className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <div className="flex items-start gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-surface-muted text-ink">
-                  <UserCircle className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">Meu Perfil</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    Complete ou atualize seu nome, apelido, telefone e gênero.
-                  </p>
-                </div>
-              </div>
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                Acessar meu perfil
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent">
+                <Bell className="h-4 w-4" aria-hidden="true" />
               </span>
+              <div className="min-w-0">
+                <p className="truncate text-[13px] font-semibold text-ink">Avisos</p>
+                <p className="truncate text-xs text-muted">Telão / Holyrics</p>
+              </div>
             </Link>
-          </div>
+          </section>
 
-          <p className="text-xs leading-relaxed text-muted">
-            Todos os módulos da V1 do Ministério de Louvor do Comuniva já estão disponíveis.
-          </p>
-        </CardContent>
-      </Card>
+          {/* Família (exibido quando houver dependentes cadastrados) */}
+          {dependents.length > 0 ? (
+            <section
+              aria-label="Minha família"
+              className="flex flex-col gap-2 rounded-lg border border-warning-border bg-accent-bg p-4"
+            >
+              <p className="text-xs font-bold text-accent">Meus filhos e dependentes</p>
+              <div className="flex flex-col gap-1.5">
+                {dependents.slice(0, 3).map((dep) => (
+                  <p key={dep.dependentPersonId} className="text-sm font-semibold text-ink">
+                    {dep.fullName}
+                  </p>
+                ))}
+              </div>
+              <Link
+                to="/profile"
+                className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+              >
+                Gerenciar cuidados e perfil
+              </Link>
+            </section>
+          ) : null}
+
+          {/* Atalhos da igreja */}
+          <section aria-label="Atalhos da igreja" className="flex flex-col gap-2">
+            <h2 className="text-[13px] font-semibold text-muted">Atalhos</h2>
+            <div className="grid grid-cols-2 gap-2.5">
+              {showPeopleDirectory ? (
+                <Link
+                  to="/people"
+                  className="flex items-center gap-2.5 rounded-lg border border-border bg-surface p-3 text-sm font-semibold text-ink transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <Users className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <span className="truncate">Pessoas</span>
+                </Link>
+              ) : null}
+              <Link
+                to="/worship/team"
+                className="flex items-center gap-2.5 rounded-lg border border-border bg-surface p-3 text-sm font-semibold text-ink transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <Music className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="truncate">Equipe</span>
+              </Link>
+              <Link
+                to="/profile"
+                className="flex items-center gap-2.5 rounded-lg border border-border bg-surface p-3 text-sm font-semibold text-ink transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <UserCircle className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                <span className="truncate">Meu Perfil</span>
+              </Link>
+            </div>
+          </section>
+        </div>
+      </div>
     </AppShell>
   );
 }
