@@ -1,28 +1,39 @@
 import {
+  FamilyDtoSchema,
   LinkableUsersResponseSchema,
   MyDependentDtoSchema,
   MyDependentsResponseSchema,
   MyPersonProfileDtoSchema,
   MyPersonResponseSchema,
+  PaginatedFamiliesResponseSchema,
   PaginatedPeopleResponseSchema,
   PersonDtoSchema,
+  PersonFamilyDetailResponseSchema,
   PersonGuardianDtoSchema,
   PersonGuardiansResponseSchema,
+  type AddFamilyMemberInput,
+  type CreateFamilyInput,
   type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
+  type FamilyDto,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
+  type ListFamiliesQuery,
   type ListPeopleQuery,
   type MyDependentDto,
   type MyDependentsResponseDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
+  type PaginatedFamiliesResponse,
   type PaginatedPeopleResponse,
   type PersonDto,
+  type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type UpdateFamilyInput,
+  type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
   type UpdateMyPersonProfileInput,
   type UpdatePersonGuardianInput,
@@ -46,6 +57,21 @@ export function buildPeopleListPath(query: Partial<ListPeopleQuery>): string {
   }
   if (query.affiliation !== undefined) {
     params.set('affiliation', query.affiliation);
+  }
+  if (query.membershipStatus !== undefined) {
+    params.set('membershipStatus', query.membershipStatus);
+  }
+  if (query.maritalStatus !== undefined) {
+    params.set('maritalStatus', query.maritalStatus);
+  }
+  if (query.isBaptized !== undefined) {
+    params.set('isBaptized', String(query.isBaptized));
+  }
+  if (query.birthMonth !== undefined) {
+    params.set('birthMonth', String(query.birthMonth));
+  }
+  if (query.hasFamily !== undefined) {
+    params.set('hasFamily', String(query.hasFamily));
   }
   if (query.isActive !== undefined) {
     params.set('isActive', String(query.isActive));
@@ -166,4 +192,78 @@ export function unlinkPersonGuardian(
   linkId: string,
 ): Promise<void> {
   return apiClient.delete(`/people/${personId}/guardians/${linkId}`);
+}
+
+export function buildFamiliesListPath(query: Partial<ListFamiliesQuery>): string {
+  const params = new URLSearchParams();
+  if (query.page !== undefined) {
+    params.set('page', String(query.page));
+  }
+  if (query.pageSize !== undefined) {
+    params.set('pageSize', String(query.pageSize));
+  }
+  if (query.search !== undefined && query.search.trim().length > 0) {
+    params.set('search', query.search.trim());
+  }
+  const qs = params.toString();
+  return qs.length > 0 ? `/people/families?${qs}` : '/people/families';
+}
+
+export function getPersonFamily(
+  apiClient: ApiClient,
+  personId: string,
+): Promise<PersonFamilyDetailResponseDto> {
+  return apiClient.get(`/people/${personId}/family`, PersonFamilyDetailResponseSchema);
+}
+
+export function listFamilies(
+  apiClient: ApiClient,
+  query: Partial<ListFamiliesQuery> = {},
+): Promise<PaginatedFamiliesResponse> {
+  return apiClient.get(buildFamiliesListPath(query), PaginatedFamiliesResponseSchema);
+}
+
+export function createFamily(apiClient: ApiClient, input: CreateFamilyInput): Promise<FamilyDto> {
+  return apiClient.post('/people/families', input, FamilyDtoSchema);
+}
+
+export function updateFamily(
+  apiClient: ApiClient,
+  familyId: string,
+  input: UpdateFamilyInput,
+): Promise<FamilyDto> {
+  return apiClient.patch(`/people/families/${familyId}`, input, FamilyDtoSchema);
+}
+
+export function deleteFamily(apiClient: ApiClient, familyId: string): Promise<void> {
+  return apiClient.delete(`/people/families/${familyId}`);
+}
+
+export function addFamilyMember(
+  apiClient: ApiClient,
+  familyId: string,
+  input: AddFamilyMemberInput,
+): Promise<FamilyDto> {
+  return apiClient.post(`/people/families/${familyId}/members`, input, FamilyDtoSchema);
+}
+
+export function updateFamilyMember(
+  apiClient: ApiClient,
+  familyId: string,
+  personId: string,
+  input: UpdateFamilyMemberInput,
+): Promise<FamilyDto> {
+  return apiClient.patch(
+    `/people/families/${familyId}/members/${personId}`,
+    input,
+    FamilyDtoSchema,
+  );
+}
+
+export function removeFamilyMember(
+  apiClient: ApiClient,
+  familyId: string,
+  personId: string,
+): Promise<void> {
+  return apiClient.delete(`/people/families/${familyId}/members/${personId}`);
 }

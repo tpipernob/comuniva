@@ -1,7 +1,7 @@
-# Capability Map: Comuniva — V1 (Louvor) & V2 (Ministério Infantil + Holyrics)
+# Capability Map: Comuniva — V1 (Louvor), V2 (Infantil + Holyrics) & V3 (Membros e Famílias)
 
-Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20)  
-Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Pager V1](../docs/ideas/comuniva-v1-louvor.md) · [Intenção V2](../docs/intent/comuniva-v2-kids-holyrics.md)
+Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20) · V3 Aprovada (2026-12-25)  
+Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Pager V1](../docs/ideas/comuniva-v1-louvor.md) · [Intenção V2](../docs/intent/comuniva-v2-kids-holyrics.md) · [Intenção V3](../docs/intent/comuniva-v3-members.md)
 
 ## Módulos da V1 (Ministério de Louvor — Concluída)
 
@@ -21,11 +21,19 @@ Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Page
 | `kids-checkin`                        | Equipe e papéis do infantil (`LEADER`, `VOLUNTEER`), perfil complementar da criança (alergias, cuidados médicos, observações internas), salas configuráveis por igreja e faixa etária, sessões de check-in/check-out por culto (cadastrados + visitantes sem login), código único do culto + envio gratuito via `wa.me`/cópia, histórico básico de presença, política de privacidade configurável por `ADMIN`, fila de avisos e tela web **Central de Avisos** | `people`, `people-family` | [SPEC-kids-checkin.md](./SPEC-kids-checkin.md)                                        |
 | `holyrics-bridge`                     | Pareamento seguro por token de dispositivo (`ADMIN`), endpoints de consumo/confirmação de avisos pendentes (outbound HTTPS sem abrir porta no roteador) + heartbeat de status no Comuniva, e micro-agente local leve para Windows (`apps/holyrics-bridge`) integrado à API Local gratuita do Holyrics (`localhost`)                                                                                                                                            | `kids-checkin`            | [SPEC-holyrics-bridge.md](./SPEC-holyrics-bridge.md)                                  |
 
+## Módulos da V3 (Gestão Completa de Membros e Famílias — Mapa Aprovado)
+
+| Module id                              | Responsabilidade                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Depende de                                                 | Especificação                                                                              |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `people-members` _(delta em `people`)_ | Evolução aditiva de `people`: situação na igreja (`VISITOR`/`ATTENDEE`/`MEMBER`, sincronizada com `affiliation`), estado civil, batismo (`isBaptized`/`baptismDate`), data de entrada, endereço estruturado, contato de emergência, núcleo familiar completo (`families` + `family_members` com cônjuge e agrupamento familiar integrado a `person_guardians`), edição híbrida em `/profile` e `/people`, e filtros combináveis (incluindo aniversariantes do mês) | `people`                                                   | [SPEC-people-members.md](./SPEC-people-members.md)                                         |
+| `members-overview`                     | Camada transversal de leitura 360º e relatórios operacionais acima dos ministérios (sem ciclo em `people`): ficha consolidada do membro (dados pessoais + família + participação em `worship-team` e `kids-checkin`), resumo numérico da membresia, filtro por ministério (incluindo "sem ministério") e exportação simples (CSV filtrado + cópia de aniversariantes/listas para WhatsApp)                                                                         | `people`, `people-members`, `worship-team`, `kids-checkin` | [SPEC-members-overview.md](./SPEC-members-overview.md) _(a redigir após `people-members`)_ |
+
 ## Ordem de Construção
 
 ```text
 V1: identity → people → worship-team → worship-scheduling → worship-repertoire
 V2: people → people-family (delta) → kids-checkin → holyrics-bridge
+V3: people → people-members (delta) → members-overview (consome também fachadas read-only de worship-team e kids-checkin)
 ```
 
 ## Regras de Fronteira
@@ -35,9 +43,10 @@ V2: people → people-family (delta) → kids-checkin → holyrics-bridge
 - **Um módulo por ciclo:** Cada módulo segue `Specify → Plan → Tasks → Implement` na ordem do mapa antes de passar ao seguinte.
 - **Evoluções aditivas por Delta Spec:** Mudanças em módulos já entregues (como `people-family` sobre `people`) usam uma delta spec própria e são incorporadas à spec original após a entrega.
 
-## Capacidades Postergadas (Backlog V3+)
+## Capacidades Postergadas (Backlog V4+)
 
-- `members-full` — Gestão completa de membros (células, discipulado, financeiro, relatórios gerais), estendendo `people` + `people-family`.
+- `finance` — Gestão financeira da igreja (dízimos, ofertas, despesas, auditoria e prestação de contas), em módulo independente.
+- `small-groups-discipleship` — Gestão de grupos caseiros/células e trilho de discipulado (quando virar necessidade operacional).
 - `other-ministries` — Generalização do motor de escalas para outros ministérios além do louvor (incluindo escala de voluntários do infantil).
 - `chord-editor` — Editor/transpositor próprio de cifras caso links externos deixem de atender.
 - `mobile-app` — Aplicativos nativos iOS/Android em `apps/mobile` consumindo `/api/v1`.

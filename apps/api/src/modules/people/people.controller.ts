@@ -12,24 +12,33 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
+  AddFamilyMemberSchema,
   ChurchRole,
+  CreateFamilySchema,
   CreateMyDependentSchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
   CreatePersonSchema,
   LinkableUsersQuerySchema,
+  ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
+  UpdateFamilyMemberSchema,
+  UpdateFamilySchema,
   UpdateMyDependentSchema,
   UpdateMyPersonProfileSchema,
   UpdatePersonGuardianSchema,
   UpdatePersonSchema,
   UuidParamSchema,
+  type AddFamilyMemberInput,
+  type CreateFamilyInput,
   type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
+  type FamilyDto,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
+  type ListFamiliesQuery,
   type ListPeopleQuery,
   type MyDependentDto,
   type MyDependentsResponseDto,
@@ -37,8 +46,11 @@ import {
   type MyPersonResponseDto,
   type PaginatedResponse,
   type PersonDto,
+  type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type UpdateFamilyInput,
+  type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
   type UpdateMyPersonProfileInput,
   type UpdatePersonGuardianInput,
@@ -159,6 +171,118 @@ export class PeopleController {
     return this.peopleService.listLinkableUsers(churchId, query);
   }
 
+  @Get('families')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({ summary: 'Lista paginada de núcleos familiares da igreja (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 200, description: 'Famílias listadas com sucesso' })
+  @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  async listFamilies(
+    @ChurchId() churchId: string,
+    @Query(new ZodValidationPipe(ListFamiliesQuerySchema)) query: ListFamiliesQuery,
+  ): Promise<PaginatedResponse<FamilyDto>> {
+    return this.peopleService.listFamilies(churchId, query);
+  }
+
+  @Post('families')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Cria um novo núcleo familiar na igreja (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 201, description: 'Família criada com sucesso' })
+  @ApiResponse({ status: 404, description: 'Pessoa não encontrada nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Pessoa já em outra família ou limite de cônjuges' })
+  @ApiResponse({ status: 422, description: 'Dados de entrada inválidos' })
+  async createFamily(
+    @ChurchId() churchId: string,
+    @Body(new ZodValidationPipe(CreateFamilySchema)) input: CreateFamilyInput,
+  ): Promise<FamilyDto> {
+    return this.peopleService.createFamily(churchId, input);
+  }
+
+  @Get('families/:familyId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({ summary: 'Retorna detalhes de um núcleo familiar (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 200, description: 'Família encontrada' })
+  @ApiResponse({ status: 404, description: 'Família não encontrada nesta igreja' })
+  async getFamilyById(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+  ): Promise<FamilyDto> {
+    return this.peopleService.getFamilyById(churchId, familyId);
+  }
+
+  @Patch('families/:familyId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({ summary: 'Atualiza nome ou observações de uma família (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 200, description: 'Família atualizada com sucesso' })
+  @ApiResponse({ status: 404, description: 'Família não encontrada nesta igreja' })
+  async updateFamily(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+    @Body(new ZodValidationPipe(UpdateFamilySchema)) input: UpdateFamilyInput,
+  ): Promise<FamilyDto> {
+    return this.peopleService.updateFamily(churchId, familyId, input);
+  }
+
+  @Delete('families/:familyId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove um agrupamento familiar sem apagar pessoas (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 204, description: 'Família removida com sucesso' })
+  @ApiResponse({ status: 404, description: 'Família não encontrada nesta igreja' })
+  async deleteFamily(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+  ): Promise<void> {
+    return this.peopleService.deleteFamily(churchId, familyId);
+  }
+
+  @Post('families/:familyId/members')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Adiciona integrante a uma família (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 201, description: 'Integrante adicionado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Família ou pessoa não encontrada' })
+  @ApiResponse({ status: 409, description: 'Pessoa já em família ou limite de cônjuges' })
+  async addFamilyMember(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+    @Body(new ZodValidationPipe(AddFamilyMemberSchema)) input: AddFamilyMemberInput,
+  ): Promise<FamilyDto> {
+    return this.peopleService.addFamilyMember(churchId, familyId, input);
+  }
+
+  @Patch('families/:familyId/members/:personId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({ summary: 'Atualiza o papel de um integrante na família (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 200, description: 'Papel atualizado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Família ou integrante não encontrado' })
+  @ApiResponse({ status: 409, description: 'Limite de cônjuges atingido' })
+  async updateFamilyMember(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+    @Param('personId', new ZodValidationPipe(UuidParamSchema)) personId: string,
+    @Body(new ZodValidationPipe(UpdateFamilyMemberSchema)) input: UpdateFamilyMemberInput,
+  ): Promise<FamilyDto> {
+    return this.peopleService.updateFamilyMember(churchId, familyId, personId, input);
+  }
+
+  @Delete('families/:familyId/members/:personId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove integrante da família sem apagar pessoa (ADMIN ou LEADER)' })
+  @ApiResponse({ status: 204, description: 'Integrante removido com sucesso' })
+  @ApiResponse({ status: 404, description: 'Integrante não encontrado nesta família' })
+  async removeFamilyMember(
+    @ChurchId() churchId: string,
+    @Param('familyId', new ZodValidationPipe(UuidParamSchema)) familyId: string,
+    @Param('personId', new ZodValidationPipe(UuidParamSchema)) personId: string,
+  ): Promise<void> {
+    return this.peopleService.removeFamilyMember(churchId, familyId, personId);
+  }
+
   @Get()
   @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
   @ApiOperation({ summary: 'Lista paginada de pessoas da igreja atual (ADMIN ou LEADER)' })
@@ -188,6 +312,21 @@ export class PeopleController {
     @Body(new ZodValidationPipe(CreatePersonSchema)) input: CreatePersonInput,
   ): Promise<PersonDto> {
     return this.peopleService.create(churchId, input);
+  }
+
+  @Get(':id/family')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @ApiOperation({
+    summary:
+      'Retorna núcleo familiar, responsáveis e dependentes de uma pessoa em uma chamada (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 200, description: 'Visão familiar retornada com sucesso' })
+  @ApiResponse({ status: 404, description: 'Pessoa não encontrada nesta igreja' })
+  async getPersonFamily(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+  ): Promise<PersonFamilyDetailResponseDto> {
+    return this.peopleService.getPersonFamily(churchId, id);
   }
 
   @Get(':id/guardians')

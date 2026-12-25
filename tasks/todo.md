@@ -1,31 +1,29 @@
-# Todo: Holyrics Local Bridge & Projector Integration (`holyrics-bridge`)
+# Todo: People Membership Profile & Complete Families (`people-members`) — V3
 
-- [x] Step 1: Escrever `tasks/plan.md` e `tasks/todo.md`
-- [x] Step 2: Contratos compartilhados em `packages/shared` (`holyrics-bridge.ts`, `index.ts`, `holyrics-bridge.spec.ts`)
-  - [x] Enums & constantes (`HolyricsTargetStatus`, `HolyricsTestAlertStatus`, `HolyricsBridgeConnectionState`, `HolyricsBridgeAlertKind`, janelas e TTLs)
-  - [x] Helper puro `computeBridgeConnectionState`
-  - [x] Schemas Zod & DTOs (nunca expondo `tokenHash`/`plainToken` nas listagens/status)
+- [x] Step 1: Contratos compartilhados em `packages/shared` (`people.ts`, `people.spec.ts`)
+  - [x] Enums `PersonMembershipStatus`, `PersonMaritalStatus`, `FamilyMemberRole` + schemas Zod
+  - [x] Validadores `CalendarDateSchema`, `BrazilianStateSchema` (27 UFs), `ZipCodeSchema`
+  - [x] DTOs de endereço, núcleo familiar (`FamilyDto`, `FamilyMemberDto`, `PersonFamilyDetailResponseDto`) e `PeopleOverviewCountsDto`
+  - [x] Estender `PersonDto`, `MyPersonProfileDto`, `CreatePersonSchema`, `UpdatePersonSchema`, `CreateMyPersonProfileSchema`, `UpdateMyPersonProfileSchema` e `ListPeopleQuerySchema`
   - [x] Testes unitários + build `@comuniva/shared`
-- [x] Step 3: Schema Prisma e migration aditiva com RLS
-  - [x] Adicionar enums/modelos `HolyricsBridge` e `HolyricsBridgeTestAlert` + relações inversas em `Church`/`User`
-  - [x] Criar migration `20261220163000_add_holyrics_bridge_module/migration.sql` com CHECKs e RLS
+- [x] Step 2: Schema Prisma e migration aditiva com RLS e backfill
+  - [x] Adicionar enums, novas colunas/índices em `Person` (`membershipStatus`, `birthMonth`, marcos, endereço, emergência) e models `Family` / `FamilyMember`
+  - [x] Criar migration `add_people_members_delta` com backfill conservador (`CHURCH → ATTENDEE`), `birth_month`, `CHECK`s imutáveis e `ENABLE ROW LEVEL SECURITY` em `families` e `family_members`
   - [x] Executar `prisma:generate` e `prisma:migrate:deploy`
-- [x] Step 4: Módulo backend `apps/api/src/modules/holyrics-bridge`
-  - [x] Tornar `KidsCheckinService.markAlertDisplayedByBridge` idempotente
-  - [x] Criar `bridge-context.decorator.ts`, `bridge-token.guard.ts`, `holyrics-bridge.service.ts`, `holyrics-bridge.controller.ts`, `holyrics-bridge.module.ts`
-  - [x] Registrar `HolyricsBridgeModule` em `AppModule`
-  - [x] Testes unitários (controller + service, ≥ 80% cov) e `test/holyrics-bridge.e2e-spec.ts`
-- [x] Step 5: Micro-agente local Windows `apps/holyrics-bridge`
-  - [x] Scaffold (`package.json`, `tsconfig.json`, `tsup.config.ts`, `vitest.config.ts`, `.env.example`, `README.md`, `scripts/start-bridge.bat`)
-  - [x] Implementar `config.ts`, `holyrics-client.ts`, `comuniva-client.ts`, `bridge-runner.ts`, `index.ts`
-  - [x] Testes Vitest (`holyrics-client.spec.ts`, `bridge-runner.spec.ts`)
-  - [x] Linkar workspace (`pnpm install --offline`), build, test, typecheck e lint
-- [x] Step 6: Interface web `apps/web/src/features/kids`
-  - [x] Criar `holyrics-bridge-api.ts` e `holyrics-bridge-hooks.ts`
-  - [x] Criar `holyrics-status-banner.tsx` e integrar em `kids-alerts-page.tsx`
-  - [x] Criar `holyrics-bridge-section.tsx` e integrar em `kids-page.tsx` (aba Configuração, `ADMIN`)
-  - [x] Testes RTL (`holyrics-bridge-section.spec.tsx`, atualizar `kids-alerts-page.spec.tsx` e `kids-page.spec.tsx`)
-- [x] Step 7: Verificação final e commit
-  - [x] Formatar arquivos tocados (`prettier --write` / `--check`)
-  - [x] Passar `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `test:cov` (≥ 80% em `holyrics-bridge`, `kids-checkin`, `people`), `test:e2e` (8/8)
-  - [x] Marcar todos os itens `[x]` e commitar na branch `feat/v2-kids-holyrics` (sem push)
+- [x] Step 3: Módulo backend `apps/api/src/modules/people` + fachada para `members-overview`
+  - [x] Sincronização `affiliation ↔ membershipStatus`, consistência `isBaptized ↔ baptismDate`, `birthMonth` automático e validação de datas não futuras
+  - [x] Edição híbrida em `/people/me` (bloqueando `membershipStatus`, `affiliation`, `joinedChurchAt`, `notes`, `isActive`, `userId`) + resumo read-only de `family`
+  - [x] Rotas `/families*` (antes de `/:id`) com máx. 1 família por pessoa e máx. 2 `SPOUSE` + `GET /:id/family` em 1 chamada
+  - [x] Busca incluindo `phone` + filtros combináveis (`membershipStatus`, `maritalStatus`, `isBaptized`, `birthMonth`, `hasFamily`)
+  - [x] Métodos de fachada read-only (`listPeopleForOverview`, `getPersonFullDetailForOverview`, `getMembershipCountsForOverview`)
+  - [x] Testes unitários (≥ 80% cov em `people`) e `test/people-members.e2e-spec.ts`
+- [x] Step 4: Interface web `apps/web/src/features/people` com ViaCEP
+  - [x] Criar `viacep.ts` e `viacep.spec.ts` (validação Zod, `AbortController` ~4s, normalização CEP/UF, fallback manual)
+  - [x] Atualizar `people-api.ts`, `people-hooks.ts` e `people-helpers.ts`
+  - [x] Atualizar `/people` com subabas **Pessoas | Famílias** (`families-tab.tsx`), filtros combináveis, seções em `person-form-sheet.tsx` e `person-family-sheet.tsx`
+  - [x] Atualizar `/profile` com seções _Dados pessoais_, _Endereço_ (ViaCEP), _Contato de emergência_ e cards read-only _Situação na igreja_ e _Meu Núcleo Familiar_
+  - [x] Testes RTL (`people-page.spec.tsx`, `my-profile-page.spec.tsx`)
+- [x] Step 5: Verificação final integrada
+  - [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm perf:budget`
+  - [x] `pnpm test`, `pnpm --filter @comuniva/api test:cov` (≥ 80% em `people`) e `pnpm --filter @comuniva/api test:e2e`
+  - [x] Marcar todos os itens `[x]` e reportar resultado

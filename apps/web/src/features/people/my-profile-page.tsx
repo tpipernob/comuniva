@@ -1,11 +1,13 @@
 import {
   CreateMyPersonProfileSchema,
   PersonGender,
+  PersonMaritalStatus,
   UpdateMyPersonProfileSchema,
+  type BrazilianState,
   type MyDependentDto,
   type MyPersonProfileDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Cake, Plus, Users } from 'lucide-react';
+import { AlertTriangle, Cake, Home, Plus, ShieldCheck, Users } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -16,10 +18,14 @@ import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
 import { ChildCareSheet } from '@/features/kids/child-care-sheet';
 import { useMyChildrenCareQuery } from '@/features/kids/kids-hooks';
+import { AddressFieldsSection, type AddressFormValue } from './address-fields-section';
 import { DependentFormSheet } from './dependent-form-sheet';
 import {
+  PERSON_MARITAL_STATUS_LABELS,
   formatAgeLabel,
   formatBirthDatePtBr,
+  formatFamilyMemberRoleLabel,
+  formatMembershipStatusLabel,
   formatRelationshipLabel,
   getPeopleErrorMessage,
 } from './people-helpers';
@@ -37,6 +43,7 @@ interface ProfileFormProps {
   initialPhone: string;
   initialGender: '' | PersonGender;
   initialBirthDate: string;
+  initialPerson: MyPersonProfileDto | null;
   accountEmail: string;
   isInactive: boolean;
   onSuccessMessage: (message: string) => void;
@@ -49,6 +56,7 @@ function ProfileForm({
   initialPhone,
   initialGender,
   initialBirthDate,
+  initialPerson,
   accountEmail,
   isInactive,
   onSuccessMessage,
@@ -61,6 +69,32 @@ function ProfileForm({
   const [phone, setPhone] = useState(initialPhone);
   const [gender, setGender] = useState<'' | PersonGender>(initialGender);
   const [birthDate, setBirthDate] = useState(initialBirthDate);
+  const [maritalStatus, setMaritalStatus] = useState<'' | PersonMaritalStatus>(
+    initialPerson?.maritalStatus ?? '',
+  );
+  const [isBaptized, setIsBaptized] = useState<'unknown' | 'yes' | 'no'>(
+    initialPerson?.isBaptized === true
+      ? 'yes'
+      : initialPerson?.isBaptized === false
+        ? 'no'
+        : 'unknown',
+  );
+  const [baptismDate, setBaptismDate] = useState(initialPerson?.baptismDate ?? '');
+  const [address, setAddress] = useState<AddressFormValue>({
+    addressZipCode: initialPerson?.addressZipCode ?? '',
+    addressStreet: initialPerson?.addressStreet ?? '',
+    addressNumber: initialPerson?.addressNumber ?? '',
+    addressComplement: initialPerson?.addressComplement ?? '',
+    addressNeighborhood: initialPerson?.addressNeighborhood ?? '',
+    addressCity: initialPerson?.addressCity ?? '',
+    addressState: (initialPerson?.addressState ?? '') as '' | BrazilianState,
+  });
+  const [emergencyContactName, setEmergencyContactName] = useState(
+    initialPerson?.emergencyContactName ?? '',
+  );
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState(
+    initialPerson?.emergencyContactPhone ?? '',
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
@@ -73,14 +107,31 @@ function ProfileForm({
 
     setErrorMessage(null);
 
+    const normalizedIsBaptized = isBaptized === 'yes' ? true : isBaptized === 'no' ? false : null;
+    const normalizedBaptismDate = isBaptized === 'no' ? null : baptismDate || null;
+
+    const payload = {
+      fullName,
+      displayName,
+      phone,
+      gender: gender || null,
+      birthDate: birthDate || null,
+      maritalStatus: maritalStatus || null,
+      isBaptized: normalizedIsBaptized,
+      baptismDate: normalizedBaptismDate,
+      addressZipCode: address.addressZipCode || null,
+      addressStreet: address.addressStreet || null,
+      addressNumber: address.addressNumber || null,
+      addressComplement: address.addressComplement || null,
+      addressNeighborhood: address.addressNeighborhood || null,
+      addressCity: address.addressCity || null,
+      addressState: address.addressState || null,
+      emergencyContactName: emergencyContactName || null,
+      emergencyContactPhone: emergencyContactPhone || null,
+    };
+
     if (mode === 'create') {
-      const parsed = CreateMyPersonProfileSchema.safeParse({
-        fullName,
-        displayName,
-        phone,
-        gender: gender || null,
-        birthDate: birthDate || null,
-      });
+      const parsed = CreateMyPersonProfileSchema.safeParse(payload);
 
       if (!parsed.success) {
         const firstIssue = parsed.error.issues[0];
@@ -99,13 +150,7 @@ function ProfileForm({
       return;
     }
 
-    const parsed = UpdateMyPersonProfileSchema.safeParse({
-      fullName,
-      displayName,
-      phone,
-      gender: gender || null,
-      birthDate: birthDate || null,
-    });
+    const parsed = UpdateMyPersonProfileSchema.safeParse(payload);
 
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
@@ -214,6 +259,107 @@ function ProfileForm({
         </div>
       </div>
 
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="profile-marital-status" className="text-sm font-medium text-ink">
+            Estado civil
+          </label>
+          <select
+            id="profile-marital-status"
+            value={maritalStatus}
+            onChange={(event) => setMaritalStatus(event.target.value as '' | PersonMaritalStatus)}
+            disabled={isInactive || isSubmitting}
+            className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">Não informado</option>
+            {Object.values(PersonMaritalStatus).map((status) => (
+              <option key={status} value={status}>
+                {PERSON_MARITAL_STATUS_LABELS[status]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="profile-is-baptized" className="text-sm font-medium text-ink">
+            Batismo
+          </label>
+          <select
+            id="profile-is-baptized"
+            value={isBaptized}
+            onChange={(event) => {
+              const next = event.target.value as 'unknown' | 'yes' | 'no';
+              setIsBaptized(next);
+              if (next === 'no') {
+                setBaptismDate('');
+              }
+            }}
+            disabled={isInactive || isSubmitting}
+            className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="unknown">Não informado</option>
+            <option value="yes">Batizado(a)</option>
+            <option value="no">Não batizado(a)</option>
+          </select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="profile-baptism-date" className="text-sm font-medium text-ink">
+            Data de batismo
+          </label>
+          <Input
+            id="profile-baptism-date"
+            type="date"
+            value={baptismDate}
+            onChange={(event) => {
+              setBaptismDate(event.target.value);
+              if (event.target.value) {
+                setIsBaptized('yes');
+              }
+            }}
+            disabled={isInactive || isSubmitting || isBaptized === 'no'}
+          />
+        </div>
+      </div>
+
+      <AddressFieldsSection
+        idPrefix="profile"
+        value={address}
+        disabled={isInactive || isSubmitting}
+        onChange={setAddress}
+      />
+
+      <div className="space-y-3 rounded-lg border border-border bg-surface-muted/40 p-3.5">
+        <p className="text-sm font-medium text-ink">Contato de emergência</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="profile-emergency-name" className="text-sm font-medium text-ink">
+              Nome
+            </label>
+            <Input
+              id="profile-emergency-name"
+              value={emergencyContactName}
+              onChange={(event) => setEmergencyContactName(event.target.value)}
+              placeholder="Ex.: Maria Silva"
+              disabled={isInactive || isSubmitting}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="profile-emergency-phone" className="text-sm font-medium text-ink">
+              Telefone
+            </label>
+            <Input
+              id="profile-emergency-phone"
+              type="tel"
+              value={emergencyContactPhone}
+              onChange={(event) => setEmergencyContactPhone(event.target.value)}
+              placeholder="(11) 99999-0000"
+              disabled={isInactive || isSubmitting}
+            />
+          </div>
+        </div>
+      </div>
+
       <div className="flex justify-end pt-1">
         <Button type="submit" disabled={isInactive || isSubmitting}>
           {isSubmitting
@@ -231,7 +377,7 @@ function getFormKey(person: MyPersonProfileDto | null, fallbackName: string): st
   if (!person) {
     return `create-${fallbackName}`;
   }
-  return `edit-${person.id}-${person.fullName}-${person.displayName ?? ''}-${person.phone ?? ''}-${person.gender ?? ''}-${person.birthDate ?? ''}-${String(person.isActive)}`;
+  return `edit-${person.id}-${person.fullName}-${person.displayName ?? ''}-${person.phone ?? ''}-${person.gender ?? ''}-${person.birthDate ?? ''}-${person.maritalStatus ?? ''}-${String(person.isBaptized)}-${person.baptismDate ?? ''}-${person.addressZipCode ?? ''}-${String(person.isActive)}`;
 }
 
 export function MyProfilePage() {
@@ -323,6 +469,45 @@ export function MyProfilePage() {
               </Alert>
             ) : null}
 
+            {person ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5">
+                  <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
+                    <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                    <span>Situação na igreja (somente leitura)</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge variant="primary">
+                      {formatMembershipStatusLabel(person.membershipStatus)}
+                    </Badge>
+                    {person.joinedChurchAt ? (
+                      <span className="text-xs text-muted">
+                        Desde {formatBirthDatePtBr(person.joinedChurchAt)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                {person.family ? (
+                  <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5">
+                    <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
+                      <Home className="h-4 w-4 text-primary" aria-hidden="true" />
+                      <span>Meu Núcleo Familiar</span>
+                    </div>
+                    <p className="text-sm font-semibold text-ink">{person.family.name}</p>
+                    <p className="mt-0.5 text-xs text-muted">
+                      {person.family.members
+                        .map(
+                          (member) =>
+                            `${member.displayName ?? member.fullName} (${formatFamilyMemberRoleLabel(member.role)})`,
+                        )
+                        .join(' · ')}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
             <ProfileForm
               key={getFormKey(person, user.name)}
               mode={person ? 'edit' : 'create'}
@@ -331,6 +516,7 @@ export function MyProfilePage() {
               initialPhone={person?.phone ?? ''}
               initialGender={person?.gender ?? ''}
               initialBirthDate={person?.birthDate ?? ''}
+              initialPerson={person}
               accountEmail={person?.email ?? user.email}
               isInactive={isInactive}
               onSuccessMessage={(message) => setSuccessMessage(message)}

@@ -2,7 +2,10 @@ import {
   CreatePersonSchema,
   PersonAffiliation,
   PersonGender,
+  PersonMaritalStatus,
+  PersonMembershipStatus,
   UpdatePersonSchema,
+  type BrazilianState,
   type LinkableUserDto,
   type PersonDto,
   type UpdatePersonInput,
@@ -13,7 +16,12 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CHURCH_ROLE_LABELS } from '@/features/auth/auth-helpers';
-import { getPeopleErrorMessage } from './people-helpers';
+import { AddressFieldsSection, type AddressFormValue } from './address-fields-section';
+import {
+  PERSON_MARITAL_STATUS_LABELS,
+  PERSON_MEMBERSHIP_STATUS_LABELS,
+  getPeopleErrorMessage,
+} from './people-helpers';
 import {
   useCreatePersonMutation,
   useLinkableUsersQuery,
@@ -53,6 +61,35 @@ function InnerPersonForm({
   const [affiliation, setAffiliation] = useState<PersonAffiliation>(
     person?.affiliation ?? PersonAffiliation.CHURCH,
   );
+  const [membershipStatus, setMembershipStatus] = useState<PersonMembershipStatus>(
+    person?.membershipStatus ??
+      (person?.affiliation === PersonAffiliation.VISITOR
+        ? PersonMembershipStatus.VISITOR
+        : PersonMembershipStatus.ATTENDEE),
+  );
+  const [maritalStatus, setMaritalStatus] = useState<'' | PersonMaritalStatus>(
+    person?.maritalStatus ?? '',
+  );
+  const [isBaptized, setIsBaptized] = useState<'unknown' | 'yes' | 'no'>(
+    person?.isBaptized === true ? 'yes' : person?.isBaptized === false ? 'no' : 'unknown',
+  );
+  const [baptismDate, setBaptismDate] = useState(person?.baptismDate ?? '');
+  const [joinedChurchAt, setJoinedChurchAt] = useState(person?.joinedChurchAt ?? '');
+  const [address, setAddress] = useState<AddressFormValue>({
+    addressZipCode: person?.addressZipCode ?? '',
+    addressStreet: person?.addressStreet ?? '',
+    addressNumber: person?.addressNumber ?? '',
+    addressComplement: person?.addressComplement ?? '',
+    addressNeighborhood: person?.addressNeighborhood ?? '',
+    addressCity: person?.addressCity ?? '',
+    addressState: (person?.addressState ?? '') as '' | BrazilianState,
+  });
+  const [emergencyContactName, setEmergencyContactName] = useState(
+    person?.emergencyContactName ?? '',
+  );
+  const [emergencyContactPhone, setEmergencyContactPhone] = useState(
+    person?.emergencyContactPhone ?? '',
+  );
   const [email, setEmail] = useState(person?.email ?? '');
   const [phone, setPhone] = useState(person?.phone ?? '');
   const [userId, setUserId] = useState(person?.userId ?? '');
@@ -78,6 +115,9 @@ function InnerPersonForm({
     event.preventDefault();
     setErrorMessage(null);
 
+    const normalizedIsBaptized = isBaptized === 'yes' ? true : isBaptized === 'no' ? false : null;
+    const normalizedBaptismDate = isBaptized === 'no' ? null : baptismDate || null;
+
     if (!isEditing) {
       const parsed = CreatePersonSchema.safeParse({
         fullName,
@@ -85,6 +125,20 @@ function InnerPersonForm({
         gender: gender || null,
         birthDate: birthDate || null,
         affiliation,
+        membershipStatus,
+        maritalStatus: maritalStatus || null,
+        isBaptized: normalizedIsBaptized,
+        baptismDate: normalizedBaptismDate,
+        joinedChurchAt: joinedChurchAt || null,
+        addressZipCode: address.addressZipCode || null,
+        addressStreet: address.addressStreet || null,
+        addressNumber: address.addressNumber || null,
+        addressComplement: address.addressComplement || null,
+        addressNeighborhood: address.addressNeighborhood || null,
+        addressCity: address.addressCity || null,
+        addressState: address.addressState || null,
+        emergencyContactName: emergencyContactName || null,
+        emergencyContactPhone: emergencyContactPhone || null,
         email,
         phone,
         notes,
@@ -119,6 +173,20 @@ function InnerPersonForm({
       gender: gender || null,
       birthDate: birthDate || null,
       affiliation,
+      membershipStatus,
+      maritalStatus: maritalStatus || null,
+      isBaptized: normalizedIsBaptized,
+      baptismDate: normalizedBaptismDate,
+      joinedChurchAt: joinedChurchAt || null,
+      addressZipCode: address.addressZipCode || null,
+      addressStreet: address.addressStreet || null,
+      addressNumber: address.addressNumber || null,
+      addressComplement: address.addressComplement || null,
+      addressNeighborhood: address.addressNeighborhood || null,
+      addressCity: address.addressCity || null,
+      addressState: address.addressState || null,
+      emergencyContactName: emergencyContactName || null,
+      emergencyContactPhone: emergencyContactPhone || null,
       email,
       phone,
       notes,
@@ -214,18 +282,146 @@ function InnerPersonForm({
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="person-affiliation" className="text-sm font-medium text-ink">
-            Vínculo com a igreja
+            Situação na igreja
           </label>
           <select
             id="person-affiliation"
-            value={affiliation}
-            onChange={(event) => setAffiliation(event.target.value as PersonAffiliation)}
+            value={membershipStatus}
+            onChange={(event) => {
+              const nextStatus = event.target.value as PersonMembershipStatus;
+              setMembershipStatus(nextStatus);
+              setAffiliation(
+                nextStatus === PersonMembershipStatus.VISITOR
+                  ? PersonAffiliation.VISITOR
+                  : PersonAffiliation.CHURCH,
+              );
+            }}
             disabled={isSubmitting}
             className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <option value={PersonAffiliation.CHURCH}>Da igreja</option>
-            <option value={PersonAffiliation.VISITOR}>Visitante</option>
+            {Object.values(PersonMembershipStatus).map((status) => (
+              <option key={status} value={status}>
+                {PERSON_MEMBERSHIP_STATUS_LABELS[status]}
+              </option>
+            ))}
           </select>
+        </div>
+      </div>
+
+      <div className="space-y-3 rounded-lg border border-border bg-surface-muted/40 p-3.5">
+        <p className="text-sm font-medium text-ink">Membresia & Marcos</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-marital-status" className="text-sm font-medium text-ink">
+              Estado civil
+            </label>
+            <select
+              id="person-marital-status"
+              value={maritalStatus}
+              onChange={(event) => setMaritalStatus(event.target.value as '' | PersonMaritalStatus)}
+              disabled={isSubmitting}
+              className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">Não informado</option>
+              {Object.values(PersonMaritalStatus).map((status) => (
+                <option key={status} value={status}>
+                  {PERSON_MARITAL_STATUS_LABELS[status]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-joined-church-at" className="text-sm font-medium text-ink">
+              Data de entrada
+            </label>
+            <Input
+              id="person-joined-church-at"
+              type="date"
+              value={joinedChurchAt}
+              onChange={(event) => setJoinedChurchAt(event.target.value)}
+              disabled={isSubmitting}
+            />
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-is-baptized" className="text-sm font-medium text-ink">
+              Batismo
+            </label>
+            <select
+              id="person-is-baptized"
+              value={isBaptized}
+              onChange={(event) => {
+                const next = event.target.value as 'unknown' | 'yes' | 'no';
+                setIsBaptized(next);
+                if (next === 'no') {
+                  setBaptismDate('');
+                }
+              }}
+              disabled={isSubmitting}
+              className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="unknown">Não informado</option>
+              <option value="yes">Batizado(a)</option>
+              <option value="no">Não batizado(a)</option>
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-baptism-date" className="text-sm font-medium text-ink">
+              Data de batismo
+            </label>
+            <Input
+              id="person-baptism-date"
+              type="date"
+              value={baptismDate}
+              onChange={(event) => {
+                setBaptismDate(event.target.value);
+                if (event.target.value) {
+                  setIsBaptized('yes');
+                }
+              }}
+              disabled={isSubmitting || isBaptized === 'no'}
+            />
+          </div>
+        </div>
+      </div>
+
+      <AddressFieldsSection
+        idPrefix="person"
+        value={address}
+        disabled={isSubmitting}
+        onChange={setAddress}
+      />
+
+      <div className="space-y-3 rounded-lg border border-border bg-surface-muted/40 p-3.5">
+        <p className="text-sm font-medium text-ink">Contato de emergência</p>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-emergency-name" className="text-sm font-medium text-ink">
+              Nome
+            </label>
+            <Input
+              id="person-emergency-name"
+              value={emergencyContactName}
+              onChange={(event) => setEmergencyContactName(event.target.value)}
+              placeholder="Ex.: Maria Silva"
+              disabled={isSubmitting}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="person-emergency-phone" className="text-sm font-medium text-ink">
+              Telefone
+            </label>
+            <Input
+              id="person-emergency-phone"
+              type="tel"
+              value={emergencyContactPhone}
+              onChange={(event) => setEmergencyContactPhone(event.target.value)}
+              placeholder="(11) 99999-0000"
+              disabled={isSubmitting}
+            />
+          </div>
         </div>
       </div>
 

@@ -1,10 +1,15 @@
 import type {
+  AddFamilyMemberInput,
+  CreateFamilyInput,
   CreateMyDependentInput,
   CreateMyPersonProfileInput,
   CreatePersonGuardianInput,
   CreatePersonInput,
   LinkableUsersQuery,
+  ListFamiliesQuery,
   ListPeopleQuery,
+  UpdateFamilyInput,
+  UpdateFamilyMemberInput,
   UpdateMyDependentInput,
   UpdateMyPersonProfileInput,
   UpdatePersonGuardianInput,
@@ -13,16 +18,24 @@ import type {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
 import {
+  addFamilyMember,
+  createFamily,
   createMyDependent,
   createMyProfile,
   createPerson,
+  deleteFamily,
   getMyProfile,
+  getPersonFamily,
   linkPersonGuardian,
+  listFamilies,
   listLinkableUsers,
   listMyDependents,
   listPeople,
   listPersonGuardians,
+  removeFamilyMember,
   unlinkPersonGuardian,
+  updateFamily,
+  updateFamilyMember,
   updateMyDependent,
   updateMyProfile,
   updatePerson,
@@ -38,6 +51,9 @@ export const peopleKeys = {
   me: () => [...peopleKeys.all, 'me'] as const,
   myDependents: () => [...peopleKeys.all, 'me', 'dependents'] as const,
   guardians: (personId: string) => [...peopleKeys.all, 'guardians', personId] as const,
+  personFamily: (personId: string) => [...peopleKeys.all, 'family', personId] as const,
+  families: () => [...peopleKeys.all, 'families'] as const,
+  familiesList: (query: Partial<ListFamiliesQuery>) => [...peopleKeys.families(), query] as const,
 };
 
 export function usePeopleListQuery(query: Partial<ListPeopleQuery>, enabled = true) {
@@ -220,6 +236,107 @@ export function useUnlinkPersonGuardianMutation() {
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
       ]);
+    },
+  });
+}
+
+export function usePersonFamilyQuery(personId: string | null, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.personFamily(personId ?? ''),
+    queryFn: () => getPersonFamily(apiClient, personId!),
+    enabled: enabled && personId !== null,
+  });
+}
+
+export function useFamiliesListQuery(query: Partial<ListFamiliesQuery> = {}, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.familiesList(query),
+    queryFn: () => listFamilies(apiClient, query),
+    enabled,
+  });
+}
+
+export function useCreateFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreateFamilyInput) => createFamily(apiClient, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useUpdateFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ familyId, input }: { familyId: string; input: UpdateFamilyInput }) =>
+      updateFamily(apiClient, familyId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useDeleteFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (familyId: string) => deleteFamily(apiClient, familyId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useAddFamilyMemberMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ familyId, input }: { familyId: string; input: AddFamilyMemberInput }) =>
+      addFamilyMember(apiClient, familyId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useUpdateFamilyMemberMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      familyId,
+      personId,
+      input,
+    }: {
+      familyId: string;
+      personId: string;
+      input: UpdateFamilyMemberInput;
+    }) => updateFamilyMember(apiClient, familyId, personId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    },
+  });
+}
+
+export function useRemoveFamilyMemberMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ familyId, personId }: { familyId: string; personId: string }) =>
+      removeFamilyMember(apiClient, familyId, personId),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
     },
   });
 }

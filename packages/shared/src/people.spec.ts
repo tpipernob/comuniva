@@ -1,27 +1,41 @@
 import { describe, expect, it } from 'vitest';
 import {
   BirthDateSchema,
+  BrazilianStateSchema,
+  CalendarDateSchema,
+  CreateFamilySchema,
   CreateMyDependentSchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
   CreatePersonSchema,
+  FamilyDtoSchema,
+  FamilyMemberRole,
   GuardianRelationship,
   LinkableUsersQuerySchema,
+  ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
   MyDependentDtoSchema,
   MyDependentGuardianDtoSchema,
   MyPersonProfileDtoSchema,
+  PeopleOverviewCountsDtoSchema,
   PersonAffiliation,
   PersonDtoSchema,
   PersonGender,
   PersonGuardianSummarySchema,
+  PersonMaritalStatus,
+  PersonMembershipStatus,
   PersonSummarySchema,
+  UpdateFamilyMemberSchema,
+  UpdateFamilySchema,
   UpdateMyDependentSchema,
   UpdateMyPersonProfileSchema,
   UpdatePersonGuardianSchema,
   UpdatePersonSchema,
   UuidParamSchema,
+  ZipCodeSchema,
   calculateAgeInYears,
+  extractBirthMonth,
+  formatBrazilianZipCode,
   isBirthDateNotInFuture,
   isLikelySamePersonName,
   normalizePersonNameForMatch,
@@ -203,6 +217,20 @@ describe('Person DTO schemas', () => {
       gender: PersonGender.FEMALE,
       birthDate: '1994-05-12',
       affiliation: PersonAffiliation.CHURCH,
+      membershipStatus: PersonMembershipStatus.MEMBER,
+      maritalStatus: PersonMaritalStatus.MARRIED,
+      isBaptized: true,
+      baptismDate: '2012-08-20',
+      joinedChurchAt: '2015-01-10',
+      addressZipCode: '01001-000',
+      addressStreet: 'Praça da Sé',
+      addressNumber: '100',
+      addressComplement: 'Apto 2',
+      addressNeighborhood: 'Sé',
+      addressCity: 'São Paulo',
+      addressState: 'SP',
+      emergencyContactName: 'João Silva',
+      emergencyContactPhone: '(11) 98888-7777',
       email: 'nanda@igreja.com',
       phone: '(11) 99999-0000',
       notes: 'Nota privada da liderança',
@@ -214,12 +242,19 @@ describe('Person DTO schemas', () => {
         avatarUrl: null,
         isActive: true,
       },
+      family: {
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        name: 'Família Silva',
+        role: FamilyMemberRole.SPOUSE,
+      },
       createdAt: '2026-12-17T16:00:00.000Z',
       updatedAt: '2026-12-17T16:00:00.000Z',
     });
     expect(person.notes).toBe('Nota privada da liderança');
     expect(person.birthDate).toBe('1994-05-12');
     expect(person.affiliation).toBe(PersonAffiliation.CHURCH);
+    expect(person.membershipStatus).toBe(PersonMembershipStatus.MEMBER);
+    expect(person.family?.name).toBe('Família Silva');
 
     const myProfile = MyPersonProfileDtoSchema.parse({
       id: person.id,
@@ -230,9 +265,36 @@ describe('Person DTO schemas', () => {
       gender: person.gender,
       birthDate: person.birthDate,
       affiliation: person.affiliation,
+      membershipStatus: person.membershipStatus,
+      maritalStatus: person.maritalStatus,
+      isBaptized: person.isBaptized,
+      baptismDate: person.baptismDate,
+      joinedChurchAt: person.joinedChurchAt,
+      addressZipCode: person.addressZipCode,
+      addressStreet: person.addressStreet,
+      addressNumber: person.addressNumber,
+      addressComplement: person.addressComplement,
+      addressNeighborhood: person.addressNeighborhood,
+      addressCity: person.addressCity,
+      addressState: person.addressState,
+      emergencyContactName: person.emergencyContactName,
+      emergencyContactPhone: person.emergencyContactPhone,
       email: person.email,
       phone: person.phone,
       isActive: person.isActive,
+      family: {
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        name: 'Família Silva',
+        myRole: FamilyMemberRole.SPOUSE,
+        members: [
+          {
+            personId: person.id,
+            fullName: person.fullName,
+            displayName: person.displayName,
+            role: FamilyMemberRole.SPOUSE,
+          },
+        ],
+      },
       notes: 'não deve vazar',
     });
     expect('notes' in myProfile).toBe(false);
@@ -416,5 +478,153 @@ describe('people-family helpers and schemas', () => {
       affiliation: PersonAffiliation.CHURCH,
     });
     expect(updated).toEqual({ affiliation: PersonAffiliation.CHURCH });
+  });
+});
+
+describe('people-members (V3) helpers and schemas', () => {
+  it('validates CalendarDateSchema, BrazilianStateSchema, ZipCodeSchema and extractBirthMonth', () => {
+    expect(CalendarDateSchema.parse(' 2015-03-10 ')).toBe('2015-03-10');
+    expect(CalendarDateSchema.safeParse('1899-12-31').success).toBe(false);
+    expect(CalendarDateSchema.safeParse('2026-02-30').success).toBe(false);
+
+    expect(BrazilianStateSchema.parse(' sp ')).toBe('SP');
+    expect(BrazilianStateSchema.safeParse('XX').success).toBe(false);
+
+    expect(formatBrazilianZipCode('01001000')).toBe('01001-000');
+    expect(ZipCodeSchema.parse('01001000')).toBe('01001-000');
+    expect(ZipCodeSchema.parse(' 01001-000 ')).toBe('01001-000');
+
+    expect(extractBirthMonth('1994-05-12')).toBe(5);
+    expect(extractBirthMonth('2000-12-01')).toBe(12);
+    expect(extractBirthMonth(null)).toBeNull();
+    expect(extractBirthMonth('invalid')).toBeNull();
+  });
+
+  it('enforces baptism and affiliation/membershipStatus consistency rules', () => {
+    expect(
+      CreatePersonSchema.safeParse({
+        fullName: 'Pessoa Teste',
+        isBaptized: false,
+        baptismDate: '2020-01-01',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreatePersonSchema.safeParse({
+        fullName: 'Pessoa Teste',
+        affiliation: PersonAffiliation.VISITOR,
+        membershipStatus: PersonMembershipStatus.MEMBER,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      UpdatePersonSchema.safeParse({
+        affiliation: PersonAffiliation.CHURCH,
+        membershipStatus: PersonMembershipStatus.VISITOR,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreatePersonSchema.parse({
+        fullName: 'Pessoa Membro',
+        affiliation: PersonAffiliation.CHURCH,
+        membershipStatus: PersonMembershipStatus.MEMBER,
+        addressZipCode: '01001000',
+        addressState: 'rj',
+      }),
+    ).toMatchObject({
+      affiliation: PersonAffiliation.CHURCH,
+      membershipStatus: PersonMembershipStatus.MEMBER,
+      addressZipCode: '01001-000',
+      addressState: 'RJ',
+    });
+
+    expect(
+      UpdateMyPersonProfileSchema.safeParse({
+        isBaptized: false,
+        baptismDate: '2020-01-01',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates CreateMyPersonProfileSchema strips forbidden administrative fields', () => {
+    const parsed = CreateMyPersonProfileSchema.parse({
+      fullName: 'Membro Teste',
+      maritalStatus: PersonMaritalStatus.SINGLE,
+      isBaptized: true,
+      baptismDate: '2018-10-12',
+      addressCity: 'Campinas',
+      addressState: 'sp',
+      membershipStatus: PersonMembershipStatus.MEMBER,
+      affiliation: PersonAffiliation.VISITOR,
+      joinedChurchAt: '2010-01-01',
+      notes: 'interno',
+    });
+    expect('membershipStatus' in parsed).toBe(false);
+    expect('affiliation' in parsed).toBe(false);
+    expect('joinedChurchAt' in parsed).toBe(false);
+    expect('notes' in parsed).toBe(false);
+    expect(parsed.addressState).toBe('SP');
+  });
+
+  it('validates family schemas and ListPeopleQuerySchema V3 filters', () => {
+    const family = CreateFamilySchema.parse({
+      name: '  Família Oliveira  ',
+      notes: '  ',
+      members: [
+        {
+          personId: '550e8400-e29b-41d4-a716-446655440010',
+          role: FamilyMemberRole.SPOUSE,
+        },
+      ],
+    });
+    expect(family.name).toBe('Família Oliveira');
+    expect(family.notes).toBeNull();
+    expect(UpdateFamilySchema.safeParse({}).success).toBe(false);
+    expect(UpdateFamilyMemberSchema.parse({ role: FamilyMemberRole.CHILD })).toEqual({
+      role: FamilyMemberRole.CHILD,
+    });
+    expect(ListFamiliesQuerySchema.parse({ search: ' Oliveira ' }).search).toBe('Oliveira');
+
+    const query = ListPeopleQuerySchema.parse({
+      membershipStatus: 'MEMBER',
+      maritalStatus: 'MARRIED',
+      isBaptized: 'true',
+      birthMonth: '12',
+      hasFamily: 'false',
+    });
+    expect(query).toMatchObject({
+      membershipStatus: PersonMembershipStatus.MEMBER,
+      maritalStatus: PersonMaritalStatus.MARRIED,
+      isBaptized: true,
+      birthMonth: 12,
+      hasFamily: false,
+    });
+    expect(ListPeopleQuerySchema.safeParse({ birthMonth: '13' }).success).toBe(false);
+    expect(ListPeopleQuerySchema.safeParse({ birthMonth: '0' }).success).toBe(false);
+
+    expect(
+      FamilyDtoSchema.safeParse({
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        churchId: '550e8400-e29b-41d4-a716-446655440000',
+        name: 'Família Oliveira',
+        notes: null,
+        members: [],
+        createdAt: '2026-12-25T16:00:00.000Z',
+        updatedAt: '2026-12-25T16:00:00.000Z',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      PeopleOverviewCountsDtoSchema.parse({
+        totalActive: 40,
+        members: 25,
+        attendees: 10,
+        visitors: 5,
+        baptized: 22,
+        familiesWithActiveMembers: 12,
+        birthdaysThisMonth: 4,
+      }).birthdaysThisMonth,
+    ).toBe(4);
   });
 });

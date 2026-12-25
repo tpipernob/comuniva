@@ -4,6 +4,7 @@ import {
   GuardianRelationship,
   PersonAffiliation,
   PersonGender,
+  PersonMembershipStatus,
   type LinkableUserDto,
   type PaginatedPeopleResponse,
   type PersonDto,
@@ -39,6 +40,20 @@ function makePerson(overrides: Partial<PersonDto> = {}): PersonDto {
     gender: PersonGender.MALE,
     birthDate: null,
     affiliation: PersonAffiliation.CHURCH,
+    membershipStatus: PersonMembershipStatus.ATTENDEE,
+    maritalStatus: null,
+    isBaptized: null,
+    baptismDate: null,
+    joinedChurchAt: null,
+    addressZipCode: null,
+    addressStreet: null,
+    addressNumber: null,
+    addressComplement: null,
+    addressNeighborhood: null,
+    addressCity: null,
+    addressState: null,
+    emergencyContactName: null,
+    emergencyContactPhone: null,
     email: 'jp@igreja.com',
     phone: '(11) 99999-0000',
     notes: 'Toca guitarra e violão',
@@ -50,6 +65,7 @@ function makePerson(overrides: Partial<PersonDto> = {}): PersonDto {
       avatarUrl: null,
       isActive: true,
     },
+    family: null,
     createdAt: '2026-12-17T16:00:00.000Z',
     updatedAt: '2026-12-17T16:00:00.000Z',
     ...overrides,
@@ -359,6 +375,7 @@ describe('PeoplePage (/people)', () => {
       displayName: null,
       birthDate: '2020-05-10',
       affiliation: PersonAffiliation.VISITOR,
+      membershipStatus: PersonMembershipStatus.VISITOR,
       userId: null,
       linkedUser: null,
       email: null,
@@ -403,13 +420,19 @@ describe('PeoplePage (/people)', () => {
 
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
-      if (path === `/people/${child.id}/guardians`) {
-        return { guardians: currentLinks, dependents: [] } as never;
+      if (path === `/people/${child.id}/family`) {
+        return { family: null, guardians: currentLinks, dependents: [] } as never;
+      }
+      if (path.startsWith('/people/families')) {
+        return {
+          data: [],
+          pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
+        } as never;
       }
       if (path.includes('pageSize=100')) {
         return makePaginated([child, guardian]) as never;
       }
-      if (path.includes('affiliation=VISITOR')) {
+      if (path.includes('membershipStatus=VISITOR') || path.includes('affiliation=VISITOR')) {
         return makePaginated([child]) as never;
       }
       if (path.startsWith('/people')) {
@@ -450,15 +473,15 @@ describe('PeoplePage (/people)', () => {
 
     expect(await screen.findByText('Carlos Silva')).toBeInTheDocument();
 
-    await user.selectOptions(screen.getByLabelText('Vínculo'), PersonAffiliation.VISITOR);
+    await user.selectOptions(screen.getByLabelText('Situação'), PersonMembershipStatus.VISITOR);
     expect(await screen.findByText('Pedro Visitante')).toBeInTheDocument();
-    expect(screen.getByText('Visitante')).toBeInTheDocument();
+    expect(screen.getAllByText('Visitante').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('10/05/2020')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Família' }));
     const dialog = await screen.findByRole('dialog');
 
-    await user.selectOptions(within(dialog).getByLabelText('Pessoa responsável'), guardian.id);
+    await user.selectOptions(within(dialog).getByLabelText('Selecionar responsável'), guardian.id);
     await user.click(within(dialog).getByRole('button', { name: 'Vincular responsável' }));
 
     expect(
@@ -469,16 +492,16 @@ describe('PeoplePage (/people)', () => {
       expect.objectContaining({
         guardianPersonId: guardian.id,
         relationship: GuardianRelationship.PARENT,
-        isPrimary: true,
+        isPrimary: false,
         canPickup: true,
       }),
       expect.anything(),
     );
 
     await user.click(
-      within(dialog).getByRole('button', { name: `Desvincular ${guardian.fullName}` }),
+      within(dialog).getByRole('button', { name: `Desvincular responsável ${guardian.fullName}` }),
     );
-    expect(await within(dialog).findByText('Vínculo removido com sucesso.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Vínculo de responsável removido.')).toBeInTheDocument();
     expect(deleteMock).toHaveBeenCalledWith(`/people/${child.id}/guardians/${LINK_ID}`);
   });
 });

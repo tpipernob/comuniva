@@ -2,16 +2,23 @@ import { HttpStatus } from '@nestjs/common';
 import {
   ChurchRole,
   ErrorCode,
+  FamilyMemberRole,
   GuardianRelationship,
   PersonAffiliation,
   PersonGender,
+  PersonMaritalStatus,
+  PersonMembershipStatus,
 } from '@comuniva/shared';
 import {
   ChurchRole as PrismaChurchRole,
+  FamilyMemberRole as PrismaFamilyMemberRole,
   GuardianRelationship as PrismaGuardianRelationship,
   PersonAffiliation as PrismaPersonAffiliation,
   PersonGender as PrismaPersonGender,
+  PersonMembershipStatus as PrismaPersonMembershipStatus,
   Prisma,
+  type Family,
+  type FamilyMember,
   type Person,
   type PersonGuardian,
   type User,
@@ -50,11 +57,53 @@ function makePerson(overrides: Partial<Person> = {}): Person {
     displayName: 'JP',
     gender: PrismaPersonGender.MALE,
     birthDate: null,
+    birthMonth: null,
     affiliation: PrismaPersonAffiliation.CHURCH,
+    membershipStatus: PrismaPersonMembershipStatus.ATTENDEE,
+    maritalStatus: null,
+    isBaptized: null,
+    baptismDate: null,
+    joinedChurchAt: null,
+    addressZipCode: null,
+    addressStreet: null,
+    addressNumber: null,
+    addressComplement: null,
+    addressNeighborhood: null,
+    addressCity: null,
+    addressState: null,
+    emergencyContactName: null,
+    emergencyContactPhone: null,
     email: 'membro@igreja.com',
     phone: '11999990000',
     notes: 'Nota privada da liderança',
     isActive: true,
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeFamily(overrides: Partial<Family> = {}): Family {
+  const now = new Date('2026-12-25T16:00:00.000Z');
+  return {
+    id: '550e8400-e29b-41d4-a716-446655440070',
+    churchId: CHURCH_ID,
+    name: 'Família Silva',
+    notes: 'Nota privada da família',
+    createdAt: now,
+    updatedAt: now,
+    ...overrides,
+  };
+}
+
+function makeFamilyMember(overrides: Partial<FamilyMember> = {}): FamilyMember {
+  const now = new Date('2026-12-25T16:00:00.000Z');
+  return {
+    id: '550e8400-e29b-41d4-a716-446655440080',
+    churchId: CHURCH_ID,
+    familyId: '550e8400-e29b-41d4-a716-446655440070',
+    personId: PERSON_ID,
+    role: PrismaFamilyMemberRole.SPOUSE,
     createdAt: now,
     updatedAt: now,
     ...overrides,
@@ -109,6 +158,23 @@ function createPrismaMock() {
       create: jest.fn(),
       update: jest.fn(),
       deleteMany: jest.fn(),
+    },
+    family: {
+      findMany: jest.fn(),
+      count: jest.fn(),
+      findFirst: jest.fn(),
+      findFirstOrThrow: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    familyMember: {
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      createMany: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
     },
     user: {
       findUnique: jest.fn(),
@@ -992,6 +1058,255 @@ describe('PeopleService', () => {
 
       prisma.personGuardian.deleteMany.mockResolvedValueOnce({ count: 1 });
       await expect(service.unlinkGuardian(CHURCH_ID, childId, link.id)).resolves.toBeUndefined();
+    });
+  });
+
+  describe('people-members (V3)', () => {
+    it('syncs affiliation <-> membershipStatus and baptism consistency on create/update', async () => {
+      prisma.person.create.mockImplementationOnce(async ({ data }) => ({
+        ...makePerson(),
+        ...data,
+        user: null,
+        familyMembership: null,
+      }));
+
+      const created = await service.create(CHURCH_ID, {
+        fullName: 'Ana Membro',
+        membershipStatus: PersonMembershipStatus.MEMBER,
+        maritalStatus: PersonMaritalStatus.MARRIED,
+        birthDate: '1990-05-10',
+        baptismDate: '2010-08-15',
+        joinedChurchAt: '2015-01-10',
+        addressZipCode: '01001-000',
+        addressStreet: 'Praça da Sé',
+        addressCity: 'São Paulo',
+        addressState: 'SP',
+      });
+
+      expect(created.affiliation).toBe(PersonAffiliation.CHURCH);
+      expect(created.membershipStatus).toBe(PersonMembershipStatus.MEMBER);
+      expect(created.isBaptized).toBe(true);
+      expect(created.baptismDate).toBe('2010-08-15');
+      expect(prisma.person.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            birthMonth: 5,
+            affiliation: PrismaPersonAffiliation.CHURCH,
+            membershipStatus: PrismaPersonMembershipStatus.MEMBER,
+            isBaptized: true,
+          }),
+        }),
+      );
+
+      // Contradictory affiliation/membershipStatus -> 422
+      prisma.person.findFirst.mockResolvedValueOnce(
+        makePerson({
+          affiliation: PrismaPersonAffiliation.CHURCH,
+          membershipStatus: PrismaPersonMembershipStatus.MEMBER,
+        }),
+      );
+      await expect(
+        service.update(CHURCH_ID, PERSON_ID, {
+          affiliation: PersonAffiliation.VISITOR,
+          membershipStatus: PersonMembershipStatus.MEMBER,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      // isBaptized: false clears baptismDate
+      prisma.person.findFirst.mockResolvedValueOnce(
+        makePerson({
+          isBaptized: true,
+          baptismDate: new Date(Date.UTC(2010, 7, 15)),
+        }),
+      );
+      prisma.person.update.mockImplementationOnce(async ({ data }) => ({
+        ...makePerson(),
+        ...data,
+        user: null,
+        familyMembership: null,
+      }));
+      const cleared = await service.update(CHURCH_ID, PERSON_ID, { isBaptized: false });
+      expect(cleared.isBaptized).toBe(false);
+      expect(cleared.baptismDate).toBeNull();
+    });
+
+    it('creates, updates, deletes families and enforces single family and max 2 spouses', async () => {
+      const p1 = makePerson({ id: '550e8400-e29b-41d4-a716-446655440011', fullName: 'Ana Silva' });
+      const p2 = makePerson({ id: '550e8400-e29b-41d4-a716-446655440012', fullName: 'Beto Silva' });
+      const p3 = makePerson({ id: '550e8400-e29b-41d4-a716-446655440013', fullName: 'Caio Silva' });
+      const fam = makeFamily();
+
+      // Rejects 3 spouses on create
+      await expect(
+        service.createFamily(CHURCH_ID, {
+          name: 'Família Silva',
+          members: [
+            { personId: p1.id, role: FamilyMemberRole.SPOUSE },
+            { personId: p2.id, role: FamilyMemberRole.SPOUSE },
+            { personId: p3.id, role: FamilyMemberRole.SPOUSE },
+          ],
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT, status: HttpStatus.CONFLICT });
+
+      // Rejects person already in another family
+      prisma.person.findMany.mockResolvedValueOnce([{ id: p1.id }]);
+      prisma.familyMember.findMany.mockResolvedValueOnce([{ personId: p1.id }]);
+      await expect(
+        service.createFamily(CHURCH_ID, {
+          name: 'Família Silva',
+          members: [{ personId: p1.id, role: FamilyMemberRole.SPOUSE }],
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT, status: HttpStatus.CONFLICT });
+
+      // Valid createFamily
+      prisma.person.findMany.mockResolvedValueOnce([{ id: p1.id }, { id: p2.id }]);
+      prisma.familyMember.findMany.mockResolvedValueOnce([]);
+      prisma.family.create.mockResolvedValueOnce(fam);
+      prisma.familyMember.createMany.mockResolvedValueOnce({ count: 2 });
+      prisma.family.findFirstOrThrow.mockResolvedValueOnce({
+        ...fam,
+        members: [
+          {
+            ...makeFamilyMember({ personId: p2.id, role: PrismaFamilyMemberRole.SPOUSE }),
+            person: p2,
+          },
+          {
+            ...makeFamilyMember({ personId: p1.id, role: PrismaFamilyMemberRole.SPOUSE }),
+            person: p1,
+          },
+        ],
+      });
+      const createdFamily = await service.createFamily(CHURCH_ID, {
+        name: 'Família Silva',
+        members: [
+          { personId: p1.id, role: FamilyMemberRole.SPOUSE },
+          { personId: p2.id, role: FamilyMemberRole.SPOUSE },
+        ],
+      });
+      expect(createdFamily.members.map((m) => m.person.fullName)).toEqual([
+        'Ana Silva',
+        'Beto Silva',
+      ]);
+
+      // Rejects adding 3rd SPOUSE
+      prisma.family.findFirst.mockResolvedValueOnce({
+        ...fam,
+        members: [
+          makeFamilyMember({ personId: p1.id, role: PrismaFamilyMemberRole.SPOUSE }),
+          makeFamilyMember({ personId: p2.id, role: PrismaFamilyMemberRole.SPOUSE }),
+        ],
+      });
+      prisma.person.findFirst.mockResolvedValueOnce({ id: p3.id });
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      await expect(
+        service.addFamilyMember(CHURCH_ID, fam.id, {
+          personId: p3.id,
+          role: FamilyMemberRole.SPOUSE,
+        }),
+      ).rejects.toMatchObject({ code: ErrorCode.CONFLICT, status: HttpStatus.CONFLICT });
+
+      // Valid addFamilyMember as CHILD
+      prisma.family.findFirst.mockResolvedValueOnce({ ...fam, members: [] }).mockResolvedValueOnce({
+        ...fam,
+        members: [
+          {
+            ...makeFamilyMember({ personId: p3.id, role: PrismaFamilyMemberRole.CHILD }),
+            person: p3,
+          },
+        ],
+      });
+      prisma.person.findFirst.mockResolvedValueOnce({ id: p3.id });
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      prisma.familyMember.create.mockResolvedValueOnce(
+        makeFamilyMember({ personId: p3.id, role: PrismaFamilyMemberRole.CHILD }),
+      );
+      const afterAdd = await service.addFamilyMember(CHURCH_ID, fam.id, {
+        personId: p3.id,
+        role: FamilyMemberRole.CHILD,
+      });
+      expect(afterAdd.members[0]?.role).toBe(FamilyMemberRole.CHILD);
+
+      // Update/remove member & delete family
+      prisma.familyMember.findFirst.mockResolvedValueOnce({ id: 'fm-1' });
+      prisma.familyMember.delete.mockResolvedValueOnce({});
+      await expect(service.removeFamilyMember(CHURCH_ID, fam.id, p3.id)).resolves.toBeUndefined();
+
+      prisma.family.findFirst.mockResolvedValueOnce({ id: fam.id });
+      prisma.family.delete.mockResolvedValueOnce({});
+      await expect(service.deleteFamily(CHURCH_ID, fam.id)).resolves.toBeUndefined();
+    });
+
+    it('returns getPersonFamily in a single call and exposes overview facade methods', async () => {
+      const fam = makeFamily();
+      const p1 = makePerson({ id: PERSON_ID, fullName: 'João Pedro Silva' });
+      prisma.person.findFirst.mockResolvedValueOnce({
+        ...p1,
+        familyMembership: makeFamilyMember({ familyId: fam.id }),
+      });
+      prisma.family.findFirst.mockResolvedValueOnce({
+        ...fam,
+        members: [{ ...makeFamilyMember({ personId: p1.id }), person: p1 }],
+      });
+      prisma.personGuardian.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+
+      const detail = await service.getPersonFamily(CHURCH_ID, p1.id);
+      expect(detail.family?.name).toBe('Família Silva');
+      expect(detail.guardians).toEqual([]);
+      expect(detail.dependents).toEqual([]);
+
+      // Empty personIds short-circuit on listPeopleForOverview
+      const emptyOverview = await service.listPeopleForOverview(CHURCH_ID, {
+        page: 1,
+        pageSize: 20,
+        personIds: [],
+      });
+      expect(emptyOverview.data).toEqual([]);
+      expect(emptyOverview.pagination.totalItems).toBe(0);
+
+      // getMembershipCountsForOverview
+      prisma.person.count
+        .mockResolvedValueOnce(40)
+        .mockResolvedValueOnce(25)
+        .mockResolvedValueOnce(10)
+        .mockResolvedValueOnce(5)
+        .mockResolvedValueOnce(22)
+        .mockResolvedValueOnce(4);
+      prisma.family.count.mockResolvedValueOnce(12);
+      const counts = await service.getMembershipCountsForOverview(CHURCH_ID, 12);
+      expect(counts).toEqual({
+        totalActive: 40,
+        members: 25,
+        attendees: 10,
+        visitors: 5,
+        baptized: 22,
+        familiesWithActiveMembers: 12,
+        birthdaysThisMonth: 4,
+      });
+    });
+
+    it('rejects future baptismDate and joinedChurchAt with 422', async () => {
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'Data Futura',
+          baptismDate: '2999-01-01',
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      await expect(
+        service.create(CHURCH_ID, {
+          fullName: 'Entrada Futura',
+          joinedChurchAt: '2999-01-01',
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
     });
   });
 });

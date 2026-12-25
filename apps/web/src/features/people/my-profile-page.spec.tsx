@@ -1,9 +1,11 @@
 import {
   ChurchRole,
   ErrorCode,
+  FamilyMemberRole,
   GuardianRelationship,
   PersonAffiliation,
   PersonGender,
+  PersonMembershipStatus,
   type MyDependentDto,
   type MyPersonProfileDto,
 } from '@comuniva/shared';
@@ -36,9 +38,24 @@ function makeProfile(overrides: Partial<MyPersonProfileDto> = {}): MyPersonProfi
     gender: PersonGender.FEMALE,
     birthDate: null,
     affiliation: PersonAffiliation.CHURCH,
+    membershipStatus: PersonMembershipStatus.ATTENDEE,
+    maritalStatus: null,
+    isBaptized: null,
+    baptismDate: null,
+    joinedChurchAt: null,
+    addressZipCode: null,
+    addressStreet: null,
+    addressNumber: null,
+    addressComplement: null,
+    addressNeighborhood: null,
+    addressCity: null,
+    addressState: null,
+    emergencyContactName: null,
+    emergencyContactPhone: null,
     email: 'membro@igreja.com',
     phone: '(11) 98888-7777',
     isActive: true,
+    family: null,
     ...overrides,
   };
 }
@@ -101,13 +118,13 @@ describe('MyProfilePage (/profile)', () => {
     await waitFor(() => {
       expect(postMock).toHaveBeenCalledWith(
         '/people/me',
-        {
+        expect.objectContaining({
           fullName: 'Maria Silva Oliveira',
           displayName: 'Mari',
           phone: '(11) 99999-1111',
           gender: PersonGender.FEMALE,
           birthDate: null,
-        },
+        }),
         expect.anything(),
       );
     });
@@ -168,13 +185,13 @@ describe('MyProfilePage (/profile)', () => {
     await waitFor(() => {
       expect(patchMock).toHaveBeenCalledWith(
         '/people/me',
-        {
+        expect.objectContaining({
           fullName: 'Maria Silva',
           displayName: 'Mariana',
           phone: '(11) 97777-0000',
           gender: PersonGender.FEMALE,
           birthDate: null,
-        },
+        }),
         expect.anything(),
       );
     });
@@ -374,5 +391,75 @@ describe('MyProfilePage (/profile)', () => {
         expect.anything(),
       );
     });
+  });
+
+  it('shows read-only membership status and family summary and autofills address via ViaCEP', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const profile = makeProfile({
+      membershipStatus: PersonMembershipStatus.MEMBER,
+      joinedChurchAt: '2018-04-12',
+      family: {
+        id: '550e8400-e29b-41d4-a716-446655440050',
+        name: 'Família Silva',
+        myRole: FamilyMemberRole.SPOUSE,
+        members: [
+          {
+            personId: PERSON_ID,
+            fullName: 'Maria Silva',
+            displayName: 'Mari',
+            role: FamilyMemberRole.SPOUSE,
+          },
+        ],
+      },
+    });
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        cep: '01001-000',
+        logradouro: 'Praça da Sé',
+        bairro: 'Sé',
+        localidade: 'São Paulo',
+        uf: 'SP',
+      }),
+    }) as unknown as typeof fetch;
+
+    try {
+      const apiClient: ApiClient = {
+        get: vi.fn(async (path) => {
+          if (path === '/auth/me') return sessionDto as never;
+          if (path === '/people/me') return { person: profile } as never;
+          if (path === '/people/me/dependents') return { data: [] } as never;
+          throw new Error(`Unexpected GET ${path}`);
+        }),
+        post: vi.fn(),
+        patch: vi.fn(async (_path, body) => ({ ...profile, ...(body as object) }) as never),
+        put: vi.fn(),
+        delete: vi.fn(),
+      };
+
+      renderAuthApp({
+        initialEntries: ['/profile'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      expect(await screen.findByText('Situação na igreja (somente leitura)')).toBeInTheDocument();
+      expect(screen.getAllByText('Membro').length).toBeGreaterThanOrEqual(1);
+      expect(screen.getByText('Desde 12/04/2018')).toBeInTheDocument();
+      expect(screen.getByText('Família Silva')).toBeInTheDocument();
+
+      await user.type(screen.getByLabelText('CEP'), '01001000');
+      expect(await screen.findByText(/Endereço preenchido via ViaCEP/i)).toBeInTheDocument();
+      expect(screen.getByLabelText('Logradouro')).toHaveValue('Praça da Sé');
+      expect(screen.getByLabelText('Bairro')).toHaveValue('Sé');
+      expect(screen.getByLabelText('Cidade')).toHaveValue('São Paulo');
+      expect(screen.getByLabelText('UF')).toHaveValue('SP');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 });

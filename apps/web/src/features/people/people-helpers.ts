@@ -1,11 +1,17 @@
 import {
+  BRAZILIAN_STATES,
   ChurchRole,
+  FamilyMemberRole,
   GuardianRelationship,
   PersonAffiliation,
   PersonGender,
+  PersonMaritalStatus,
+  PersonMembershipStatus,
   calculateAgeInYears,
 } from '@comuniva/shared';
 import { ApiClientError } from '@/lib/api-client';
+
+export { BRAZILIAN_STATES };
 
 export const PERSON_GENDER_LABELS: Record<PersonGender, string> = {
   [PersonGender.MALE]: 'Masculino',
@@ -16,6 +22,41 @@ export const PERSON_AFFILIATION_LABELS: Record<PersonAffiliation, string> = {
   [PersonAffiliation.CHURCH]: 'Da igreja',
   [PersonAffiliation.VISITOR]: 'Visitante',
 };
+
+export const PERSON_MEMBERSHIP_STATUS_LABELS: Record<PersonMembershipStatus, string> = {
+  [PersonMembershipStatus.MEMBER]: 'Membro',
+  [PersonMembershipStatus.ATTENDEE]: 'Congregado',
+  [PersonMembershipStatus.VISITOR]: 'Visitante',
+};
+
+export const PERSON_MARITAL_STATUS_LABELS: Record<PersonMaritalStatus, string> = {
+  [PersonMaritalStatus.SINGLE]: 'Solteiro(a)',
+  [PersonMaritalStatus.MARRIED]: 'Casado(a)',
+  [PersonMaritalStatus.WIDOWED]: 'Viúvo(a)',
+  [PersonMaritalStatus.DIVORCED]: 'Divorciado(a)',
+};
+
+export const FAMILY_MEMBER_ROLE_LABELS: Record<FamilyMemberRole, string> = {
+  [FamilyMemberRole.SPOUSE]: 'Cônjuge',
+  [FamilyMemberRole.RESPONSIBLE]: 'Responsável',
+  [FamilyMemberRole.CHILD]: 'Filho(a)',
+  [FamilyMemberRole.OTHER]: 'Outro familiar',
+};
+
+export const MONTH_LABELS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 1, label: 'Janeiro' },
+  { value: 2, label: 'Fevereiro' },
+  { value: 3, label: 'Março' },
+  { value: 4, label: 'Abril' },
+  { value: 5, label: 'Maio' },
+  { value: 6, label: 'Junho' },
+  { value: 7, label: 'Julho' },
+  { value: 8, label: 'Agosto' },
+  { value: 9, label: 'Setembro' },
+  { value: 10, label: 'Outubro' },
+  { value: 11, label: 'Novembro' },
+  { value: 12, label: 'Dezembro' },
+];
 
 export const GUARDIAN_RELATIONSHIP_LABELS: Record<GuardianRelationship, string> = {
   [GuardianRelationship.PARENT]: 'Pai / Mãe',
@@ -31,6 +72,18 @@ export function formatGenderLabel(gender: PersonGender | null): string {
 
 export function formatAffiliationLabel(affiliation: PersonAffiliation): string {
   return PERSON_AFFILIATION_LABELS[affiliation];
+}
+
+export function formatMembershipStatusLabel(status: PersonMembershipStatus): string {
+  return PERSON_MEMBERSHIP_STATUS_LABELS[status];
+}
+
+export function formatMaritalStatusLabel(status: PersonMaritalStatus | null): string {
+  return status ? PERSON_MARITAL_STATUS_LABELS[status] : 'Não informado';
+}
+
+export function formatFamilyMemberRoleLabel(role: FamilyMemberRole): string {
+  return FAMILY_MEMBER_ROLE_LABELS[role];
 }
 
 export function formatRelationshipLabel(relationship: GuardianRelationship): string {

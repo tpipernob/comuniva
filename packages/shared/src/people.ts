@@ -41,6 +41,90 @@ export const GuardianRelationshipSchema = z.enum([
   GuardianRelationship.OTHER,
 ]);
 
+export const PersonMembershipStatus = {
+  VISITOR: 'VISITOR',
+  ATTENDEE: 'ATTENDEE',
+  MEMBER: 'MEMBER',
+} as const;
+
+export type PersonMembershipStatus =
+  (typeof PersonMembershipStatus)[keyof typeof PersonMembershipStatus];
+
+export const PersonMembershipStatusSchema = z.enum([
+  PersonMembershipStatus.VISITOR,
+  PersonMembershipStatus.ATTENDEE,
+  PersonMembershipStatus.MEMBER,
+]);
+
+export const PersonMaritalStatus = {
+  SINGLE: 'SINGLE',
+  MARRIED: 'MARRIED',
+  WIDOWED: 'WIDOWED',
+  DIVORCED: 'DIVORCED',
+} as const;
+
+export type PersonMaritalStatus = (typeof PersonMaritalStatus)[keyof typeof PersonMaritalStatus];
+
+export const PersonMaritalStatusSchema = z.enum([
+  PersonMaritalStatus.SINGLE,
+  PersonMaritalStatus.MARRIED,
+  PersonMaritalStatus.WIDOWED,
+  PersonMaritalStatus.DIVORCED,
+]);
+
+export const FamilyMemberRole = {
+  SPOUSE: 'SPOUSE',
+  RESPONSIBLE: 'RESPONSIBLE',
+  CHILD: 'CHILD',
+  OTHER: 'OTHER',
+} as const;
+
+export type FamilyMemberRole = (typeof FamilyMemberRole)[keyof typeof FamilyMemberRole];
+
+export const FamilyMemberRoleSchema = z.enum([
+  FamilyMemberRole.SPOUSE,
+  FamilyMemberRole.RESPONSIBLE,
+  FamilyMemberRole.CHILD,
+  FamilyMemberRole.OTHER,
+]);
+
+export const BRAZILIAN_STATES = [
+  'AC',
+  'AL',
+  'AP',
+  'AM',
+  'BA',
+  'CE',
+  'DF',
+  'ES',
+  'GO',
+  'MA',
+  'MT',
+  'MS',
+  'MG',
+  'PA',
+  'PB',
+  'PR',
+  'PE',
+  'PI',
+  'RJ',
+  'RN',
+  'RS',
+  'RO',
+  'RR',
+  'SC',
+  'SP',
+  'SE',
+  'TO',
+] as const;
+
+export type BrazilianState = (typeof BRAZILIAN_STATES)[number];
+
+export const BrazilianStateSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? value.trim().toUpperCase() : value),
+  z.enum(BRAZILIAN_STATES, { message: 'Informe uma UF brasileira válida.' }),
+);
+
 export const UuidParamSchema = z.string().uuid('Identificador UUID inválido.');
 
 const ISO_DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -64,6 +148,13 @@ function isValidBirthCalendarDate(value: string): boolean {
   );
 }
 
+export const CalendarDateSchema = z
+  .string()
+  .trim()
+  .regex(ISO_DATE_REGEX, 'Informe a data no formato AAAA-MM-DD.')
+  .refine(isValidBirthCalendarDate, 'A data informada não existe no calendário.')
+  .refine((value) => Number(value.slice(0, 4)) >= 1900, 'A data deve ser a partir de 1900.');
+
 export const BirthDateSchema = z
   .string()
   .trim()
@@ -73,6 +164,27 @@ export const BirthDateSchema = z
     (value) => Number(value.slice(0, 4)) >= 1900,
     'A data de nascimento deve ser a partir de 1900.',
   );
+
+export function formatBrazilianZipCode(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  if (digits.length === 8) {
+    return `${digits.slice(0, 5)}-${digits.slice(5)}`;
+  }
+  return value.trim();
+}
+
+export const ZipCodeSchema = z.preprocess(
+  (value) => (typeof value === 'string' ? formatBrazilianZipCode(value) : value),
+  z.string().max(12, 'O CEP deve ter no máximo 12 caracteres.'),
+);
+
+export function extractBirthMonth(birthDate: string | null): number | null {
+  if (!birthDate || !isValidBirthCalendarDate(birthDate)) {
+    return null;
+  }
+  const month = Number(birthDate.slice(5, 7));
+  return Number.isInteger(month) && month >= 1 && month <= 12 ? month : null;
+}
 
 export function calculateAgeInYears(birthDate: string, referenceDate: string): number {
   const [birthYear, birthMonth, birthDay] = birthDate.split('-').map(Number);
@@ -172,6 +284,62 @@ function optionalNullableBirthDate() {
   return z.preprocess(emptyToNull, BirthDateSchema.nullable().optional());
 }
 
+function optionalNullableCalendarDate() {
+  return z.preprocess(emptyToNull, CalendarDateSchema.nullable().optional());
+}
+
+function optionalNullableMaritalStatus() {
+  return z.preprocess(
+    (value) => (value === '' ? null : value),
+    PersonMaritalStatusSchema.nullable().optional(),
+  );
+}
+
+function optionalNullableZipCode() {
+  return z.preprocess(emptyToNull, ZipCodeSchema.nullable().optional());
+}
+
+function optionalNullableBrazilianState() {
+  return z.preprocess(
+    (value) => (typeof value === 'string' && value.trim().length === 0 ? null : value),
+    BrazilianStateSchema.nullable().optional(),
+  );
+}
+
+function validateBaptismConsistency(
+  data: { isBaptized?: boolean | null; baptismDate?: string | null },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.isBaptized === false && data.baptismDate !== undefined && data.baptismDate !== null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['baptismDate'],
+      message: 'A data de batismo deve estar vazia quando a pessoa não é batizada.',
+    });
+  }
+}
+
+function validateAffiliationMembershipConsistency(
+  data: { affiliation?: PersonAffiliation; membershipStatus?: PersonMembershipStatus },
+  ctx: z.RefinementCtx,
+): void {
+  if (data.affiliation === undefined || data.membershipStatus === undefined) {
+    return;
+  }
+  const isConsistent =
+    (data.affiliation === PersonAffiliation.VISITOR &&
+      data.membershipStatus === PersonMembershipStatus.VISITOR) ||
+    (data.affiliation === PersonAffiliation.CHURCH &&
+      data.membershipStatus !== PersonMembershipStatus.VISITOR);
+  if (!isConsistent) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['membershipStatus'],
+      message: 'Situação na igreja incompatível com o vínculo informado.',
+    });
+  }
+}
+
 function optionalNullableUuid() {
   return z.preprocess(
     (value) => (value === '' ? null : value),
@@ -223,6 +391,44 @@ export const LinkedUserSummarySchema = z.object({
 
 export type LinkedUserSummaryDto = z.infer<typeof LinkedUserSummarySchema>;
 
+export const PersonAddressSchema = z.object({
+  addressZipCode: z.string().max(12).nullable(),
+  addressStreet: z.string().max(150).nullable(),
+  addressNumber: z.string().max(20).nullable(),
+  addressComplement: z.string().max(80).nullable(),
+  addressNeighborhood: z.string().max(80).nullable(),
+  addressCity: z.string().max(80).nullable(),
+  addressState: BrazilianStateSchema.nullable(),
+});
+
+export type PersonAddressDto = z.infer<typeof PersonAddressSchema>;
+
+export const PersonFamilySummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(120),
+  role: FamilyMemberRoleSchema,
+});
+
+export type PersonFamilySummaryDto = z.infer<typeof PersonFamilySummarySchema>;
+
+export const MyFamilyMemberSummarySchema = z.object({
+  personId: z.string().uuid(),
+  fullName: z.string().min(2).max(120),
+  displayName: z.string().max(60).nullable(),
+  role: FamilyMemberRoleSchema,
+});
+
+export type MyFamilyMemberSummaryDto = z.infer<typeof MyFamilyMemberSummarySchema>;
+
+export const MyFamilySummarySchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().min(1).max(120),
+  myRole: FamilyMemberRoleSchema,
+  members: z.array(MyFamilyMemberSummarySchema),
+});
+
+export type MyFamilySummaryDto = z.infer<typeof MyFamilySummarySchema>;
+
 export const PersonDtoSchema = z.object({
   id: z.string().uuid(),
   churchId: z.string().uuid(),
@@ -232,11 +438,26 @@ export const PersonDtoSchema = z.object({
   gender: PersonGenderSchema.nullable(),
   birthDate: BirthDateSchema.nullable(),
   affiliation: PersonAffiliationSchema,
+  membershipStatus: PersonMembershipStatusSchema,
+  maritalStatus: PersonMaritalStatusSchema.nullable(),
+  isBaptized: z.boolean().nullable(),
+  baptismDate: CalendarDateSchema.nullable(),
+  joinedChurchAt: CalendarDateSchema.nullable(),
+  addressZipCode: z.string().max(12).nullable(),
+  addressStreet: z.string().max(150).nullable(),
+  addressNumber: z.string().max(20).nullable(),
+  addressComplement: z.string().max(80).nullable(),
+  addressNeighborhood: z.string().max(80).nullable(),
+  addressCity: z.string().max(80).nullable(),
+  addressState: BrazilianStateSchema.nullable(),
+  emergencyContactName: z.string().max(120).nullable(),
+  emergencyContactPhone: z.string().max(30).nullable(),
   email: z.string().email().max(255).nullable(),
   phone: z.string().max(30).nullable(),
   notes: z.string().max(1000).nullable(),
   isActive: z.boolean(),
   linkedUser: LinkedUserSummarySchema.nullable(),
+  family: PersonFamilySummarySchema.nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 });
@@ -256,9 +477,24 @@ export const MyPersonProfileDtoSchema = z.object({
   gender: PersonGenderSchema.nullable(),
   birthDate: BirthDateSchema.nullable(),
   affiliation: PersonAffiliationSchema,
+  membershipStatus: PersonMembershipStatusSchema,
+  maritalStatus: PersonMaritalStatusSchema.nullable(),
+  isBaptized: z.boolean().nullable(),
+  baptismDate: CalendarDateSchema.nullable(),
+  joinedChurchAt: CalendarDateSchema.nullable(),
+  addressZipCode: z.string().max(12).nullable(),
+  addressStreet: z.string().max(150).nullable(),
+  addressNumber: z.string().max(20).nullable(),
+  addressComplement: z.string().max(80).nullable(),
+  addressNeighborhood: z.string().max(80).nullable(),
+  addressCity: z.string().max(80).nullable(),
+  addressState: BrazilianStateSchema.nullable(),
+  emergencyContactName: z.string().max(120).nullable(),
+  emergencyContactPhone: z.string().max(30).nullable(),
   email: z.string().email().max(255).nullable(),
   phone: z.string().max(30).nullable(),
   isActive: z.boolean(),
+  family: MyFamilySummarySchema.nullable(),
 });
 
 export type MyPersonProfileDto = z.infer<typeof MyPersonProfileDtoSchema>;
@@ -388,17 +624,102 @@ export const MyDependentsResponseSchema = z.object({
 
 export type MyDependentsResponseDto = z.infer<typeof MyDependentsResponseSchema>;
 
-export const CreatePersonSchema = z.object({
-  fullName: fullNameSchema,
-  displayName: optionalNullableTrimmedString(60, 'O apelido deve ter no máximo 60 caracteres.'),
-  gender: optionalNullableGender(),
-  birthDate: optionalNullableBirthDate(),
-  affiliation: PersonAffiliationSchema.optional(),
-  email: optionalNullableEmail(),
-  phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
-  notes: optionalNullableTrimmedString(1000, 'As observações devem ter no máximo 1000 caracteres.'),
-  userId: optionalNullableUuid(),
+export const FamilyMemberDtoSchema = z.object({
+  id: z.string().uuid(),
+  familyId: z.string().uuid(),
+  personId: z.string().uuid(),
+  role: FamilyMemberRoleSchema,
+  person: GuardianLinkPersonSummaryDtoSchema,
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
 });
+
+export type FamilyMemberDto = z.infer<typeof FamilyMemberDtoSchema>;
+
+export const FamilyDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  name: z.string().min(1).max(120),
+  notes: z.string().max(500).nullable(),
+  members: z.array(FamilyMemberDtoSchema),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type FamilyDto = z.infer<typeof FamilyDtoSchema>;
+
+export const PaginatedFamiliesResponseSchema = createPaginatedResponseSchema(FamilyDtoSchema);
+
+export type PaginatedFamiliesResponse = z.infer<typeof PaginatedFamiliesResponseSchema>;
+
+export const PersonFamilyDetailResponseSchema = z.object({
+  family: FamilyDtoSchema.nullable(),
+  guardians: z.array(PersonGuardianDtoSchema),
+  dependents: z.array(PersonGuardianDtoSchema),
+});
+
+export type PersonFamilyDetailResponseDto = z.infer<typeof PersonFamilyDetailResponseSchema>;
+
+export const PeopleOverviewCountsDtoSchema = z.object({
+  totalActive: z.number().int().nonnegative(),
+  members: z.number().int().nonnegative(),
+  attendees: z.number().int().nonnegative(),
+  visitors: z.number().int().nonnegative(),
+  baptized: z.number().int().nonnegative(),
+  familiesWithActiveMembers: z.number().int().nonnegative(),
+  birthdaysThisMonth: z.number().int().nonnegative(),
+});
+
+export type PeopleOverviewCountsDto = z.infer<typeof PeopleOverviewCountsDtoSchema>;
+
+export const CreatePersonSchema = z
+  .object({
+    fullName: fullNameSchema,
+    displayName: optionalNullableTrimmedString(60, 'O apelido deve ter no máximo 60 caracteres.'),
+    gender: optionalNullableGender(),
+    birthDate: optionalNullableBirthDate(),
+    affiliation: PersonAffiliationSchema.optional(),
+    membershipStatus: PersonMembershipStatusSchema.optional(),
+    maritalStatus: optionalNullableMaritalStatus(),
+    isBaptized: z.boolean().nullable().optional(),
+    baptismDate: optionalNullableCalendarDate(),
+    joinedChurchAt: optionalNullableCalendarDate(),
+    addressZipCode: optionalNullableZipCode(),
+    addressStreet: optionalNullableTrimmedString(
+      150,
+      'O logradouro deve ter no máximo 150 caracteres.',
+    ),
+    addressNumber: optionalNullableTrimmedString(20, 'O número deve ter no máximo 20 caracteres.'),
+    addressComplement: optionalNullableTrimmedString(
+      80,
+      'O complemento deve ter no máximo 80 caracteres.',
+    ),
+    addressNeighborhood: optionalNullableTrimmedString(
+      80,
+      'O bairro deve ter no máximo 80 caracteres.',
+    ),
+    addressCity: optionalNullableTrimmedString(80, 'A cidade deve ter no máximo 80 caracteres.'),
+    addressState: optionalNullableBrazilianState(),
+    emergencyContactName: optionalNullableTrimmedString(
+      120,
+      'O nome do contato de emergência deve ter no máximo 120 caracteres.',
+    ),
+    emergencyContactPhone: optionalNullableTrimmedString(
+      30,
+      'O telefone de emergência deve ter no máximo 30 caracteres.',
+    ),
+    email: optionalNullableEmail(),
+    phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
+    notes: optionalNullableTrimmedString(
+      1000,
+      'As observações devem ter no máximo 1000 caracteres.',
+    ),
+    userId: optionalNullableUuid(),
+  })
+  .superRefine((data, ctx) => {
+    validateBaptismConsistency(data, ctx);
+    validateAffiliationMembershipConsistency(data, ctx);
+  });
 
 export type CreatePersonInput = z.infer<typeof CreatePersonSchema>;
 
@@ -409,6 +730,35 @@ export const UpdatePersonSchema = z
     gender: optionalNullableGender(),
     birthDate: optionalNullableBirthDate(),
     affiliation: PersonAffiliationSchema.optional(),
+    membershipStatus: PersonMembershipStatusSchema.optional(),
+    maritalStatus: optionalNullableMaritalStatus(),
+    isBaptized: z.boolean().nullable().optional(),
+    baptismDate: optionalNullableCalendarDate(),
+    joinedChurchAt: optionalNullableCalendarDate(),
+    addressZipCode: optionalNullableZipCode(),
+    addressStreet: optionalNullableTrimmedString(
+      150,
+      'O logradouro deve ter no máximo 150 caracteres.',
+    ),
+    addressNumber: optionalNullableTrimmedString(20, 'O número deve ter no máximo 20 caracteres.'),
+    addressComplement: optionalNullableTrimmedString(
+      80,
+      'O complemento deve ter no máximo 80 caracteres.',
+    ),
+    addressNeighborhood: optionalNullableTrimmedString(
+      80,
+      'O bairro deve ter no máximo 80 caracteres.',
+    ),
+    addressCity: optionalNullableTrimmedString(80, 'A cidade deve ter no máximo 80 caracteres.'),
+    addressState: optionalNullableBrazilianState(),
+    emergencyContactName: optionalNullableTrimmedString(
+      120,
+      'O nome do contato de emergência deve ter no máximo 120 caracteres.',
+    ),
+    emergencyContactPhone: optionalNullableTrimmedString(
+      30,
+      'O telefone de emergência deve ter no máximo 30 caracteres.',
+    ),
     email: optionalNullableEmail(),
     phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
     notes: optionalNullableTrimmedString(
@@ -425,6 +775,20 @@ export const UpdatePersonSchema = z
       data.gender !== undefined ||
       data.birthDate !== undefined ||
       data.affiliation !== undefined ||
+      data.membershipStatus !== undefined ||
+      data.maritalStatus !== undefined ||
+      data.isBaptized !== undefined ||
+      data.baptismDate !== undefined ||
+      data.joinedChurchAt !== undefined ||
+      data.addressZipCode !== undefined ||
+      data.addressStreet !== undefined ||
+      data.addressNumber !== undefined ||
+      data.addressComplement !== undefined ||
+      data.addressNeighborhood !== undefined ||
+      data.addressCity !== undefined ||
+      data.addressState !== undefined ||
+      data.emergencyContactName !== undefined ||
+      data.emergencyContactPhone !== undefined ||
       data.email !== undefined ||
       data.phone !== undefined ||
       data.notes !== undefined ||
@@ -433,7 +797,11 @@ export const UpdatePersonSchema = z
     {
       message: 'Informe ao menos um campo para atualizar.',
     },
-  );
+  )
+  .superRefine((data, ctx) => {
+    validateBaptismConsistency(data, ctx);
+    validateAffiliationMembershipConsistency(data, ctx);
+  });
 
 export type UpdatePersonInput = z.infer<typeof UpdatePersonSchema>;
 
@@ -463,13 +831,42 @@ export const UpdatePersonBasicSchema = z
 
 export type UpdatePersonBasicInput = z.infer<typeof UpdatePersonBasicSchema>;
 
-export const CreateMyPersonProfileSchema = z.object({
-  fullName: fullNameSchema,
-  displayName: optionalNullableTrimmedString(60, 'O apelido deve ter no máximo 60 caracteres.'),
-  phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
-  gender: optionalNullableGender(),
-  birthDate: optionalNullableBirthDate(),
-});
+export const CreateMyPersonProfileSchema = z
+  .object({
+    fullName: fullNameSchema,
+    displayName: optionalNullableTrimmedString(60, 'O apelido deve ter no máximo 60 caracteres.'),
+    phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
+    gender: optionalNullableGender(),
+    birthDate: optionalNullableBirthDate(),
+    maritalStatus: optionalNullableMaritalStatus(),
+    isBaptized: z.boolean().nullable().optional(),
+    baptismDate: optionalNullableCalendarDate(),
+    addressZipCode: optionalNullableZipCode(),
+    addressStreet: optionalNullableTrimmedString(
+      150,
+      'O logradouro deve ter no máximo 150 caracteres.',
+    ),
+    addressNumber: optionalNullableTrimmedString(20, 'O número deve ter no máximo 20 caracteres.'),
+    addressComplement: optionalNullableTrimmedString(
+      80,
+      'O complemento deve ter no máximo 80 caracteres.',
+    ),
+    addressNeighborhood: optionalNullableTrimmedString(
+      80,
+      'O bairro deve ter no máximo 80 caracteres.',
+    ),
+    addressCity: optionalNullableTrimmedString(80, 'A cidade deve ter no máximo 80 caracteres.'),
+    addressState: optionalNullableBrazilianState(),
+    emergencyContactName: optionalNullableTrimmedString(
+      120,
+      'O nome do contato de emergência deve ter no máximo 120 caracteres.',
+    ),
+    emergencyContactPhone: optionalNullableTrimmedString(
+      30,
+      'O telefone de emergência deve ter no máximo 30 caracteres.',
+    ),
+  })
+  .superRefine(validateBaptismConsistency);
 
 export type CreateMyPersonProfileInput = z.infer<typeof CreateMyPersonProfileSchema>;
 
@@ -480,6 +877,33 @@ export const UpdateMyPersonProfileSchema = z
     phone: optionalNullableTrimmedString(30, 'O telefone deve ter no máximo 30 caracteres.'),
     gender: optionalNullableGender(),
     birthDate: optionalNullableBirthDate(),
+    maritalStatus: optionalNullableMaritalStatus(),
+    isBaptized: z.boolean().nullable().optional(),
+    baptismDate: optionalNullableCalendarDate(),
+    addressZipCode: optionalNullableZipCode(),
+    addressStreet: optionalNullableTrimmedString(
+      150,
+      'O logradouro deve ter no máximo 150 caracteres.',
+    ),
+    addressNumber: optionalNullableTrimmedString(20, 'O número deve ter no máximo 20 caracteres.'),
+    addressComplement: optionalNullableTrimmedString(
+      80,
+      'O complemento deve ter no máximo 80 caracteres.',
+    ),
+    addressNeighborhood: optionalNullableTrimmedString(
+      80,
+      'O bairro deve ter no máximo 80 caracteres.',
+    ),
+    addressCity: optionalNullableTrimmedString(80, 'A cidade deve ter no máximo 80 caracteres.'),
+    addressState: optionalNullableBrazilianState(),
+    emergencyContactName: optionalNullableTrimmedString(
+      120,
+      'O nome do contato de emergência deve ter no máximo 120 caracteres.',
+    ),
+    emergencyContactPhone: optionalNullableTrimmedString(
+      30,
+      'O telefone de emergência deve ter no máximo 30 caracteres.',
+    ),
   })
   .refine(
     (data) =>
@@ -487,11 +911,24 @@ export const UpdateMyPersonProfileSchema = z
       data.displayName !== undefined ||
       data.phone !== undefined ||
       data.gender !== undefined ||
-      data.birthDate !== undefined,
+      data.birthDate !== undefined ||
+      data.maritalStatus !== undefined ||
+      data.isBaptized !== undefined ||
+      data.baptismDate !== undefined ||
+      data.addressZipCode !== undefined ||
+      data.addressStreet !== undefined ||
+      data.addressNumber !== undefined ||
+      data.addressComplement !== undefined ||
+      data.addressNeighborhood !== undefined ||
+      data.addressCity !== undefined ||
+      data.addressState !== undefined ||
+      data.emergencyContactName !== undefined ||
+      data.emergencyContactPhone !== undefined,
     {
       message: 'Informe ao menos um campo para atualizar.',
     },
-  );
+  )
+  .superRefine(validateBaptismConsistency);
 
 export type UpdateMyPersonProfileInput = z.infer<typeof UpdateMyPersonProfileSchema>;
 
@@ -558,6 +995,65 @@ export const UpdatePersonGuardianSchema = z
 
 export type UpdatePersonGuardianInput = z.infer<typeof UpdatePersonGuardianSchema>;
 
+const familyNameSchema = z
+  .string()
+  .trim()
+  .min(2, 'O nome da família deve ter pelo menos 2 caracteres.')
+  .max(120, 'O nome da família deve ter no máximo 120 caracteres.');
+
+export const AddFamilyMemberSchema = z.object({
+  personId: z.string().uuid('Pessoa inválida.'),
+  role: FamilyMemberRoleSchema.optional(),
+});
+
+export type AddFamilyMemberInput = z.infer<typeof AddFamilyMemberSchema>;
+
+export const UpdateFamilyMemberSchema = z.object({
+  role: FamilyMemberRoleSchema,
+});
+
+export type UpdateFamilyMemberInput = z.infer<typeof UpdateFamilyMemberSchema>;
+
+export const CreateFamilySchema = z.object({
+  name: familyNameSchema,
+  notes: optionalNullableTrimmedString(500, 'As observações devem ter no máximo 500 caracteres.'),
+  members: z.array(AddFamilyMemberSchema).max(30).optional(),
+});
+
+export type CreateFamilyInput = z.infer<typeof CreateFamilySchema>;
+
+export const UpdateFamilySchema = z
+  .object({
+    name: familyNameSchema.optional(),
+    notes: optionalNullableTrimmedString(500, 'As observações devem ter no máximo 500 caracteres.'),
+  })
+  .refine((data) => data.name !== undefined || data.notes !== undefined, {
+    message: 'Informe ao menos um campo para atualizar.',
+  });
+
+export type UpdateFamilyInput = z.infer<typeof UpdateFamilySchema>;
+
+export const ListFamiliesQuerySchema = PaginationQuerySchema.extend({
+  search: optionalQuerySearch(),
+});
+
+export type ListFamiliesQuery = z.infer<typeof ListFamiliesQuerySchema>;
+
+function optionalQueryBirthMonth() {
+  return z.preprocess((value) => {
+    if (value === undefined || value === null || value === '') {
+      return undefined;
+    }
+    if (typeof value === 'number') {
+      return value;
+    }
+    if (typeof value === 'string' && /^\d{1,2}$/.test(value.trim())) {
+      return Number(value.trim());
+    }
+    return value;
+  }, z.number().int().min(1, 'Informe um mês entre 1 e 12.').max(12, 'Informe um mês entre 1 e 12.').optional());
+}
+
 export const ListPeopleQuerySchema = PaginationQuerySchema.extend({
   search: optionalQuerySearch(),
   gender: z.preprocess(
@@ -568,6 +1064,17 @@ export const ListPeopleQuerySchema = PaginationQuerySchema.extend({
     (value) => (value === '' || value === undefined ? undefined : value),
     PersonAffiliationSchema.optional(),
   ),
+  membershipStatus: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    PersonMembershipStatusSchema.optional(),
+  ),
+  maritalStatus: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    PersonMaritalStatusSchema.optional(),
+  ),
+  isBaptized: optionalQueryBoolean(),
+  birthMonth: optionalQueryBirthMonth(),
+  hasFamily: optionalQueryBoolean(),
   isActive: optionalQueryBoolean(),
   hasUser: optionalQueryBoolean(),
 });

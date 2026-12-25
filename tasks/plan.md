@@ -1,44 +1,58 @@
-# Implementation Plan: Holyrics Local Bridge & Projector Integration (`holyrics-bridge`) — V2
+# Implementation Plan: People Membership Profile & Complete Families (`people-members`) — V3
 
-Source spec: [spec/SPEC-holyrics-bridge.md](../spec/SPEC-holyrics-bridge.md) (approved 2026-12-19)  
-Capability Map: [spec/capability-map.md](../spec/capability-map.md)  
-Branch: `feat/v2-kids-holyrics`
+Source spec: [spec/SPEC-people-members.md](../spec/SPEC-people-members.md) (approved 2026-12-25)  
+Capability Map: [spec/capability-map.md](../spec/capability-map.md)
 
 ## Overview
 
-Conectar automaticamente os avisos de chamada de pais de `kids-checkin` ao **Holyrics** local no computador Windows da igreja com custo zero (sem Plano Avançado e sem abrir portas no roteador), usando:
+Evoluir a fundação `people` (`+ people-family`) de forma aditiva e retrocompatível para entregar a ficha completa de membros e núcleos familiares no Comuniva V3:
 
-1. Pareamento seguro de pontes (`holyrics_bridges`) exclusivo de `ADMIN`, exibindo `plainToken` (`cmv_brg_...`) uma única vez e persistindo apenas `SHA-256(plainToken)`.
-2. Protocolo outbound HTTPS leve (`agent/poll` + `agent/alerts/:alertId/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), mantendo heartbeat e evitando cold start.
-3. Micro-agente local leve para Windows (`apps/holyrics-bridge`, Node.js 22+ LTS, `fetch` nativo, zero dependências pesadas) com adapter configurável para a API Local do Holyrics, cache anti-duplicação em memória, backoff exponencial e `DRY_RUN`.
-4. Indicador de saúde em tempo real no topo de `/kids/alerts`, seção de gestão em `/kids` (Configuração → Integração Holyrics) e botão **Enviar aviso de teste** (TTL de 2 minutos).
+1. **Contratos compartilhados (`@comuniva/shared`):** enums (`PersonMembershipStatus`, `PersonMaritalStatus`, `FamilyMemberRole`), validadores (`CalendarDateSchema`, `BrazilianStateSchema`, `ZipCodeSchema`), DTOs de endereço/família/contagens, schemas de criação/edição e `ListPeopleQuerySchema` estendido.
+2. **Schema Prisma & migration aditiva com RLS e backfill (`apps/api/prisma`):** colunas de membresia/marcos/endereço/emergência em `public.people` (incl. `birth_month SMALLINT`), tabelas `public.families` e `public.family_members`, `CHECK` constraints imutáveis (sem `CURRENT_DATE`), índices e `ENABLE ROW LEVEL SECURITY`.
+3. **Módulo backend `people` + fachada para `members-overview` (`apps/api`):** sincronização `affiliation ↔ membershipStatus`, consistência `isBaptized ↔ baptismDate`, `birthMonth` automático, edição híbrida em `/people/me` (bloqueando campos administrativos), CRUD de `families`/`family_members` (única família por pessoa e máx. 2 `SPOUSE`), `GET /api/v1/people/:id/family` em 1 chamada, filtros combináveis e fachada read-only (`listPeopleForOverview`, `getPersonFullDetailForOverview`, `getMembershipCountsForOverview`).
+4. **Interface web mobile-first com ViaCEP (`apps/web`):** cliente ViaCEP isolado no browser (validação Zod, timeout ~4s e fallback manual), `/people` com subabas **Pessoas | Famílias**, filtros combináveis, seções em `person-form-sheet.tsx`, `person-family-sheet.tsx` unificada e `/profile` atualizado com seções pessoais + cards read-only de situação na igreja e núcleo familiar.
 
 ## Architecture Decisions
 
-- **Unidirectional boundary (`identity → people (+ people-family) → kids-checkin → holyrics-bridge`):** `HolyricsBridgeModule` importa `KidsCheckinModule` e consome alertas reais exclusivamente via fachada de `KidsCheckinService` (`listPendingAlertsForBridge`, `markAlertDisplayedByBridge`, `resolveActorAccess`). Zero dependência reversa.
-- **Secure token storage:** Token opaco `cmv_brg_<base64url(24 bytes)>` exibido apenas na criação/rotação. Banco armazena apenas `token_hash` (SHA-256 hex 64 chars) e `token_prefix` (14 chars). `BridgeTokenGuard` compara com `crypto.timingSafeEqual`, rejeita pontes inativas com `401` e nunca loga o token.
-- **Idempotent ack:** `KidsCheckinService.markAlertDisplayedByBridge` retorna `true` quando o alerta existe na igreja (mesmo se já marcado `DISPLAYED`/`RESOLVED`), evitando erro em retries de rede.
-- **Additive migration & mandatory RLS:** Tabelas `holyrics_bridges` e `holyrics_bridge_test_alerts` com CHECKs (`duration_seconds BETWEEN 5 AND 120`, `expires_at > created_at`), índices de FK/consulta e `ENABLE ROW LEVEL SECURITY` sem políticas permissivas.
-- **Configurable Holyrics adapter:** `HOLYRICS_ALERT_ENDPOINT`, `HOLYRICS_PAYLOAD_MODE` (`alert` | `communication`) e `DRY_RUN` isolam diferenças de versão da API Local do Holyrics até a validação presencial no telão da igreja.
+- **Invariante `affiliation ↔ membershipStatus` + `birthMonth`:** `VISITOR ↔ VISITOR` e `CHURCH ↔ ATTENDEE | MEMBER`, com backfill conservador (`CHURCH → ATTENDEE`). `birth_month` é sincronizado a partir de `birth_date` e indexado para consultas rápidas de aniversariantes do mês. Todas as `CHECK` constraints no PostgreSQL são imutáveis (sem `CURRENT_DATE`).
+- **Núcleo familiar (`families` + `family_members`) complementar a `person_guardians`:** cada pessoa pertence a no máximo 1 família (`@@unique([churchId, personId])`) com no máximo 2 `SPOUSE` por família; `person_guardians` continua muitos-para-muitos para autorização de retirada no Infantil. `GET /api/v1/people/:id/family` retorna `{ family, guardians, dependents }` em 1 chamada (sem waterfall).
+- **Retrocompatibilidade defensiva:** chamadores legados que enviam apenas `affiliation` continuam funcionando; os mappers de `PeopleService` preservam todos os contratos V1/V2 para manter as suítes existentes verdes.
+- **ViaCEP isolado no cliente (`apps/web/src/features/people/viacep.ts`):** consulta executada exclusivamente no browser com validação Zod da resposta JSON externa, `AbortController` (~4s), preservação de número/complemento e fallback manual garantido (nunca bloqueia salvamento nem faz chamadas HTTP no backend).
+- **Fachada read-only em `PeopleService`:** exporta `listPeopleForOverview`, `getPersonFullDetailForOverview` e `getMembershipCountsForOverview` para o próximo módulo `members-overview`, mantendo dependências unidirecionais sem ciclos.
 
 ## Dependency Graph
 
 ```text
-Step 1 (tasks/plan.md & tasks/todo.md)
-  └──► Step 2 (@comuniva/shared: enums, computeBridgeConnectionState, Zod schemas, DTOs & tests)
-         ├──► Step 3 (Prisma schema + additive RLS migration)
-         │      └──► Step 4 (apps/api holyrics-bridge module + idempotent ack + unit ≥ 80% + E2E)
-         ├──► Step 5 (apps/holyrics-bridge Windows micro-agent + README + start-bridge.bat + Vitest)
-         └──► Step 6 (apps/web Holyrics status banner + Config section + RTL tests)
-                └──► Step 7 (Full verification, prettier check, update checklists & commit)
+Step 1 (@comuniva/shared: enums, schemas, DTOs & Vitest)
+  └──► Step 2 (Prisma schema + additive RLS migration & backfill)
+         └──► Step 3 (apps/api people module + facade + unit ≥ 80% + E2E)
+                └──► Step 4 (apps/web ViaCEP + /people + /profile + RTL tests)
+                       └──► Step 5 (Full verification: build, lint, typecheck, format, perf:budget, test, test:cov, test:e2e)
 ```
 
 ## Task List
 
-- [x] Step 1: Write `tasks/plan.md` and `tasks/todo.md` for `holyrics-bridge`
-- [x] Step 2: Add `@comuniva/shared` `holyrics-bridge.ts`, re-export in `index.ts`, and add `holyrics-bridge.spec.ts`
-- [x] Step 3: Add `HolyricsTargetStatus`, `HolyricsTestAlertStatus`, `HolyricsBridge`, `HolyricsBridgeTestAlert` to `schema.prisma` and deploy additive RLS migration `20261220163000_add_holyrics_bridge_module`
-- [x] Step 4: Implement `apps/api/src/modules/holyrics-bridge`, make `KidsCheckinService.markAlertDisplayedByBridge` idempotent, wire `AppModule`, and add unit (≥ 80% cov) + `holyrics-bridge.e2e-spec.ts`
-- [x] Step 5: Create `apps/holyrics-bridge` (`@comuniva/holyrics-bridge`) with config, Holyrics adapter, Comuniva client, runner (backoff + dedup + DRY_RUN), CLI, `README.md`, `scripts/start-bridge.bat`, and Vitest specs
-- [x] Step 6: Add frontend `holyrics-bridge-api.ts`, `holyrics-bridge-hooks.ts`, `holyrics-status-banner.tsx`, `holyrics-bridge-section.tsx`, wire into `/kids/alerts` & `/kids`, and add/update RTL tests
-- [x] Step 7: Run full verification (`build`, `lint`, `typecheck`, `prettier --check`, `test`, `test:cov` ≥ 80%, `test:e2e`), update checklists, and commit on `feat/v2-kids-holyrics` (no push)
+- [x] **Step 1: Contratos compartilhados em `packages/shared`**
+  - Files: `packages/shared/src/people.ts`, `packages/shared/src/people.spec.ts`
+  - Acceptance: novos enums, `CalendarDateSchema`, `BrazilianStateSchema`, `ZipCodeSchema`, DTOs/schemas de endereço, família, `PeopleOverviewCountsDto` e `ListPeopleQuerySchema` estendido com testes unitários verdes.
+  - Verify: `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test`
+
+- [x] **Step 2: Schema Prisma e migration aditiva com RLS e backfill**
+  - Files: `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/<ts>_add_people_members_delta/migration.sql`
+  - Acceptance: colunas novas em `people` (incl. `membership_status`, `birth_month`), tabelas `families` e `family_members`, índices, backfill conservador (`CHURCH → ATTENDEE`), `CHECK`s imutáveis e `ENABLE ROW LEVEL SECURITY` em ambas as novas tabelas; `prisma:generate` e `prisma:migrate:deploy` sem erro.
+  - Verify: `pnpm --filter @comuniva/api prisma:generate && pnpm --filter @comuniva/api prisma:migrate:deploy`
+
+- [x] **Step 3: Módulo backend `people` + fachada para `members-overview`**
+  - Files: `apps/api/src/modules/people/people.controller.ts`, `apps/api/src/modules/people/people.service.ts`, `apps/api/src/modules/people/people.controller.spec.ts`, `apps/api/src/modules/people/people.service.spec.ts`, `apps/api/test/people-members.e2e-spec.ts` (e mocks de E2E existentes se precisarem dos novos campos)
+  - Acceptance: invariantes `affiliation ↔ membershipStatus` e `isBaptized ↔ baptismDate`, `birthMonth` automático, `/people/me` híbrido bloqueando campos administrativos, CRUD `/families*` e `GET /:id/family`, filtros combináveis (busca incl. telefone, `membershipStatus`, `maritalStatus`, `isBaptized`, `birthMonth`, `hasFamily`), fachada read-only exportada, cobertura ≥ 80% e E2E com isolamento multi-igreja.
+  - Verify: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e`
+
+- [x] **Step 4: Interface web (`apps/web`) com ViaCEP**
+  - Files: `apps/web/src/features/people/viacep.ts`, `viacep.spec.ts`, `people-api.ts`, `people-hooks.ts`, `people-helpers.ts`, `people-page.tsx`, `families-tab.tsx`, `person-form-sheet.tsx`, `person-family-sheet.tsx`, `my-profile-page.tsx`, `people-page.spec.tsx`, `my-profile-page.spec.tsx`
+  - Acceptance: cliente ViaCEP validado com Zod + timeout ~4s + fallback manual; `/people` com subabas **Pessoas | Famílias**, filtros combináveis, seções em `person-form-sheet.tsx` e `person-family-sheet.tsx`; `/profile` com seções pessoais + cards read-only de situação na igreja e núcleo familiar; testes Vitest/RTL verdes.
+  - Verify: `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web build && pnpm perf:budget`
+
+- [x] **Step 5: Verificação final integrada**
+  - Files: checklists em `tasks/todo.md` e `tasks/plan.md`
+  - Acceptance: `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm perf:budget`, `pnpm test`, `test:cov` (≥ 80% em `people`) e `test:e2e` passam com código `0`.
+  - Verify: executar suíte completa e conferir `git status -s`.

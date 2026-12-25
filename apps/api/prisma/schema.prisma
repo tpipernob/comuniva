@@ -41,6 +41,32 @@ enum GuardianRelationship {
   @@map("guardian_relationship")
 }
 
+enum PersonMembershipStatus {
+  VISITOR
+  ATTENDEE
+  MEMBER
+
+  @@map("person_membership_status")
+}
+
+enum PersonMaritalStatus {
+  SINGLE
+  MARRIED
+  WIDOWED
+  DIVORCED
+
+  @@map("person_marital_status")
+}
+
+enum FamilyMemberRole {
+  SPOUSE
+  RESPONSIBLE
+  CHILD
+  OTHER
+
+  @@map("family_member_role")
+}
+
 model Church {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(120)
@@ -51,6 +77,8 @@ model Church {
   memberships                      ChurchMembership[]
   people                           Person[]
   personGuardians                  PersonGuardian[]
+  families                         Family[]
+  familyMembers                    FamilyMember[]
   worshipFunctions                 WorshipFunction[]
   worshipTeamMembers               WorshipTeamMember[]
   worshipMemberSkills              WorshipMemberSkill[]
@@ -129,20 +157,36 @@ model Person {
   fullName    String            @map("full_name") @db.VarChar(120)
   displayName String?           @map("display_name") @db.VarChar(60)
   gender      PersonGender?
-  birthDate   DateTime?         @map("birth_date") @db.Date
-  affiliation PersonAffiliation @default(CHURCH)
-  email       String?           @db.VarChar(255)
-  phone       String?           @db.VarChar(30)
-  notes       String?           @db.Text
-  isActive    Boolean           @default(true) @map("is_active")
-  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  birthDate             DateTime?              @map("birth_date") @db.Date
+  birthMonth            Int?                   @map("birth_month") @db.SmallInt
+  affiliation           PersonAffiliation      @default(CHURCH)
+  membershipStatus      PersonMembershipStatus @default(ATTENDEE) @map("membership_status")
+  maritalStatus         PersonMaritalStatus?   @map("marital_status")
+  isBaptized            Boolean?               @map("is_baptized")
+  baptismDate           DateTime?              @map("baptism_date") @db.Date
+  joinedChurchAt        DateTime?              @map("joined_church_at") @db.Date
+  addressZipCode        String?                @map("address_zip_code") @db.VarChar(12)
+  addressStreet         String?                @map("address_street") @db.VarChar(150)
+  addressNumber         String?                @map("address_number") @db.VarChar(20)
+  addressComplement     String?                @map("address_complement") @db.VarChar(80)
+  addressNeighborhood   String?                @map("address_neighborhood") @db.VarChar(80)
+  addressCity           String?                @map("address_city") @db.VarChar(80)
+  addressState          String?                @map("address_state") @db.Char(2)
+  emergencyContactName  String?                @map("emergency_contact_name") @db.VarChar(120)
+  emergencyContactPhone String?                @map("emergency_contact_phone") @db.VarChar(30)
+  email                 String?                @db.VarChar(255)
+  phone                 String?                @db.VarChar(30)
+  notes                 String?                @db.Text
+  isActive              Boolean                @default(true) @map("is_active")
+  createdAt             DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   church             Church              @relation(fields: [churchId], references: [id], onDelete: Restrict)
   user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   worshipTeamMembers WorshipTeamMember[]
   guardianLinks      PersonGuardian[]    @relation("DependentGuardianLinks")
   dependentLinks     PersonGuardian[]    @relation("GuardianDependentLinks")
+  familyMembership   FamilyMember?
   kidsTeamMembers    KidsTeamMember[]
   kidsChildProfiles  KidsChildProfile[]
   kidsCheckinsChild  KidsCheckin[]       @relation("KidsCheckinChild")
@@ -153,7 +197,9 @@ model Person {
   @@unique([churchId, email])
   @@index([churchId, isActive, fullName])
   @@index([churchId, affiliation, isActive, fullName])
+  @@index([churchId, membershipStatus, isActive, fullName])
   @@index([churchId, birthDate])
+  @@index([churchId, isActive, birthMonth])
   @@index([userId])
   @@map("people")
 }
@@ -180,6 +226,41 @@ model PersonGuardian {
   @@index([dependentPersonId])
   @@index([guardianPersonId])
   @@map("person_guardians")
+}
+
+model Family {
+  id        String         @id @default(uuid()) @db.Uuid
+  churchId  String         @map("church_id") @db.Uuid
+  name      String         @db.VarChar(120)
+  notes     String?        @db.VarChar(500)
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church  Church         @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  members FamilyMember[]
+
+  @@index([churchId, name])
+  @@map("families")
+}
+
+model FamilyMember {
+  id        String           @id @default(uuid()) @db.Uuid
+  churchId  String           @map("church_id") @db.Uuid
+  familyId  String           @map("family_id") @db.Uuid
+  personId  String           @unique @map("person_id") @db.Uuid
+  role      FamilyMemberRole @default(OTHER)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  family Family @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  person Person @relation(fields: [personId], references: [id], onDelete: Cascade)
+
+  @@unique([churchId, personId])
+  @@unique([familyId, personId])
+  @@index([churchId, familyId])
+  @@index([familyId])
+  @@map("family_members")
 }
 
 enum WorshipFunctionCategory {
