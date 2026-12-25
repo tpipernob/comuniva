@@ -617,5 +617,37 @@ describe('WorshipTeamService', () => {
       expect(roster[0]?.skills).toHaveLength(1);
       expect(roster[0]?.allowedCombinations).toHaveLength(0);
     });
+
+    it('listActiveMinistryMembershipsInChurch returns active memberships and short-circuits empty personIds', async () => {
+      expect(await service.listActiveMinistryMembershipsInChurch(CHURCH_ID, [])).toEqual([]);
+      expect(prisma.worshipTeamMember.findMany).not.toHaveBeenCalled();
+
+      prisma.worshipTeamMember.findMany.mockResolvedValue([
+        {
+          personId: PERSON_ID,
+          role: PrismaWorshipTeamRole.MINISTER,
+          skills: [{ function: { name: 'Voz' } }, { function: { name: 'Violão' } }],
+        },
+      ]);
+
+      const result = await service.listActiveMinistryMembershipsInChurch(CHURCH_ID, [PERSON_ID]);
+      expect(result).toEqual([
+        {
+          personId: PERSON_ID,
+          role: WorshipTeamRole.MINISTER,
+          skills: ['Voz', 'Violão'],
+        },
+      ]);
+      expect(prisma.worshipTeamMember.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            churchId: CHURCH_ID,
+            isActive: true,
+            person: { isActive: true },
+            personId: { in: [PERSON_ID] },
+          },
+        }),
+      );
+    });
   });
 });

@@ -17,6 +17,7 @@ import type {
 } from '@comuniva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
+import { membersOverviewKeys } from './members-overview-hooks';
 import {
   addFamilyMember,
   createFamily,
@@ -107,7 +108,10 @@ export function useCreatePersonMutation() {
   return useMutation({
     mutationFn: (input: CreatePersonInput) => createPerson(apiClient, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -120,7 +124,10 @@ export function useUpdatePersonMutation() {
     mutationFn: ({ id, input }: { id: string; input: UpdatePersonInput }) =>
       updatePerson(apiClient, id, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -196,6 +203,7 @@ export function useLinkPersonGuardianMutation() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
       ]);
@@ -218,7 +226,10 @@ export function useUpdatePersonGuardianMutation() {
       input: UpdatePersonGuardianInput;
     }) => updatePersonGuardian(apiClient, personId, linkId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -233,6 +244,7 @@ export function useUnlinkPersonGuardianMutation() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
       ]);
@@ -265,7 +277,10 @@ export function useCreateFamilyMutation() {
   return useMutation({
     mutationFn: (input: CreateFamilyInput) => createFamily(apiClient, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -278,7 +293,10 @@ export function useUpdateFamilyMutation() {
     mutationFn: ({ familyId, input }: { familyId: string; input: UpdateFamilyInput }) =>
       updateFamily(apiClient, familyId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -290,7 +308,10 @@ export function useDeleteFamilyMutation() {
   return useMutation({
     mutationFn: (familyId: string) => deleteFamily(apiClient, familyId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -303,7 +324,10 @@ export function useAddFamilyMemberMutation() {
     mutationFn: ({ familyId, input }: { familyId: string; input: AddFamilyMemberInput }) =>
       addFamilyMember(apiClient, familyId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -323,7 +347,10 @@ export function useUpdateFamilyMemberMutation() {
       input: UpdateFamilyMemberInput;
     }) => updateFamilyMember(apiClient, familyId, personId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }
@@ -336,7 +363,10 @@ export function useRemoveFamilyMemberMutation() {
     mutationFn: ({ familyId, personId }: { familyId: string; personId: string }) =>
       removeFamilyMember(apiClient, familyId, personId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
     },
   });
 }

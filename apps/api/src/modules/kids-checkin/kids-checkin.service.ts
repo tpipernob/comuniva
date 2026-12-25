@@ -90,6 +90,11 @@ import type { AuthenticatedContext } from '../../common/types/authenticated-cont
 import { PeopleService } from '../people/people.service';
 import { DEFAULT_KIDS_ROOMS } from './kids-checkin.presets';
 
+export interface KidsMinistryMembershipSummary {
+  personId: string;
+  role: KidsTeamRole;
+}
+
 export type KidsActorAccess = KidsActorAccessDto;
 
 type AlertWithRoom = KidsParentAlert & { room: { name: string } };
@@ -100,6 +105,33 @@ export class KidsCheckinService {
     private readonly prisma: PrismaService,
     private readonly peopleService: PeopleService,
   ) {}
+
+  async listActiveMinistryMembershipsInChurch(
+    churchId: string,
+    personIds?: string[],
+  ): Promise<KidsMinistryMembershipSummary[]> {
+    if (personIds !== undefined && personIds.length === 0) {
+      return [];
+    }
+
+    const members = await this.prisma.kidsTeamMember.findMany({
+      where: {
+        churchId,
+        isActive: true,
+        person: { isActive: true },
+        ...(personIds !== undefined ? { personId: { in: personIds } } : {}),
+      },
+      select: {
+        personId: true,
+        role: true,
+      },
+    });
+
+    return members.map((member) => ({
+      personId: member.personId,
+      role: KidsTeamRole[member.role],
+    }));
+  }
 
   // --- Hybrid RBAC (also exported for holyrics-bridge) ---
 

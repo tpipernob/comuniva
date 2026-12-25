@@ -1,13 +1,18 @@
 import {
   ChurchRole,
   ErrorCode,
+  FamilyMemberRole,
   GuardianRelationship,
+  MinistryCode,
+  MinistryFilter,
   PersonAffiliation,
   PersonGender,
   PersonMembershipStatus,
   type LinkableUserDto,
-  type PaginatedPeopleResponse,
-  type PersonDto,
+  type MemberDetail360Dto,
+  type MemberOverviewItemDto,
+  type MembersOverviewSummaryDto,
+  type PaginatedMembersOverviewResponse,
   type PersonGuardianDto,
 } from '@comuniva/shared';
 import { screen, waitFor, within } from '@testing-library/react';
@@ -27,10 +32,11 @@ void PeoplePage;
 const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
 const PERSON_1_ID = '550e8400-e29b-41d4-a716-446655440011';
 const PERSON_2_ID = '550e8400-e29b-41d4-a716-446655440012';
+const FAMILY_ID = '550e8400-e29b-41d4-a716-446655440033';
 const USER_1_ID = '550e8400-e29b-41d4-a716-446655440021';
 const USER_2_ID = '550e8400-e29b-41d4-a716-446655440022';
 
-function makePerson(overrides: Partial<PersonDto> = {}): PersonDto {
+function makePerson(overrides: Partial<MemberOverviewItemDto> = {}): MemberOverviewItemDto {
   return {
     id: PERSON_1_ID,
     churchId: CHURCH_ID,
@@ -66,18 +72,38 @@ function makePerson(overrides: Partial<PersonDto> = {}): PersonDto {
       isActive: true,
     },
     family: null,
+    ministries: [],
     createdAt: '2026-12-17T16:00:00.000Z',
     updatedAt: '2026-12-17T16:00:00.000Z',
     ...overrides,
   };
 }
 
+function makeSummary(
+  overrides: Partial<MembersOverviewSummaryDto> = {},
+): MembersOverviewSummaryDto {
+  return {
+    totalActive: 12,
+    members: 7,
+    attendees: 4,
+    visitors: 1,
+    baptized: 6,
+    familiesWithActiveMembers: 3,
+    birthdaysThisMonth: 2,
+    servingTotal: 5,
+    servingWorship: 3,
+    servingKids: 3,
+    referenceMonth: 12,
+    ...overrides,
+  };
+}
+
 function makePaginated(
-  data: PersonDto[],
+  data: MemberOverviewItemDto[],
   page = 1,
   totalItems = data.length,
   totalPages = data.length > 0 ? 1 : 0,
-): PaginatedPeopleResponse {
+): PaginatedMembersOverviewResponse {
   return {
     data,
     pagination: {
@@ -90,7 +116,7 @@ function makePaginated(
 }
 
 describe('PeoplePage (/people)', () => {
-  it('redirects MEMBER to /profile without calling admin /people endpoints', async () => {
+  it('redirects MEMBER to /profile without calling admin /people or /members-overview endpoints', async () => {
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
     const getMock = vi.fn(async (path: string) => {
@@ -121,15 +147,18 @@ describe('PeoplePage (/people)', () => {
     expect(calledPaths.some((path) => path === '/people' || path.startsWith('/people?'))).toBe(
       false,
     );
+    expect(calledPaths.some((path) => path.startsWith('/members-overview'))).toBe(false);
     expect(calledPaths.some((path) => path.startsWith('/people/linkable-users'))).toBe(false);
   });
 
-  it('lists directory cards, filters by status/gender/account/search, and paginates', async () => {
+  it('lists summary bar, directory cards, filters by status/gender/account/ministry/search, and paginates', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.LEADER });
 
-    const person1 = makePerson();
+    const person1 = makePerson({
+      ministries: [{ ministry: MinistryCode.WORSHIP, role: 'MINISTER', skills: ['Voz'] }],
+    });
     const person2 = makePerson({
       id: PERSON_2_ID,
       userId: null,
@@ -143,10 +172,11 @@ describe('PeoplePage (/people)', () => {
 
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
       if (path.includes('page=2')) {
         return makePaginated([person2], 2, 21, 2) as never;
       }
-      if (path.startsWith('/people')) {
+      if (path.startsWith('/members-overview/people')) {
         return makePaginated([person1], 1, 21, 2) as never;
       }
       throw new Error(`Unexpected GET ${path}`);
@@ -167,6 +197,8 @@ describe('PeoplePage (/people)', () => {
     });
 
     expect(await screen.findByText('João Pedro Silva')).toBeInTheDocument();
+    expect(screen.getByText('Louvor · Ministro')).toBeInTheDocument();
+    expect(screen.getByText('Louvor: 3 · Infantil: 3')).toBeInTheDocument();
     expect(screen.getByText('Toca guitarra e violão')).toBeInTheDocument();
     expect(screen.getByText('Conta: jp@igreja.com')).toBeInTheDocument();
     expect(screen.getByText('21 pessoas encontradas')).toBeInTheDocument();
@@ -180,10 +212,20 @@ describe('PeoplePage (/people)', () => {
       expect.anything(),
     );
 
+    // Click Aniversariantes card to filter by referenceMonth (12)
+    await user.click(screen.getByRole('button', { name: /Aniversariantes/i }));
+    await waitFor(() => {
+      expect(getMock).toHaveBeenCalledWith(
+        expect.stringContaining('birthMonth=12'),
+        expect.anything(),
+      );
+    });
+
     await user.click(screen.getByRole('button', { name: 'Próxima' }));
     expect(await screen.findByText('Ana Paula Costa')).toBeInTheDocument();
     expect(screen.getByText('Sem conta vinculada')).toBeInTheDocument();
 
+    await user.selectOptions(screen.getByLabelText('Ministério'), MinistryFilter.WORSHIP);
     await user.selectOptions(screen.getByLabelText('Status'), 'inactive');
     await user.selectOptions(screen.getByLabelText('Gênero'), PersonGender.FEMALE);
     await user.selectOptions(screen.getByLabelText('Conta de acesso'), 'linked');
@@ -192,13 +234,192 @@ describe('PeoplePage (/people)', () => {
     await waitFor(() => {
       const peopleCalls = getMock.mock.calls
         .map(([path]) => path)
-        .filter((path) => path.startsWith('/people?'));
+        .filter((path) => path.startsWith('/members-overview/people?'));
       const lastCall = peopleCalls[peopleCalls.length - 1] ?? '';
+      expect(lastCall).toContain('ministry=WORSHIP');
       expect(lastCall).toContain('isActive=false');
       expect(lastCall).toContain('gender=FEMALE');
       expect(lastCall).toContain('hasUser=true');
       expect(lastCall).toContain('search=Ana');
     });
+  });
+
+  it('opens 360 detail sheet, renders consolidated sections, and triggers Editar and Família shortcuts', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const person = makePerson({
+      addressStreet: 'Av. Paulista',
+      addressNumber: '1000',
+      addressCity: 'São Paulo',
+      addressState: 'SP',
+      addressZipCode: '01310-100',
+      emergencyContactName: 'Maria Silva',
+      emergencyContactPhone: '(11) 98888-7777',
+      isBaptized: true,
+      baptismDate: '2016-04-10',
+      family: { id: FAMILY_ID, name: 'Família Silva', role: FamilyMemberRole.SPOUSE },
+      ministries: [{ ministry: MinistryCode.WORSHIP, role: 'MINISTER', skills: ['Voz', 'Violão'] }],
+    });
+
+    const detail360: MemberDetail360Dto = {
+      person,
+      family: {
+        id: FAMILY_ID,
+        churchId: CHURCH_ID,
+        name: 'Família Silva',
+        notes: null,
+        members: [],
+        createdAt: '2026-12-20T12:00:00.000Z',
+        updatedAt: '2026-12-20T12:00:00.000Z',
+      },
+      guardians: [],
+      dependents: [],
+      ministries: person.ministries,
+    };
+
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
+      if (path === `/members-overview/${PERSON_1_ID}`) return detail360 as never;
+      if (path.startsWith('/members-overview/people')) return makePaginated([person]) as never;
+      if (path.startsWith('/people/linkable-users')) return { data: [] } as never;
+      if (path === `/people/${PERSON_1_ID}/family`) {
+        return { family: detail360.family, guardians: [], dependents: [] } as never;
+      }
+      if (path.startsWith('/people/families')) {
+        return {
+          data: [],
+          pagination: { page: 1, pageSize: 100, totalItems: 0, totalPages: 0 },
+        } as never;
+      }
+      if (path.startsWith('/people?')) return makePaginated([person]) as never;
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/people'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Ver ficha' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Dados pessoais e marcos')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Av\. Paulista, nº 1000/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Emergência: Maria Silva/)).toBeInTheDocument();
+    expect(within(dialog).getByText('Família Silva')).toBeInTheDocument();
+    expect(within(dialog).getByText('Violão')).toBeInTheDocument();
+
+    // Shortcut to Editar
+    await user.click(within(dialog).getByRole('button', { name: 'Editar cadastro' }));
+    expect(await screen.findByRole('heading', { name: 'Editar pessoa' })).toBeInTheDocument();
+  });
+
+  it('exports CSV (incl. truncated warning) and copies WhatsApp formatted list', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const person = makePerson({
+      birthDate: '1992-12-10',
+      ministries: [{ ministry: MinistryCode.WORSHIP, role: 'MINISTER', skills: ['Voz'] }],
+    });
+
+    const originalCreateObjectURL = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    const originalRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
+    const createObjectUrlMock = vi.fn().mockReturnValue('blob:mock-csv');
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      writable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      writable: true,
+      value: revokeObjectUrlMock,
+    });
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: writeTextMock },
+    });
+
+    let exportCallCount = 0;
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
+        if (path.startsWith('/members-overview/people')) return makePaginated([person]) as never;
+        if (path.startsWith('/members-overview/export')) {
+          exportCallCount += 1;
+          return {
+            data: [person],
+            totalItems: exportCallCount === 1 ? 1005 : 1,
+            truncated: exportCallCount === 1,
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }),
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/people'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('João Pedro Silva')).toBeInTheDocument();
+
+    // CSV export with truncated warning
+    await user.click(screen.getByRole('button', { name: 'Exportar CSV' }));
+    expect(
+      await screen.findByText(/CSV exportado com os primeiros 1000 de 1005 registros/),
+    ).toBeInTheDocument();
+    expect(createObjectUrlMock).toHaveBeenCalled();
+
+    // WhatsApp copy (normal list mode)
+    await user.click(screen.getByRole('button', { name: 'Copiar WhatsApp' }));
+    expect(await screen.findByText('Lista copiada para o WhatsApp.')).toBeInTheDocument();
+    expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('João Pedro Silva'));
+
+    // WhatsApp copy (birthday mode)
+    await user.click(screen.getByRole('button', { name: /Aniversariantes/i }));
+    await user.click(screen.getByRole('button', { name: 'Copiar WhatsApp' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenLastCalledWith(
+        expect.stringContaining('Aniversariantes de Dezembro'),
+      );
+    });
+
+    anchorClickSpy.mockRestore();
+    if (originalCreateObjectURL) {
+      Object.defineProperty(URL, 'createObjectURL', originalCreateObjectURL);
+    } else {
+      delete (URL as { createObjectURL?: unknown }).createObjectURL;
+    }
+    if (originalRevokeObjectURL) {
+      Object.defineProperty(URL, 'revokeObjectURL', originalRevokeObjectURL);
+    } else {
+      delete (URL as { revokeObjectURL?: unknown }).revokeObjectURL;
+    }
   });
 
   it('creates a person via PersonFormSheet and displays 409 conflict feedback on duplicate email', async () => {
@@ -236,10 +457,11 @@ describe('PeoplePage (/people)', () => {
     const apiClient: ApiClient = {
       get: vi.fn(async (path: string) => {
         if (path === '/auth/me') return sessionDto as never;
+        if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
         if (path.startsWith('/people/linkable-users')) {
           return { data: [linkableUser] } as never;
         }
-        if (path.startsWith('/people')) {
+        if (path.startsWith('/members-overview/people')) {
           return makePaginated([]) as never;
         }
         throw new Error(`Unexpected GET ${path}`);
@@ -294,6 +516,7 @@ describe('PeoplePage (/people)', () => {
 
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
       if (path.startsWith('/people/linkable-users')) {
         return {
           data: [
@@ -307,7 +530,7 @@ describe('PeoplePage (/people)', () => {
           ],
         } as never;
       }
-      if (path.startsWith('/people')) {
+      if (path.startsWith('/members-overview/people')) {
         return makePaginated([person]) as never;
       }
       throw new Error(`Unexpected GET ${path}`);
@@ -420,6 +643,7 @@ describe('PeoplePage (/people)', () => {
 
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
       if (path === `/people/${child.id}/family`) {
         return { family: null, guardians: currentLinks, dependents: [] } as never;
       }
@@ -435,7 +659,7 @@ describe('PeoplePage (/people)', () => {
       if (path.includes('membershipStatus=VISITOR') || path.includes('affiliation=VISITOR')) {
         return makePaginated([child]) as never;
       }
-      if (path.startsWith('/people')) {
+      if (path.startsWith('/members-overview/people')) {
         return makePaginated([guardian]) as never;
       }
       throw new Error(`Unexpected GET ${path}`);

@@ -1292,4 +1292,37 @@ describe('KidsCheckinService', () => {
       ]);
     });
   });
+
+  describe('members-overview facade', () => {
+    it('listActiveMinistryMembershipsInChurch returns active kids team memberships and short-circuits empty personIds', async () => {
+      expect(await service.listActiveMinistryMembershipsInChurch(CHURCH_ID, [])).toEqual([]);
+      expect(prisma.kidsTeamMember.findMany).not.toHaveBeenCalled();
+
+      prisma.kidsTeamMember.findMany.mockResolvedValue([
+        { personId: PARENT_PERSON_ID, role: PrismaKidsTeamRole.VOLUNTEER },
+      ]);
+
+      const result = await service.listActiveMinistryMembershipsInChurch(CHURCH_ID, [
+        PARENT_PERSON_ID,
+      ]);
+      expect(result).toEqual([
+        {
+          personId: PARENT_PERSON_ID,
+          role: KidsTeamRole.VOLUNTEER,
+        },
+      ]);
+      expect(prisma.kidsTeamMember.findMany).toHaveBeenCalledWith({
+        where: {
+          churchId: CHURCH_ID,
+          isActive: true,
+          person: { isActive: true },
+          personId: { in: [PARENT_PERSON_ID] },
+        },
+        select: {
+          personId: true,
+          role: true,
+        },
+      });
+    });
+  });
 });

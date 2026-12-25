@@ -1,58 +1,42 @@
-# Implementation Plan: People Membership Profile & Complete Families (`people-members`) — V3
+# Implementation Plan: Members 360º Overview, Ministry Filters & Export (`members-overview`) — V3
 
-Source spec: [spec/SPEC-people-members.md](../spec/SPEC-people-members.md) (approved 2026-12-25)  
+Source spec: [spec/SPEC-members-overview.md](../spec/SPEC-members-overview.md) (approved 2026-12-25)  
 Capability Map: [spec/capability-map.md](../spec/capability-map.md)
 
 ## Overview
 
-Evoluir a fundação `people` (`+ people-family`) de forma aditiva e retrocompatível para entregar a ficha completa de membros e núcleos familiares no Comuniva V3:
+Entregar a camada transversal de **leitura 360º, indicadores operacionais, filtro por ministério e exportação simples (CSV + WhatsApp)** sobre `people` + `people-members`, sem novas tabelas/migrations e respeitando dependências estritamente unidirecionais (`members-overview → people, worship-team, kids-checkin`):
 
-1. **Contratos compartilhados (`@comuniva/shared`):** enums (`PersonMembershipStatus`, `PersonMaritalStatus`, `FamilyMemberRole`), validadores (`CalendarDateSchema`, `BrazilianStateSchema`, `ZipCodeSchema`), DTOs de endereço/família/contagens, schemas de criação/edição e `ListPeopleQuerySchema` estendido.
-2. **Schema Prisma & migration aditiva com RLS e backfill (`apps/api/prisma`):** colunas de membresia/marcos/endereço/emergência em `public.people` (incl. `birth_month SMALLINT`), tabelas `public.families` e `public.family_members`, `CHECK` constraints imutáveis (sem `CURRENT_DATE`), índices e `ENABLE ROW LEVEL SECURITY`.
-3. **Módulo backend `people` + fachada para `members-overview` (`apps/api`):** sincronização `affiliation ↔ membershipStatus`, consistência `isBaptized ↔ baptismDate`, `birthMonth` automático, edição híbrida em `/people/me` (bloqueando campos administrativos), CRUD de `families`/`family_members` (única família por pessoa e máx. 2 `SPOUSE`), `GET /api/v1/people/:id/family` em 1 chamada, filtros combináveis e fachada read-only (`listPeopleForOverview`, `getPersonFullDetailForOverview`, `getMembershipCountsForOverview`).
-4. **Interface web mobile-first com ViaCEP (`apps/web`):** cliente ViaCEP isolado no browser (validação Zod, timeout ~4s e fallback manual), `/people` com subabas **Pessoas | Famílias**, filtros combináveis, seções em `person-form-sheet.tsx`, `person-family-sheet.tsx` unificada e `/profile` atualizado com seções pessoais + cards read-only de situação na igreja e núcleo familiar.
+1. **Contratos compartilhados e helpers puros (`@comuniva/shared`):** schemas/DTOs de visão geral, filtros por ministério, resumo, exportação e ficha 360º, além de `sanitizeCsvCell`, `buildMembersCsv`, `formatBirthdaysForWhatsApp` e `formatMembersListForWhatsApp`.
+2. **Fachadas read-only e módulo `members-overview` (`apps/api`):** adicionar `listActiveMinistryMembershipsInChurch(churchId, personIds?)` em `WorshipTeamService` e `KidsCheckinService`; criar `MembersOverviewModule` com rotas estáticas (`/summary`, `/people`, `/export`) antes de `/:personId`, cobertura unitária ≥ 80% e E2E.
+3. **Integração na UI em `/people` (`apps/web`):** barra de resumo no topo, filtro por ministério, badges nos cartões, ficha 360º somente leitura com atalhos **Editar** / **Família**, e botões **Exportar CSV** / **Copiar WhatsApp**.
 
-## Architecture Decisions
+## Resolved Decisions
 
-- **Invariante `affiliation ↔ membershipStatus` + `birthMonth`:** `VISITOR ↔ VISITOR` e `CHURCH ↔ ATTENDEE | MEMBER`, com backfill conservador (`CHURCH → ATTENDEE`). `birth_month` é sincronizado a partir de `birth_date` e indexado para consultas rápidas de aniversariantes do mês. Todas as `CHECK` constraints no PostgreSQL são imutáveis (sem `CURRENT_DATE`).
-- **Núcleo familiar (`families` + `family_members`) complementar a `person_guardians`:** cada pessoa pertence a no máximo 1 família (`@@unique([churchId, personId])`) com no máximo 2 `SPOUSE` por família; `person_guardians` continua muitos-para-muitos para autorização de retirada no Infantil. `GET /api/v1/people/:id/family` retorna `{ family, guardians, dependents }` em 1 chamada (sem waterfall).
-- **Retrocompatibilidade defensiva:** chamadores legados que enviam apenas `affiliation` continuam funcionando; os mappers de `PeopleService` preservam todos os contratos V1/V2 para manter as suítes existentes verdes.
-- **ViaCEP isolado no cliente (`apps/web/src/features/people/viacep.ts`):** consulta executada exclusivamente no browser com validação Zod da resposta JSON externa, `AbortController` (~4s), preservação de número/complemento e fallback manual garantido (nunca bloqueia salvamento nem faz chamadas HTTP no backend).
-- **Fachada read-only em `PeopleService`:** exporta `listPeopleForOverview`, `getPersonFullDetailForOverview` e `getMembershipCountsForOverview` para o próximo módulo `members-overview`, mantendo dependências unidirecionais sem ciclos.
-
-## Dependency Graph
-
-```text
-Step 1 (@comuniva/shared: enums, schemas, DTOs & Vitest)
-  └──► Step 2 (Prisma schema + additive RLS migration & backfill)
-         └──► Step 3 (apps/api people module + facade + unit ≥ 80% + E2E)
-                └──► Step 4 (apps/web ViaCEP + /people + /profile + RTL tests)
-                       └──► Step 5 (Full verification: build, lint, typecheck, format, perf:budget, test, test:cov, test:e2e)
-```
+1. **Navegação:** tudo integrado em `/people` (cards de resumo no topo + filtro por ministério + ficha 360º + botões Exportar CSV / Copiar WhatsApp), sem criar item separado no menu lateral.
+2. **CSV:** separador `;`, UTF-8 com BOM (`\uFEFF`) e sanitização contra CSV formula injection (OWASP: prefixar `'` em células iniciadas por `=`, `+`, `-`, `@`, `\t` ou `\r`).
+3. **Colunas do CSV:** `Nome completo, Apelido, Situação, Vínculo, Telefone, E-mail, Nascimento, Estado civil, Batizado, Data batismo, Entrada, Família, Ministérios, Cidade, UF` (omitindo `notes` internos).
 
 ## Task List
 
-- [x] **Step 1: Contratos compartilhados em `packages/shared`**
-  - Files: `packages/shared/src/people.ts`, `packages/shared/src/people.spec.ts`
-  - Acceptance: novos enums, `CalendarDateSchema`, `BrazilianStateSchema`, `ZipCodeSchema`, DTOs/schemas de endereço, família, `PeopleOverviewCountsDto` e `ListPeopleQuerySchema` estendido com testes unitários verdes.
+- [x] **Step 1: Aprovar spec e atualizar docs de planejamento**
+  - Files: `spec/SPEC-members-overview.md`, `tasks/plan.md`, `tasks/todo.md`
+  - Acceptance: spec marcada `approved (2026-12-25)` com `Resolved Decisions`; plano e todo atualizados.
+
+- [x] **Step 2: Contratos compartilhados e helpers puros (`packages/shared`)**
+  - Files: `packages/shared/src/members-overview.ts`, `packages/shared/src/members-overview.spec.ts`, `packages/shared/src/index.ts`
+  - Acceptance: schemas, DTOs, `sanitizeCsvCell`, `buildMembersCsv`, `formatBirthdaysForWhatsApp`, `formatMembersListForWhatsApp` testados e buildando.
   - Verify: `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test`
 
-- [x] **Step 2: Schema Prisma e migration aditiva com RLS e backfill**
-  - Files: `apps/api/prisma/schema.prisma`, `apps/api/prisma/migrations/<ts>_add_people_members_delta/migration.sql`
-  - Acceptance: colunas novas em `people` (incl. `membership_status`, `birth_month`), tabelas `families` e `family_members`, índices, backfill conservador (`CHURCH → ATTENDEE`), `CHECK`s imutáveis e `ENABLE ROW LEVEL SECURITY` em ambas as novas tabelas; `prisma:generate` e `prisma:migrate:deploy` sem erro.
-  - Verify: `pnpm --filter @comuniva/api prisma:generate && pnpm --filter @comuniva/api prisma:migrate:deploy`
-
-- [x] **Step 3: Módulo backend `people` + fachada para `members-overview`**
-  - Files: `apps/api/src/modules/people/people.controller.ts`, `apps/api/src/modules/people/people.service.ts`, `apps/api/src/modules/people/people.controller.spec.ts`, `apps/api/src/modules/people/people.service.spec.ts`, `apps/api/test/people-members.e2e-spec.ts` (e mocks de E2E existentes se precisarem dos novos campos)
-  - Acceptance: invariantes `affiliation ↔ membershipStatus` e `isBaptized ↔ baptismDate`, `birthMonth` automático, `/people/me` híbrido bloqueando campos administrativos, CRUD `/families*` e `GET /:id/family`, filtros combináveis (busca incl. telefone, `membershipStatus`, `maritalStatus`, `isBaptized`, `birthMonth`, `hasFamily`), fachada read-only exportada, cobertura ≥ 80% e E2E com isolamento multi-igreja.
+- [x] **Step 3: Fachadas read-only e módulo backend `members-overview` (`apps/api`)**
+  - Files: `worship-team.service.ts`, `kids-checkin.service.ts`, `members-overview/*`, `app.module.ts`, `test/members-overview.e2e-spec.ts`
+  - Acceptance: zero migrations novas, dependência unidirecional, rotas estáticas antes de `/:personId`, RBAC `ADMIN|LEADER`, cobertura ≥ 80% e E2E verde.
   - Verify: `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e`
 
-- [x] **Step 4: Interface web (`apps/web`) com ViaCEP**
-  - Files: `apps/web/src/features/people/viacep.ts`, `viacep.spec.ts`, `people-api.ts`, `people-hooks.ts`, `people-helpers.ts`, `people-page.tsx`, `families-tab.tsx`, `person-form-sheet.tsx`, `person-family-sheet.tsx`, `my-profile-page.tsx`, `people-page.spec.tsx`, `my-profile-page.spec.tsx`
-  - Acceptance: cliente ViaCEP validado com Zod + timeout ~4s + fallback manual; `/people` com subabas **Pessoas | Famílias**, filtros combináveis, seções em `person-form-sheet.tsx` e `person-family-sheet.tsx`; `/profile` com seções pessoais + cards read-only de situação na igreja e núcleo familiar; testes Vitest/RTL verdes.
+- [x] **Step 4: Integração frontend em `/people` (`apps/web`)**
+  - Files: `members-overview-api.ts`, `members-overview-hooks.ts`, `people-hooks.ts`, `members-summary-bar.tsx`, `member-detail-360-sheet.tsx`, `people-page.tsx`, `people-page.spec.tsx`
+  - Acceptance: barra de resumo, filtro por ministério, badges, ficha 360º, Exportar CSV e Copiar WhatsApp funcionando e testados.
   - Verify: `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web build && pnpm perf:budget`
 
-- [x] **Step 5: Verificação final integrada**
-  - Files: checklists em `tasks/todo.md` e `tasks/plan.md`
-  - Acceptance: `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm perf:budget`, `pnpm test`, `test:cov` (≥ 80% em `people`) e `test:e2e` passam com código `0`.
-  - Verify: executar suíte completa e conferir `git status -s`.
+- [x] **Step 5: Verificação final integrada e commit escopado**
+  - Acceptance: `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm perf:budget`, `pnpm test`, `test:cov` e `test:e2e` verdes; checklists `[x]` atualizados; commit sem arquivos locais não rastreados e sem push.

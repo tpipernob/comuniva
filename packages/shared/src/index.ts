@@ -2,6 +2,7 @@ export * from './errors';
 export * from './holyrics-bridge';
 export * from './identity';
 export * from './kids-checkin';
+export * from './members-overview';
 export * from './pagination';
 export * from './people';
 export * from './worship-repertoire';

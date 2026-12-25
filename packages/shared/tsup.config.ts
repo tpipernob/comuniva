@@ -12,6 +12,7 @@ export default defineConfig({
     'src/worship-repertoire.ts',
     'src/kids-checkin.ts',
     'src/holyrics-bridge.ts',
+    'src/members-overview.ts',
   ],
   bundle: false,
   format: ['cjs', 'esm'],

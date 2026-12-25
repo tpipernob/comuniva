@@ -1,11 +1,31 @@
 import {
+  MEMBERS_EXPORT_MAX_ITEMS,
+  MinistryFilter,
   PersonAffiliation,
   PersonGender,
   PersonMaritalStatus,
   PersonMembershipStatus,
+  buildMembersCsv,
+  formatBirthdaysForWhatsApp,
+  formatMembersListForWhatsApp,
+  formatMinistryMembershipLabel,
+  type MembersExportQuery,
   type PersonDto,
 } from '@comuniva/shared';
-import { Cake, Home, Link2, Mail, Phone, Plus, Search, UserX, Users } from 'lucide-react';
+import {
+  Cake,
+  Copy,
+  Download,
+  Eye,
+  Home,
+  Link2,
+  Mail,
+  Phone,
+  Plus,
+  Search,
+  UserX,
+  Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -16,6 +36,13 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
 import { FamiliesTab } from './families-tab';
+import { MemberDetail360Sheet } from './member-detail-360-sheet';
+import {
+  useExportMembersOverviewMutation,
+  useMembersOverviewPeopleQuery,
+  useMembersSummaryQuery,
+} from './members-overview-hooks';
+import { MembersSummaryBar } from './members-summary-bar';
 import {
   MONTH_LABELS,
   PERSON_MARITAL_STATUS_LABELS,
@@ -25,8 +52,9 @@ import {
   formatGenderLabel,
   formatMembershipStatusLabel,
   getPeopleErrorMessage,
+  getTodayIsoLocal,
 } from './people-helpers';
-import { usePeopleListQuery, useUpdatePersonMutation } from './people-hooks';
+import { useUpdatePersonMutation } from './people-hooks';
 import { PersonFamilySheet } from './person-family-sheet';
 import { PersonFormSheet } from './person-form-sheet';
 
@@ -39,8 +67,28 @@ type MembershipFilter = 'all' | PersonMembershipStatus;
 type MaritalFilter = 'all' | PersonMaritalStatus;
 type BaptizedFilter = 'all' | 'yes' | 'no';
 type FamilyFilter = 'all' | 'with' | 'without';
+type MinistrySelectFilter = 'all' | MinistryFilter;
 
 const PAGE_SIZE = 20;
+
+const MINISTRY_FILTER_LABELS: Record<MinistryFilter, string> = {
+  [MinistryFilter.WORSHIP]: 'Louvor',
+  [MinistryFilter.KIDS]: 'Infantil',
+  [MinistryFilter.ANY]: 'Com ministério',
+  [MinistryFilter.NONE]: 'Sem ministério',
+};
+
+function triggerCsvDownload(csvContent: string, filename: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
 
 export function PeoplePage() {
   const { role } = useAuth();
@@ -58,6 +106,7 @@ export function PeoplePage() {
   const [baptizedFilter, setBaptizedFilter] = useState<BaptizedFilter>('all');
   const [birthMonthFilter, setBirthMonthFilter] = useState<string>('all');
   const [familyFilter, setFamilyFilter] = useState<FamilyFilter>('all');
+  const [ministryFilter, setMinistryFilter] = useState<MinistrySelectFilter>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [genderFilter, setGenderFilter] = useState<GenderFilter>('all');
   const [accountFilter, setAccountFilter] = useState<AccountFilter>('all');
@@ -65,8 +114,9 @@ export function PeoplePage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<PersonDto | null>(null);
   const [familySheetPerson, setFamilySheetPerson] = useState<PersonDto | null>(null);
+  const [detailPersonId, setDetailPersonId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
-    variant: 'success' | 'danger';
+    variant: 'success' | 'warning' | 'danger';
     message: string;
   } | null>(null);
 
@@ -78,9 +128,7 @@ export function PeoplePage() {
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
-  const queryParams = {
-    page,
-    pageSize: PAGE_SIZE,
+  const filterParams: Partial<MembersExportQuery> = {
     ...(debouncedSearch.length > 0 ? { search: debouncedSearch } : {}),
     ...(membershipFilter !== 'all'
       ? { membershipStatus: membershipFilter }
@@ -99,6 +147,7 @@ export function PeoplePage() {
       : familyFilter === 'without'
         ? { hasFamily: false }
         : {}),
+    ...(ministryFilter !== 'all' ? { ministry: ministryFilter } : {}),
     ...(genderFilter !== 'all' ? { gender: genderFilter } : {}),
     ...(statusFilter === 'active'
       ? { isActive: true }
@@ -112,8 +161,19 @@ export function PeoplePage() {
         : {}),
   };
 
-  const peopleQuery = usePeopleListQuery(queryParams, isAllowed && activeTab === 'people');
+  const queryParams = {
+    page,
+    pageSize: PAGE_SIZE,
+    ...filterParams,
+  };
+
+  const summaryQuery = useMembersSummaryQuery(undefined, isAllowed && activeTab === 'people');
+  const peopleQuery = useMembersOverviewPeopleQuery(
+    queryParams,
+    isAllowed && activeTab === 'people',
+  );
   const updatePersonMutation = useUpdatePersonMutation();
+  const exportMutation = useExportMembersOverviewMutation();
 
   if (!isAllowed) {
     return <Navigate to="/profile" replace />;
@@ -129,6 +189,7 @@ export function PeoplePage() {
     baptizedFilter !== 'all' ||
     birthMonthFilter !== 'all' ||
     familyFilter !== 'all' ||
+    ministryFilter !== 'all' ||
     statusFilter !== 'active' ||
     genderFilter !== 'all' ||
     accountFilter !== 'all';
@@ -152,10 +213,94 @@ export function PeoplePage() {
     setBaptizedFilter('all');
     setBirthMonthFilter('all');
     setFamilyFilter('all');
+    setMinistryFilter('all');
     setStatusFilter('active');
     setGenderFilter('all');
     setAccountFilter('all');
     setPage(1);
+  }
+
+  function handleToggleBirthdaysFilter(month: number) {
+    setBirthMonthFilter((prev) => (prev === String(month) ? 'all' : String(month)));
+    setPage(1);
+  }
+
+  function buildWhatsAppTitle(): string {
+    if (ministryFilter !== 'all') {
+      return `Pessoas — ${MINISTRY_FILTER_LABELS[ministryFilter]}`;
+    }
+    if (membershipFilter === PersonMembershipStatus.MEMBER) {
+      return 'Membros da igreja';
+    }
+    if (membershipFilter === PersonMembershipStatus.ATTENDEE) {
+      return 'Congregados';
+    }
+    if (membershipFilter === PersonMembershipStatus.VISITOR) {
+      return 'Visitantes';
+    }
+    return 'Lista de pessoas';
+  }
+
+  async function handleExportCsv() {
+    setFeedback(null);
+    try {
+      const result = await exportMutation.mutateAsync(filterParams);
+      const csv = buildMembersCsv(result.data);
+      triggerCsvDownload(csv, `pessoas-comuniva-${getTodayIsoLocal()}.csv`);
+      if (result.truncated) {
+        setFeedback({
+          variant: 'warning',
+          message: `CSV exportado com os primeiros ${MEMBERS_EXPORT_MAX_ITEMS} de ${result.totalItems} registros. Refine os filtros para exportar o restante.`,
+        });
+      } else {
+        setFeedback({
+          variant: 'success',
+          message: `CSV exportado com ${result.data.length} ${result.data.length === 1 ? 'registro' : 'registros'}.`,
+        });
+      }
+    } catch (error) {
+      setFeedback({
+        variant: 'danger',
+        message: getPeopleErrorMessage(error, 'Não foi possível exportar o CSV.'),
+      });
+    }
+  }
+
+  async function handleCopyWhatsApp() {
+    setFeedback(null);
+    try {
+      const result = await exportMutation.mutateAsync(filterParams);
+      const text =
+        birthMonthFilter !== 'all'
+          ? formatBirthdaysForWhatsApp(result.data, Number(birthMonthFilter))
+          : formatMembersListForWhatsApp(result.data, buildWhatsAppTitle());
+
+      if (!navigator.clipboard?.writeText) {
+        setFeedback({
+          variant: 'danger',
+          message: 'Área de transferência indisponível neste navegador.',
+        });
+        return;
+      }
+
+      await navigator.clipboard.writeText(text);
+      if (result.truncated) {
+        setFeedback({
+          variant: 'warning',
+          message: `Lista copiada com os primeiros ${MEMBERS_EXPORT_MAX_ITEMS} de ${result.totalItems} registros. Refine os filtros para copiar todos.`,
+        });
+      } else {
+        setFeedback({
+          variant: 'success',
+          message: 'Lista copiada para o WhatsApp.',
+        });
+      }
+    } catch (error) {
+      setFeedback({
+        variant: 'danger',
+        message: getPeopleErrorMessage(error, 'Não foi possível copiar a lista para o WhatsApp.'),
+      });
+    }
   }
 
   async function handleToggleActive(person: PersonDto) {
@@ -194,10 +339,34 @@ export function PeoplePage() {
         </div>
 
         {activeTab === 'people' ? (
-          <Button onClick={openCreateSheet}>
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            <span>Nova pessoa</span>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportMutation.isPending}
+              onClick={() => {
+                void handleExportCsv();
+              }}
+            >
+              <Download className="h-4 w-4" aria-hidden="true" />
+              <span>Exportar CSV</span>
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportMutation.isPending}
+              onClick={() => {
+                void handleCopyWhatsApp();
+              }}
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              <span>Copiar WhatsApp</span>
+            </Button>
+            <Button onClick={openCreateSheet}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              <span>Nova pessoa</span>
+            </Button>
+          </div>
         ) : null}
       </div>
 
@@ -226,6 +395,14 @@ export function PeoplePage() {
         <FamiliesTab />
       ) : (
         <>
+          <MembersSummaryBar
+            summary={summaryQuery.data}
+            isPending={summaryQuery.isPending}
+            isError={summaryQuery.isError}
+            activeBirthMonth={birthMonthFilter}
+            onToggleBirthdaysFilter={handleToggleBirthdaysFilter}
+          />
+
           {feedback ? <Alert variant={feedback.variant}>{feedback.message}</Alert> : null}
 
           <Card>
@@ -244,7 +421,7 @@ export function PeoplePage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                 <div className="flex flex-col gap-1">
                   <label htmlFor="filter-affiliation" className="text-xs font-medium text-muted">
                     Situação
@@ -274,6 +451,27 @@ export function PeoplePage() {
                     <option value={PersonMembershipStatus.ATTENDEE}>Congregados</option>
                     <option value={PersonMembershipStatus.VISITOR}>Visitantes</option>
                     <option value="all">Todos</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label htmlFor="filter-ministry" className="text-xs font-medium text-muted">
+                    Ministério
+                  </label>
+                  <select
+                    id="filter-ministry"
+                    value={ministryFilter}
+                    onChange={(event) => {
+                      setMinistryFilter(event.target.value as MinistrySelectFilter);
+                      setPage(1);
+                    }}
+                    className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    <option value="all">Todos</option>
+                    <option value={MinistryFilter.WORSHIP}>Louvor</option>
+                    <option value={MinistryFilter.KIDS}>Infantil</option>
+                    <option value={MinistryFilter.ANY}>Com ministério</option>
+                    <option value={MinistryFilter.NONE}>Sem ministério</option>
                   </select>
                 </div>
 
@@ -510,6 +708,11 @@ export function PeoplePage() {
                               {person.family.name}
                             </Badge>
                           ) : null}
+                          {person.ministries.map((membership) => (
+                            <Badge key={`${person.id}-${membership.ministry}`} variant="success">
+                              {formatMinistryMembershipLabel(membership)}
+                            </Badge>
+                          ))}
                         </div>
 
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
@@ -554,6 +757,14 @@ export function PeoplePage() {
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDetailPersonId(person.id)}
+                        >
+                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Ver ficha</span>
+                        </Button>
                         <Button
                           variant="outline"
                           size="sm"
@@ -622,6 +833,13 @@ export function PeoplePage() {
           <PersonFamilySheet
             person={familySheetPerson}
             onClose={() => setFamilySheetPerson(null)}
+          />
+
+          <MemberDetail360Sheet
+            personId={detailPersonId}
+            onClose={() => setDetailPersonId(null)}
+            onEdit={(person) => openEditSheet(person)}
+            onManageFamily={(person) => setFamilySheetPerson(person)}
           />
         </>
       )}

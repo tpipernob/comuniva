@@ -47,6 +47,12 @@ import type { AuthenticatedContext } from '../../common/types/authenticated-cont
 import { PeopleService } from '../people/people.service';
 import { DEFAULT_WORSHIP_FUNCTIONS } from './worship-team.presets';
 
+export interface WorshipMinistryMembershipSummary {
+  personId: string;
+  role: WorshipTeamRole;
+  skills: string[];
+}
+
 export interface WorshipActorAccess {
   personId: string | null;
   teamMemberId: string | null;
@@ -116,6 +122,43 @@ export class WorshipTeamService {
     private readonly prisma: PrismaService,
     private readonly peopleService: PeopleService,
   ) {}
+
+  async listActiveMinistryMembershipsInChurch(
+    churchId: string,
+    personIds?: string[],
+  ): Promise<WorshipMinistryMembershipSummary[]> {
+    if (personIds !== undefined && personIds.length === 0) {
+      return [];
+    }
+
+    const members = await this.prisma.worshipTeamMember.findMany({
+      where: {
+        churchId,
+        isActive: true,
+        person: { isActive: true },
+        ...(personIds !== undefined ? { personId: { in: personIds } } : {}),
+      },
+      select: {
+        personId: true,
+        role: true,
+        skills: {
+          where: { function: { isActive: true } },
+          orderBy: [{ function: { displayOrder: 'asc' } }, { function: { name: 'asc' } }],
+          select: {
+            function: {
+              select: { name: true },
+            },
+          },
+        },
+      },
+    });
+
+    return members.map((member) => ({
+      personId: member.personId,
+      role: this.toSharedTeamRole(member.role),
+      skills: member.skills.map((skill) => skill.function.name),
+    }));
+  }
 
   async resolveActorAccess(
     actor: AuthenticatedContext,
