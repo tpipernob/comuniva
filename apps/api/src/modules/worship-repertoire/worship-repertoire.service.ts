@@ -319,12 +319,6 @@ export class WorshipRepertoireService {
       });
     }
 
-    if (query.key) {
-      andFilters.push({
-        OR: [{ defaultKey: query.key }, { frequentKeys: { has: query.key } }],
-      });
-    }
-
     const rows = await this.prisma.worshipSong.findMany({
       where: {
         churchId: actor.churchId,

@@ -32,7 +32,6 @@ export function buildSongsListPath(query: Partial<ListWorshipSongsQuery> = {}): 
   const params = new URLSearchParams();
   if (query.search) params.set('search', query.search);
   if (query.tagId) params.set('tagId', query.tagId);
-  if (query.key) params.set('key', query.key);
   if (query.isActive !== undefined) params.set('isActive', String(query.isActive));
   const qs = params.toString();
   return qs.length > 0 ? `/worship-repertoire/songs?${qs}` : '/worship-repertoire/songs';

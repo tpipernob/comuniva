@@ -379,7 +379,6 @@ describe('WorshipRepertoireService', () => {
     const listRes = await service.listSongs(MEMBER_ACTOR, {
       search: 'bem-vindo',
       tagId: TAG_ID,
-      key: 'A',
       isActive: false,
     });
     expect(listRes.data[0]?.openingLine).toBe('Você é bem-vindo aqui');

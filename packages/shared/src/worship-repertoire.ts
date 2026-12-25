@@ -275,7 +275,6 @@ export const ListWorshipSongsQuerySchema = z.object({
     emptyToUndefined,
     z.string().uuid('Identificador de tag inválido.').optional(),
   ),
-  key: z.preprocess(emptyToUndefined, MusicalKeySchema.optional()),
   isActive: optionalQueryBoolean(),
 });
 

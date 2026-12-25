@@ -1,10 +1,8 @@
 import {
   ChurchRole,
-  MUSICAL_KEYS,
   WorshipScheduleStatus,
   WorshipTeamRole,
   formatRepertoireForWhatsApp,
-  type MusicalKey,
   type WorshipServiceRepertoireItemDto,
   type WorshipSongDto,
 } from '@comuniva/shared';
@@ -83,7 +81,6 @@ export function WorshipRepertoirePage() {
   const [catalogSearch, setCatalogSearch] = useState('');
   const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [catalogTagId, setCatalogTagId] = useState('');
-  const [catalogKey, setCatalogKey] = useState<string>('');
   const [catalogActiveFilter, setCatalogActiveFilter] = useState<'true' | 'false' | 'all'>('true');
 
   // Modals / Sheets
@@ -111,7 +108,6 @@ export function WorshipRepertoirePage() {
     {
       search: debouncedCatalogSearch || undefined,
       tagId: catalogTagId || undefined,
-      key: (catalogKey || undefined) as MusicalKey | undefined,
       isActive:
         canManage && catalogActiveFilter !== 'all' ? catalogActiveFilter === 'true' : undefined,
     },
@@ -669,7 +665,7 @@ export function WorshipRepertoirePage() {
                 </div>
               </CardHeader>
               <CardContent className="flex flex-col gap-3">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="relative sm:col-span-2">
                     <Search
                       className="pointer-events-none absolute top-3 left-3 h-4 w-4 text-muted"
@@ -693,19 +689,6 @@ export function WorshipRepertoirePage() {
                     {tags.map((tag) => (
                       <option key={tag.id} value={tag.id}>
                         {tag.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label="Filtrar catálogo por tom"
-                    value={catalogKey}
-                    onChange={(e) => setCatalogKey(e.target.value)}
-                    className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  >
-                    <option value="">Todos os tons</option>
-                    {MUSICAL_KEYS.map((key) => (
-                      <option key={key} value={key}>
-                        {key}
                       </option>
                     ))}
                   </select>
