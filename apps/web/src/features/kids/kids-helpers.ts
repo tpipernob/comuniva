@@ -56,6 +56,14 @@ export function formatKidsTime(isoDateTime: string): string {
   }
 }
 
+export function formatKidsDate(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (!match) {
+    return isoDate;
+  }
+  return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
 export function getKidsErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof ApiClientError) {
     return error.message;

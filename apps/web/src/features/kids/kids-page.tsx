@@ -10,7 +10,7 @@ import {
 } from '@comuniva/shared';
 import { AlertTriangle, Bell, ExternalLink, Pencil, Plus, Sparkles, XCircle } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, Navigate } from 'react-router-dom';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -48,17 +48,21 @@ import {
 } from './kids-hooks';
 import { KidsSubNav } from './kids-subnav';
 import { KidsRoomSheet } from './kids-room-sheet';
+import { ParentKidsView } from './parent-kids-view';
 import { QuickCheckinSheet } from './quick-checkin-sheet';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
-type Tab = 'session' | 'history' | 'settings';
+type Tab = 'session' | 'my-kids' | 'history' | 'settings';
 
 export function KidsPage() {
   const { role } = useAuth();
+  const [searchParams] = useSearchParams();
   const accessQuery = useKidsAccessQuery(true);
   const access = accessQuery.data;
 
-  const [tab, setTab] = useState<Tab>('session');
+  const [tab, setTab] = useState<Tab>(() =>
+    searchParams.get('tab') === 'my-kids' ? 'my-kids' : 'session',
+  );
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [roomFilterId, setRoomFilterId] = useState<string>('all');
   const [feedback, setFeedback] = useState<{
@@ -95,12 +99,15 @@ export function KidsPage() {
   const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
   const canOperate = isGlobalKidsManager || Boolean(access?.canOperateKids);
   const canManage = isGlobalKidsManager || Boolean(access?.canManageKids);
+  const canViewAlerts = isGlobalKidsManager || Boolean(access?.canViewAlerts);
+  const hasKidsDependents = Boolean(access?.hasKidsDependents);
   const canEditSettings = role === ChurchRole.ADMIN || Boolean(access?.canEditAlertSettings);
+  const effectiveTab: Tab = tab === 'my-kids' && !hasKidsDependents ? 'session' : tab;
 
   const sessionsQuery = useKidsSessionsQuery(canOperate, { includeActiveDetail: true });
   const roomsQuery = useKidsRoomsQuery(canOperate);
-  const teamQuery = useKidsTeamQuery(canManage && tab === 'settings');
-  const settingsQuery = useKidsSettingsQuery(canManage && tab === 'settings');
+  const teamQuery = useKidsTeamQuery(canManage && effectiveTab === 'settings');
+  const settingsQuery = useKidsSettingsQuery(canManage && effectiveTab === 'settings');
 
   const openSessions = (sessionsQuery.data?.data ?? []).filter(
     (s) => s.status === KidsSessionStatus.OPEN,
@@ -113,7 +120,10 @@ export function KidsPage() {
       ? selectedSessionId
       : (openSessions[0]?.id ?? null);
 
-  const detailQuery = useKidsSessionDetailQuery(activeSessionId, canOperate && tab === 'session');
+  const detailQuery = useKidsSessionDetailQuery(
+    activeSessionId,
+    canOperate && effectiveTab === 'session',
+  );
 
   const openSessionMutation = useOpenKidsSessionMutation();
   const closeSessionMutation = useCloseKidsSessionMutation();
@@ -124,7 +134,7 @@ export function KidsPage() {
   const updateTeamMutation = useUpdateKidsTeamMemberMutation();
   const updateSettingsMutation = useUpdateKidsSettingsMutation();
 
-  if (accessQuery.isSuccess && !access?.canOperateKids && access?.canViewAlerts) {
+  if (accessQuery.isSuccess && !canOperate && !hasKidsDependents && access?.canViewAlerts) {
     return <Navigate to="/kids/alerts" replace />;
   }
 
@@ -253,11 +263,13 @@ export function KidsPage() {
             Ministério Infantil
           </h1>
           <p className="text-sm text-muted">
-            Check-in, salas por faixa etária, alergias e avisos para os pais.
+            {!canOperate && hasKidsDependents
+              ? 'Acompanhe em qual sala seus filhos estão e o código de retirada.'
+              : 'Check-in, salas por faixa etária, alergias e avisos para os pais.'}
           </p>
         </div>
 
-        {canOperate ? (
+        {canOperate || canViewAlerts ? (
           <Link
             to="/kids/alerts"
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
@@ -276,13 +288,16 @@ export function KidsPage() {
         </Card>
       ) : null}
 
-      {accessQuery.isSuccess && !canOperate ? (
+      {accessQuery.isSuccess && !canOperate && hasKidsDependents ? <ParentKidsView /> : null}
+
+      {accessQuery.isSuccess && !canOperate && !hasKidsDependents ? (
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Acesso restrito à equipe</CardTitle>
+            <CardTitle className="text-base">Área do Ministério Infantil</CardTitle>
             <CardDescription>
-              Esta área é utilizada pelos líderes e voluntários do Ministério Infantil. Para
-              gerenciar seus filhos e alergias, acesse Meu Perfil.
+              Esta área exibe a operação para a equipe do Infantil e o acompanhamento da sala e
+              código de retirada para pais com filhos cadastrados. Se você tem filhos na igreja,
+              cadastre-os em Meu Perfil para acompanhar por aqui.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -303,14 +318,23 @@ export function KidsPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
-              variant={tab === 'session' ? 'primary' : 'outline'}
+              variant={effectiveTab === 'session' ? 'primary' : 'outline'}
               onClick={() => setTab('session')}
             >
               Culto & Salas
             </Button>
+            {hasKidsDependents ? (
+              <Button
+                size="sm"
+                variant={effectiveTab === 'my-kids' ? 'primary' : 'outline'}
+                onClick={() => setTab('my-kids')}
+              >
+                Meus filhos
+              </Button>
+            ) : null}
             <Button
               size="sm"
-              variant={tab === 'history' ? 'primary' : 'outline'}
+              variant={effectiveTab === 'history' ? 'primary' : 'outline'}
               onClick={() => setTab('history')}
             >
               Histórico
@@ -318,7 +342,7 @@ export function KidsPage() {
             {canManage ? (
               <Button
                 size="sm"
-                variant={tab === 'settings' ? 'primary' : 'outline'}
+                variant={effectiveTab === 'settings' ? 'primary' : 'outline'}
                 onClick={() => setTab('settings')}
               >
                 Configuração
@@ -326,7 +350,9 @@ export function KidsPage() {
             ) : null}
           </div>
 
-          {tab === 'session' ? (
+          {effectiveTab === 'my-kids' ? <ParentKidsView /> : null}
+
+          {effectiveTab === 'session' ? (
             <div className="flex flex-col gap-4">
               <Card>
                 <CardContent className="flex flex-col gap-3 pt-4">
@@ -618,7 +644,7 @@ export function KidsPage() {
             </div>
           ) : null}
 
-          {tab === 'history' ? (
+          {effectiveTab === 'history' ? (
             <div className="flex flex-col gap-3">
               {closedSessions.length === 0 ? (
                 <Card>
@@ -655,7 +681,7 @@ export function KidsPage() {
             </div>
           ) : null}
 
-          {tab === 'settings' && canManage ? (
+          {effectiveTab === 'settings' && canManage ? (
             <div className="flex flex-col gap-4">
               {canEditSettings ? (
                 <Card>

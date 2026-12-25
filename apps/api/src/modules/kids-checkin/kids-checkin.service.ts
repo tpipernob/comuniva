@@ -51,7 +51,10 @@ import {
   type ListKidsAlertsQuery,
   type ListKidsSessionsQuery,
   type MyChildCareItemDto,
+  type MyChildCheckinDto,
   type MyChildrenCareResponseDto,
+  type MyKidsCheckinsResponseDto,
+  type MyKidsChildSummaryDto,
   type PersonGuardianDto,
   type PersonGuardianSummary,
   type PersonSummary,
@@ -107,34 +110,41 @@ export class KidsCheckinService {
     const includeTeamRole = options.includeTeamRole ?? true;
 
     if (actor.role === ChurchRole.ADMIN) {
-      const member = includeTeamRole ? await this.findTeamMemberForActor(actor) : null;
+      const { member, hasKidsDependents } = includeTeamRole
+        ? await this.resolveActorTeamAndDependents(actor)
+        : { member: null, hasKidsDependents: false };
       return {
         canManageKids: true,
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: true,
+        hasKidsDependents,
         role: member ? KidsTeamRole[member.role] : null,
       };
     }
 
     if (actor.role === ChurchRole.LEADER) {
-      const member = includeTeamRole ? await this.findTeamMemberForActor(actor) : null;
+      const { member, hasKidsDependents } = includeTeamRole
+        ? await this.resolveActorTeamAndDependents(actor)
+        : { member: null, hasKidsDependents: false };
       return {
         canManageKids: true,
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: false,
+        hasKidsDependents,
         role: member ? KidsTeamRole[member.role] : null,
       };
     }
 
-    const member = await this.findTeamMemberForActor(actor);
+    const { member, hasKidsDependents } = await this.resolveActorTeamAndDependents(actor);
     if (!member || !member.isActive) {
       return {
         canManageKids: false,
         canOperateKids: false,
         canViewAlerts: false,
         canEditAlertSettings: false,
+        hasKidsDependents,
         role: null,
       };
     }
@@ -146,6 +156,7 @@ export class KidsCheckinService {
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: false,
+        hasKidsDependents,
         role,
       };
     }
@@ -156,6 +167,7 @@ export class KidsCheckinService {
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: false,
+        hasKidsDependents,
         role,
       };
     }
@@ -165,8 +177,146 @@ export class KidsCheckinService {
       canOperateKids: false,
       canViewAlerts: true,
       canEditAlertSettings: false,
+      hasKidsDependents,
       role: KidsTeamRole.MEDIA,
     };
+  }
+
+  // --- Parent self-service check-ins (/me/checkins) ---
+
+  async listMyChildrenCheckins(actor: AuthenticatedContext): Promise<MyKidsCheckinsResponseDto> {
+    const actorPerson = await this.peopleService.resolvePersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
+
+    if (!actorPerson) {
+      return { activeCheckins: [], recentCheckouts: [], children: [] };
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const dependentLinks = await this.peopleService.listDependentsForGuardianInChurch(
+      actor.churchId,
+      actorPerson.id,
+    );
+    const activeLinks = dependentLinks.filter((link) => link.dependent.isActive);
+
+    if (activeLinks.length === 0) {
+      return { activeCheckins: [], recentCheckouts: [], children: [] };
+    }
+
+    const childIds = activeLinks.map((link) => link.dependentPersonId);
+    const linkByChildId = new Map(activeLinks.map((link) => [link.dependentPersonId, link]));
+
+    const [profiles, checkins] = await Promise.all([
+      this.prisma.kidsChildProfile.findMany({
+        where: {
+          churchId: actor.churchId,
+          childPersonId: { in: childIds },
+        },
+      }),
+      this.prisma.kidsCheckin.findMany({
+        where: {
+          churchId: actor.churchId,
+          childPersonId: { in: childIds },
+          status: { in: [PrismaKidsCheckinStatus.CHECKED_IN, PrismaKidsCheckinStatus.CHECKED_OUT] },
+          session: { status: PrismaKidsSessionStatus.OPEN },
+        },
+        include: {
+          session: true,
+          room: true,
+          alerts: {
+            where: {
+              status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+            },
+            orderBy: [{ triggeredAt: 'desc' }],
+            take: 1,
+          },
+        },
+        orderBy: [{ checkedInAt: 'desc' }],
+      }),
+    ]);
+
+    const profileByChildId = new Map(profiles.map((profile) => [profile.childPersonId, profile]));
+
+    const children: MyKidsChildSummaryDto[] = activeLinks.map((link) => {
+      const profile = profileByChildId.get(link.dependentPersonId);
+      return {
+        childPersonId: link.dependentPersonId,
+        fullName: link.dependent.fullName,
+        displayName: link.dependent.displayName,
+        care: {
+          allergies: profile?.allergies ?? null,
+          medicalNotes: profile?.medicalNotes ?? null,
+          specialNeeds: profile?.specialNeeds ?? null,
+        },
+      };
+    });
+
+    const activeCheckins: MyChildCheckinDto[] = [];
+    const recentCheckouts: MyChildCheckinDto[] = [];
+
+    for (const checkin of checkins) {
+      const link = linkByChildId.get(checkin.childPersonId);
+      if (!link) continue;
+
+      const profile = profileByChildId.get(checkin.childPersonId);
+      const activeAlertRecord = checkin.alerts[0] ?? null;
+
+      const dto: MyChildCheckinDto = {
+        id: checkin.id,
+        sessionId: checkin.sessionId,
+        sessionTitle: checkin.session.title,
+        sessionDate: this.formatUtcDateToIso(checkin.session.sessionDate),
+        sessionStartTime: checkin.session.startTime,
+        sessionStatus: KidsSessionStatus[checkin.session.status],
+        childPersonId: checkin.childPersonId,
+        childFullName: link.dependent.fullName,
+        childDisplayName: link.dependent.displayName,
+        roomId: checkin.roomId,
+        roomName: checkin.room.name,
+        pickupNumber: checkin.pickupNumber,
+        pickupCode: checkin.pickupCode,
+        status: KidsCheckinStatus[checkin.status],
+        droppedOffByName: checkin.droppedOffByName,
+        checkedInAt: checkin.checkedInAt.toISOString(),
+        checkedOutByName: checkin.checkedOutByName,
+        checkedOutAt: checkin.checkedOutAt ? checkin.checkedOutAt.toISOString() : null,
+        checkinNotes: checkin.checkinNotes,
+        care: {
+          allergies: profile?.allergies ?? null,
+          medicalNotes: profile?.medicalNotes ?? null,
+          specialNeeds: profile?.specialNeeds ?? null,
+        },
+        activeAlert: activeAlertRecord
+          ? {
+              id: activeAlertRecord.id,
+              status: KidsAlertStatus[activeAlertRecord.status],
+              displayMessage: activeAlertRecord.displayMessage,
+              triggeredAt: activeAlertRecord.triggeredAt.toISOString(),
+              displayedAt: activeAlertRecord.displayedAt
+                ? activeAlertRecord.displayedAt.toISOString()
+                : null,
+            }
+          : null,
+      };
+
+      if (checkin.status === PrismaKidsCheckinStatus.CHECKED_IN) {
+        activeCheckins.push(dto);
+      } else {
+        recentCheckouts.push(dto);
+      }
+    }
+
+    return { activeCheckins, recentCheckouts, children };
   }
 
   // --- Parent self-service care (/me/children/care) ---
@@ -1739,26 +1889,35 @@ export class KidsCheckinService {
 
   // --- Internal helpers ---
 
-  private async findTeamMemberForActor(
+  private async resolveActorTeamAndDependents(
     actor: AuthenticatedContext,
-  ): Promise<KidsTeamMember | null> {
+  ): Promise<{ member: KidsTeamMember | null; hasKidsDependents: boolean }> {
     const person = await this.peopleService.resolvePersonForUser(
       actor.churchId,
       actor.userId,
       actor.email,
     );
     if (!person || !person.isActive) {
-      return null;
+      return { member: null, hasKidsDependents: false };
     }
 
-    return this.prisma.kidsTeamMember.findUnique({
-      where: {
-        churchId_personId: {
-          churchId: actor.churchId,
-          personId: person.id,
+    const [member, dependentLinks] = await Promise.all([
+      this.prisma.kidsTeamMember.findUnique({
+        where: {
+          churchId_personId: {
+            churchId: actor.churchId,
+            personId: person.id,
+          },
         },
-      },
-    });
+      }),
+      this.peopleService.listDependentsForGuardianInChurch(actor.churchId, person.id),
+    ]);
+
+    const hasKidsDependents = (dependentLinks ?? []).some(
+      (link) => link.dependent?.isActive !== false,
+    );
+
+    return { member, hasKidsDependents };
   }
 
   private async requireManageKids(actor: AuthenticatedContext): Promise<KidsActorAccess> {

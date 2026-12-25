@@ -628,6 +628,7 @@ export const KidsActorAccessDtoSchema = z.object({
   canOperateKids: z.boolean(),
   canViewAlerts: z.boolean(),
   canEditAlertSettings: z.boolean(),
+  hasKidsDependents: z.boolean().default(false),
   role: KidsTeamRoleSchema.nullable(),
 });
 
@@ -896,3 +897,56 @@ export const BridgePendingAlertDtoSchema = z.object({
 });
 
 export type BridgePendingAlertDto = z.infer<typeof BridgePendingAlertDtoSchema>;
+
+export const MyChildActiveAlertDtoSchema = z.object({
+  id: z.string().uuid(),
+  status: KidsAlertStatusSchema,
+  displayMessage: z.string(),
+  triggeredAt: z.string().datetime(),
+  displayedAt: z.string().datetime().nullable(),
+});
+
+export type MyChildActiveAlertDto = z.infer<typeof MyChildActiveAlertDtoSchema>;
+
+export const MyChildCheckinDtoSchema = z.object({
+  id: z.string().uuid(),
+  sessionId: z.string().uuid(),
+  sessionTitle: z.string(),
+  sessionDate: z.string(),
+  sessionStartTime: z.string().nullable(),
+  sessionStatus: KidsSessionStatusSchema,
+  childPersonId: z.string().uuid(),
+  childFullName: z.string(),
+  childDisplayName: z.string().nullable(),
+  roomId: z.string().uuid(),
+  roomName: z.string(),
+  pickupNumber: z.number().int(),
+  pickupCode: z.string(),
+  status: KidsCheckinStatusSchema,
+  droppedOffByName: z.string().nullable(),
+  checkedInAt: z.string().datetime(),
+  checkedOutByName: z.string().nullable(),
+  checkedOutAt: z.string().datetime().nullable(),
+  checkinNotes: z.string().nullable(),
+  care: KidsChildCareDtoSchema,
+  activeAlert: MyChildActiveAlertDtoSchema.nullable(),
+});
+
+export type MyChildCheckinDto = z.infer<typeof MyChildCheckinDtoSchema>;
+
+export const MyKidsChildSummaryDtoSchema = z.object({
+  childPersonId: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  care: KidsChildCareDtoSchema,
+});
+
+export type MyKidsChildSummaryDto = z.infer<typeof MyKidsChildSummaryDtoSchema>;
+
+export const MyKidsCheckinsResponseSchema = z.object({
+  activeCheckins: z.array(MyChildCheckinDtoSchema),
+  recentCheckouts: z.array(MyChildCheckinDtoSchema),
+  children: z.array(MyKidsChildSummaryDtoSchema),
+});
+
+export type MyKidsCheckinsResponseDto = z.infer<typeof MyKidsCheckinsResponseSchema>;

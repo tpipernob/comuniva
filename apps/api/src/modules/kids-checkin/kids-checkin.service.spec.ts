@@ -278,6 +278,7 @@ describe('KidsCheckinService', () => {
   describe('hybrid RBAC', () => {
     it('resolves ADMIN, LEADER, Kids LEADER/VOLUNTEER/MEDIA, and outsider access accurately', async () => {
       peopleService.resolvePersonForUser.mockResolvedValue(makeSummary({ id: PARENT_PERSON_ID }));
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValue([]);
       prisma.kidsTeamMember.findUnique.mockResolvedValue(null);
 
       expect(await service.resolveActorAccess(makeActor({ role: ChurchRole.ADMIN }))).toEqual({
@@ -285,6 +286,7 @@ describe('KidsCheckinService', () => {
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: true,
+        hasKidsDependents: false,
         role: null,
       });
 
@@ -293,6 +295,7 @@ describe('KidsCheckinService', () => {
         canOperateKids: true,
         canViewAlerts: true,
         canEditAlertSettings: false,
+        hasKidsDependents: false,
         role: null,
       });
 
@@ -305,6 +308,7 @@ describe('KidsCheckinService', () => {
         canManageKids: true,
         canOperateKids: true,
         canEditAlertSettings: false,
+        hasKidsDependents: false,
         role: KidsTeamRole.LEADER,
       });
 
@@ -317,6 +321,7 @@ describe('KidsCheckinService', () => {
         canManageKids: false,
         canOperateKids: true,
         canViewAlerts: true,
+        hasKidsDependents: false,
         role: KidsTeamRole.VOLUNTEER,
       });
 
@@ -330,6 +335,7 @@ describe('KidsCheckinService', () => {
         canOperateKids: false,
         canViewAlerts: true,
         canEditAlertSettings: false,
+        hasKidsDependents: false,
         role: KidsTeamRole.MEDIA,
       });
 
@@ -338,7 +344,163 @@ describe('KidsCheckinService', () => {
         canManageKids: false,
         canOperateKids: false,
         canViewAlerts: false,
+        hasKidsDependents: false,
         role: null,
+      });
+
+      prisma.kidsTeamMember.findUnique.mockResolvedValueOnce(null);
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+      expect(await service.resolveActorAccess(makeActor())).toEqual({
+        canManageKids: false,
+        canOperateKids: false,
+        canViewAlerts: false,
+        canEditAlertSettings: false,
+        hasKidsDependents: true,
+        role: null,
+      });
+    });
+  });
+
+  describe('parent self-service check-ins (listMyChildrenCheckins)', () => {
+    it('returns empty payload when actor has no linked person or no active dependents', async () => {
+      peopleService.resolvePersonForUser.mockResolvedValueOnce(null);
+      expect(await service.listMyChildrenCheckins(makeActor())).toEqual({
+        activeCheckins: [],
+        recentCheckouts: [],
+        children: [],
+      });
+
+      peopleService.resolvePersonForUser.mockResolvedValueOnce(
+        makeSummary({ id: PARENT_PERSON_ID, isActive: true }),
+      );
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValueOnce([]);
+      expect(await service.listMyChildrenCheckins(makeActor())).toEqual({
+        activeCheckins: [],
+        recentCheckouts: [],
+        children: [],
+      });
+    });
+
+    it('throws FORBIDDEN when actor person record is inactive', async () => {
+      peopleService.resolvePersonForUser.mockResolvedValueOnce(
+        makeSummary({ id: PARENT_PERSON_ID, isActive: false }),
+      );
+      await expect(service.listMyChildrenCheckins(makeActor())).rejects.toMatchObject({
+        code: ErrorCode.FORBIDDEN,
+      });
+    });
+
+    it('returns active check-ins with alert and recent checkouts without leaking internal notes', async () => {
+      peopleService.resolvePersonForUser.mockResolvedValueOnce(
+        makeSummary({ id: PARENT_PERSON_ID, isActive: true }),
+      );
+      peopleService.listDependentsForGuardianInChurch.mockResolvedValueOnce([
+        makeGuardianSummary(),
+      ]);
+      prisma.kidsChildProfile.findMany.mockResolvedValueOnce([
+        {
+          id: 'prof-1',
+          churchId: CHURCH_ID,
+          childPersonId: CHILD_PERSON_ID,
+          allergies: 'Amendoim',
+          medicalNotes: 'Usa bombinha',
+          specialNeeds: null,
+          defaultRoomId: ROOM_ID,
+          internalNotes: 'NOTA INTERNA SECRETA',
+          updatedAt: NOW,
+        },
+      ]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([
+        {
+          id: CHECKIN_ID,
+          churchId: CHURCH_ID,
+          sessionId: SESSION_ID,
+          childPersonId: CHILD_PERSON_ID,
+          roomId: ROOM_ID,
+          pickupNumber: 4,
+          pickupCode: '04',
+          status: PrismaKidsCheckinStatus.CHECKED_IN,
+          droppedOffByName: 'Carlos Silva',
+          checkedInAt: NOW,
+          checkedOutByName: null,
+          checkedOutAt: null,
+          checkinNotes: 'Chegou animado',
+          session: {
+            id: SESSION_ID,
+            title: 'Culto Domingo Manhã',
+            sessionDate: new Date('2026-12-20T00:00:00.000Z'),
+            startTime: '09:30',
+            status: PrismaKidsSessionStatus.OPEN,
+          },
+          room: {
+            id: ROOM_ID,
+            name: 'Jardim',
+          },
+          alerts: [
+            {
+              id: ALERT_ID,
+              status: PrismaKidsAlertStatus.PENDING,
+              displayMessage: 'Ministério Infantil (Jardim) — Código #04, favor comparecer',
+              reason: PrismaKidsAlertReason.CRYING,
+              internalNote: 'NOTA DO ALERTA SECRETA',
+              triggeredAt: NOW,
+              displayedAt: null,
+            },
+          ],
+        },
+        {
+          id: '550e8400-e29b-41d4-a716-446655440051',
+          churchId: CHURCH_ID,
+          sessionId: SESSION_ID,
+          childPersonId: CHILD_PERSON_ID,
+          roomId: ROOM_ID,
+          pickupNumber: 1,
+          pickupCode: '01',
+          status: PrismaKidsCheckinStatus.CHECKED_OUT,
+          droppedOffByName: 'Carlos Silva',
+          checkedInAt: NOW,
+          checkedOutByName: 'Ana Silva',
+          checkedOutAt: NOW,
+          checkinNotes: null,
+          session: {
+            id: SESSION_ID,
+            title: 'Culto Domingo Manhã',
+            sessionDate: new Date('2026-12-20T00:00:00.000Z'),
+            startTime: '09:30',
+            status: PrismaKidsSessionStatus.OPEN,
+          },
+          room: {
+            id: ROOM_ID,
+            name: 'Jardim',
+          },
+          alerts: [],
+        },
+      ]);
+
+      const result = await service.listMyChildrenCheckins(makeActor());
+      expect(result.activeCheckins).toHaveLength(1);
+      expect(result.recentCheckouts).toHaveLength(1);
+      expect(result.children).toHaveLength(1);
+      expect(result.activeCheckins[0]).toMatchObject({
+        roomName: 'Jardim',
+        pickupCode: '04',
+        sessionDate: '2026-12-20',
+        care: { allergies: 'Amendoim', medicalNotes: 'Usa bombinha', specialNeeds: null },
+        activeAlert: {
+          id: ALERT_ID,
+          status: KidsAlertStatus.PENDING,
+          displayMessage: 'Ministério Infantil (Jardim) — Código #04, favor comparecer',
+        },
+      });
+      expect('internalNotes' in result.activeCheckins[0]!).toBe(false);
+      expect('internalNote' in result.activeCheckins[0]!.activeAlert!).toBe(false);
+      expect('reason' in result.activeCheckins[0]!.activeAlert!).toBe(false);
+      expect(result.recentCheckouts[0]).toMatchObject({
+        pickupCode: '01',
+        checkedOutByName: 'Ana Silva',
+        status: KidsCheckinStatus.CHECKED_OUT,
       });
     });
   });

@@ -243,6 +243,16 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
       if (path === '/worship-team/me') return myRes as never;
+      if (path === '/kids/me/access') {
+        return {
+          canManageKids: false,
+          canOperateKids: false,
+          canViewAlerts: false,
+          canEditAlertSettings: false,
+          hasKidsDependents: false,
+          role: null,
+        } as never;
+      }
       throw new Error(`Unexpected GET ${path}`);
     });
 
@@ -265,7 +275,8 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
         'Sua conta ainda não está vinculada como membro ativo da equipe de louvor.',
       ),
     ).toBeInTheDocument();
-    expect(getMock).toHaveBeenCalledTimes(2);
+    const paths = getMock.mock.calls.map(([path]) => path);
+    expect(paths.some((p) => p.startsWith('/worship-scheduling'))).toBe(false);
   });
 
   it('lets active member view visual deadline, add PAIR_WITH_MEMBER constraint, hide draft in COLLECTING, and copy PUBLISHED schedule to WhatsApp', async () => {

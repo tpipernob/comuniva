@@ -140,7 +140,8 @@ describe('KidsPage (/kids)', () => {
     };
 
     renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
-    expect(await screen.findByText('Acesso restrito à equipe')).toBeInTheDocument();
+    expect(await screen.findByText('Área do Ministério Infantil')).toBeInTheDocument();
+    expect(screen.getByText(/cadastre-os em Meu Perfil/i)).toBeInTheDocument();
   });
 
   it('redirects MEDIA-only user to /kids/alerts', async () => {
@@ -411,5 +412,212 @@ describe('KidsPage (/kids)', () => {
     expect(
       await screen.findByText('Check-in de Pedro Henrique Silva (#01) cancelado.'),
     ).toBeInTheDocument();
+  });
+
+  it('shows parent view with active room, pickup code, alert banner, and allergies for parent MEMBER', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('pai@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: false,
+            canOperateKids: false,
+            canViewAlerts: false,
+            canEditAlertSettings: false,
+            hasKidsDependents: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/me/checkins') {
+          return {
+            activeCheckins: [
+              {
+                id: CHECKIN_ID,
+                sessionId: SESSION_ID,
+                sessionTitle: 'Culto Domingo Manhã',
+                sessionDate: '2026-12-20',
+                sessionStartTime: '09:30',
+                sessionStatus: KidsSessionStatus.OPEN,
+                childPersonId: CHILD_ID,
+                childFullName: 'Pedro Henrique Silva',
+                childDisplayName: 'Pedro',
+                roomId: ROOM_ID,
+                roomName: 'Jardim',
+                pickupNumber: 4,
+                pickupCode: '04',
+                status: KidsCheckinStatus.CHECKED_IN,
+                droppedOffByName: 'Carlos Silva',
+                checkedInAt: '2026-12-20T12:30:00.000Z',
+                checkedOutByName: null,
+                checkedOutAt: null,
+                checkinNotes: null,
+                care: { allergies: 'Amendoim', medicalNotes: null, specialNeeds: null },
+                activeAlert: {
+                  id: '550e8400-e29b-41d4-a716-446655440060',
+                  status: KidsAlertStatus.PENDING,
+                  displayMessage: 'Ministério Infantil (Jardim) — Código #04, favor comparecer',
+                  triggeredAt: '2026-12-20T12:40:00.000Z',
+                  displayedAt: null,
+                },
+              },
+            ],
+            recentCheckouts: [],
+            children: [
+              {
+                childPersonId: CHILD_ID,
+                fullName: 'Pedro Henrique Silva',
+                displayName: 'Pedro',
+                care: { allergies: 'Amendoim', medicalNotes: null, specialNeeds: null },
+              },
+            ],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Pedro Henrique Silva')).toBeInTheDocument();
+    expect(screen.getByText('Jardim')).toBeInTheDocument();
+    expect(screen.getAllByText('#04').length).toBeGreaterThan(0);
+    expect(screen.getByText('A equipe do Infantil está chamando você!')).toBeInTheDocument();
+    expect(screen.getByText(/Alergia: Amendoim/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Chamar pais' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Registrar retirada' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Central de Avisos' })).not.toBeInTheDocument();
+  });
+
+  it('shows empty state and registered children list for parent MEMBER with no active check-in', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('pai@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: false,
+            canOperateKids: false,
+            canViewAlerts: false,
+            canEditAlertSettings: false,
+            hasKidsDependents: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/me/checkins') {
+          return {
+            activeCheckins: [],
+            recentCheckouts: [],
+            children: [
+              {
+                childPersonId: CHILD_ID,
+                fullName: 'Pedro Henrique Silva',
+                displayName: 'Pedro',
+                care: { allergies: null, medicalNotes: null, specialNeeds: null },
+              },
+            ],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Nenhuma criança em sala neste momento')).toBeInTheDocument();
+    expect(screen.getByText('Pedro Henrique Silva')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Gerenciar filhos e cuidados' })).toHaveAttribute(
+      'href',
+      '/profile',
+    );
+  });
+
+  it('shows Meus filhos tab for ADMIN who also has registered dependents and supports ?tab=my-kids', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin-pai@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: true,
+            canOperateKids: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            hasKidsDependents: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true') {
+          return { data: [SESSION] } as never;
+        }
+        if (path === '/kids/rooms') return { data: [ROOM] } as never;
+        if (path === `/kids/sessions/${SESSION_ID}`) return DETAIL as never;
+        if (path === '/kids/me/checkins') {
+          return {
+            activeCheckins: [
+              {
+                id: CHECKIN_ID,
+                sessionId: SESSION_ID,
+                sessionTitle: 'Culto Domingo Manhã',
+                sessionDate: '2026-12-20',
+                sessionStartTime: '09:30',
+                sessionStatus: KidsSessionStatus.OPEN,
+                childPersonId: CHILD_ID,
+                childFullName: 'Pedro Henrique Silva',
+                childDisplayName: 'Pedro',
+                roomId: ROOM_ID,
+                roomName: 'Jardim',
+                pickupNumber: 4,
+                pickupCode: '04',
+                status: KidsCheckinStatus.CHECKED_IN,
+                droppedOffByName: 'Carlos Silva',
+                checkedInAt: '2026-12-20T12:30:00.000Z',
+                checkedOutByName: null,
+                checkedOutAt: null,
+                checkinNotes: null,
+                care: { allergies: 'Amendoim', medicalNotes: null, specialNeeds: null },
+                activeAlert: null,
+              },
+            ],
+            recentCheckouts: [],
+            children: [
+              {
+                childPersonId: CHILD_ID,
+                fullName: 'Pedro Henrique Silva',
+                displayName: 'Pedro',
+                care: { allergies: 'Amendoim', medicalNotes: null, specialNeeds: null },
+              },
+            ],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/kids?tab=my-kids'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByRole('button', { name: 'Meus filhos' })).toBeInTheDocument();
+    expect(await screen.findByText('Em sala agora')).toBeInTheDocument();
+    expect(screen.getByText('Pedro Henrique Silva')).toBeInTheDocument();
+    expect(screen.getAllByText('#04').length).toBeGreaterThan(0);
   });
 });

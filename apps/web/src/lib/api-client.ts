@@ -1,5 +1,5 @@
 import { APIErrorSchema, ErrorCode } from '@comuniva/shared';
-import type { ZodType } from 'zod';
+import type { ZodType, ZodTypeDef } from 'zod';
 import { getWebEnv } from './env';
 import { getSupabaseClient } from './supabase';
 
@@ -22,11 +22,11 @@ export interface ApiClientConfig {
 }
 
 export interface ApiClient {
-  get<T>(path: string, schema?: ZodType<T>): Promise<T>;
-  post<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
-  put<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
-  patch<T>(path: string, body?: unknown, schema?: ZodType<T>): Promise<T>;
-  delete<T = void>(path: string, schema?: ZodType<T>): Promise<T>;
+  get<T>(path: string, schema?: ZodType<T, ZodTypeDef, unknown>): Promise<T>;
+  post<T>(path: string, body?: unknown, schema?: ZodType<T, ZodTypeDef, unknown>): Promise<T>;
+  put<T>(path: string, body?: unknown, schema?: ZodType<T, ZodTypeDef, unknown>): Promise<T>;
+  patch<T>(path: string, body?: unknown, schema?: ZodType<T, ZodTypeDef, unknown>): Promise<T>;
+  delete<T = void>(path: string, schema?: ZodType<T, ZodTypeDef, unknown>): Promise<T>;
 }
 
 export function createApiClient(config: ApiClientConfig): ApiClient {
@@ -37,7 +37,7 @@ export function createApiClient(config: ApiClientConfig): ApiClient {
     method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
     path: string,
     body?: unknown,
-    schema?: ZodType<T>,
+    schema?: ZodType<T, ZodTypeDef, unknown>,
   ): Promise<T> {
     const headers = new Headers();
     const token = await config.getAccessToken();

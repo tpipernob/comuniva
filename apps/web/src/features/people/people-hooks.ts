@@ -142,8 +142,12 @@ export function useCreateMyDependentMutation() {
   return useMutation({
     mutationFn: (input: CreateMyDependentInput) => createMyDependent(apiClient, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() });
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() }),
+        queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+      ]);
     },
   });
 }
@@ -156,8 +160,12 @@ export function useUpdateMyDependentMutation() {
     mutationFn: ({ dependentId, input }: { dependentId: string; input: UpdateMyDependentInput }) =>
       updateMyDependent(apiClient, dependentId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() });
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() }),
+        queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+      ]);
     },
   });
 }
@@ -170,7 +178,11 @@ export function useLinkPersonGuardianMutation() {
     mutationFn: ({ personId, input }: { personId: string; input: CreatePersonGuardianInput }) =>
       linkPersonGuardian(apiClient, personId, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+      ]);
     },
   });
 }
@@ -203,7 +215,11 @@ export function useUnlinkPersonGuardianMutation() {
     mutationFn: ({ personId, linkId }: { personId: string; linkId: string }) =>
       unlinkPersonGuardian(apiClient, personId, linkId),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
+        queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+      ]);
     },
   });
 }

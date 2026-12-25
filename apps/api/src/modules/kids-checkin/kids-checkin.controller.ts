@@ -60,6 +60,7 @@ import {
   type ListKidsSessionsQuery,
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
+  type MyKidsCheckinsResponseDto,
   type PersonGuardianDto,
   type QuickVisitorCheckinInput,
   type SearchKidsChildrenQuery,
@@ -88,6 +89,16 @@ export class KidsCheckinController {
   @ApiResponse({ status: 200, description: 'Permissões retornadas' })
   async getMyAccess(@CurrentUser() actor: AuthenticatedContext): Promise<KidsActorAccessDto> {
     return this.kidsService.resolveActorAccess(actor);
+  }
+
+  @Get('me/checkins')
+  @ApiOperation({
+    summary: 'Lista check-ins ativos, retiradas recentes e cuidados dos filhos do responsável',
+  })
+  async listMyChildrenCheckins(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<MyKidsCheckinsResponseDto> {
+    return this.kidsService.listMyChildrenCheckins(actor);
   }
 
   @Get('me/children/care')

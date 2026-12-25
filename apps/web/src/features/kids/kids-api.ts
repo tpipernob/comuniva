@@ -15,6 +15,7 @@ import {
   KidsTeamResponseSchema,
   MyChildCareItemDtoSchema,
   MyChildrenCareResponseSchema,
+  MyKidsCheckinsResponseSchema,
   PersonGuardianDtoSchema,
   SeedKidsRoomsResponseSchema,
   type ChangeCheckinRoomInput,
@@ -44,6 +45,7 @@ import {
   type ListKidsSessionsQuery,
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
+  type MyKidsCheckinsResponseDto,
   type PersonGuardianDto,
   type QuickVisitorCheckinInput,
   type SearchKidsChildrenQuery,
@@ -59,6 +61,10 @@ import type { ApiClient } from '@/lib/api-client';
 
 export function getKidsAccess(api: ApiClient): Promise<KidsActorAccessDto> {
   return api.get('/kids/me/access', KidsActorAccessDtoSchema);
+}
+
+export function listMyChildrenCheckins(api: ApiClient): Promise<MyKidsCheckinsResponseDto> {
+  return api.get('/kids/me/checkins', MyKidsCheckinsResponseSchema);
 }
 
 export function listMyChildrenCare(api: ApiClient): Promise<MyChildrenCareResponseDto> {

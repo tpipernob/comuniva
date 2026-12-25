@@ -19,6 +19,7 @@ import type {
 } from '@comuniva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
+import { KIDS_ACCESS_QUERY_KEY, useKidsAccessQuery } from './kids-access-hook';
 import {
   addKidsTeamMember,
   cancelKidsAlert,
@@ -28,7 +29,6 @@ import {
   closeKidsSession,
   createKidsCheckin,
   createKidsRoom,
-  getKidsAccess,
   getKidsSessionDetail,
   getKidsSettings,
   listKidsAlerts,
@@ -36,6 +36,7 @@ import {
   listKidsSessions,
   listKidsTeam,
   listMyChildrenCare,
+  listMyChildrenCheckins,
   markKidsAlertDisplayed,
   openKidsSession,
   quickVisitorKidsCheckin,
@@ -51,9 +52,12 @@ import {
   upsertMyChildCare,
 } from './kids-api';
 
+export { useKidsAccessQuery };
+
 export const kidsKeys = {
   all: ['kids'] as const,
-  access: () => [...kidsKeys.all, 'access'] as const,
+  access: () => KIDS_ACCESS_QUERY_KEY,
+  myChildrenCheckins: () => [...kidsKeys.all, 'me', 'checkins'] as const,
   myChildrenCare: () => [...kidsKeys.all, 'me', 'children-care'] as const,
   settings: () => [...kidsKeys.all, 'settings'] as const,
   team: () => [...kidsKeys.all, 'team'] as const,
@@ -67,13 +71,16 @@ export const kidsKeys = {
   alerts: (query: ListKidsAlertsQuery) => [...kidsKeys.all, 'alerts', query] as const,
 };
 
-export function useKidsAccessQuery(enabled = true) {
+export function useMyChildrenCheckinsQuery(
+  options: { enabled?: boolean; refetchInterval?: number | false } = {},
+) {
   const { apiClient } = useAuth();
   return useQuery({
-    queryKey: kidsKeys.access(),
-    queryFn: () => getKidsAccess(apiClient),
-    staleTime: 5 * 60_000,
-    enabled,
+    queryKey: kidsKeys.myChildrenCheckins(),
+    queryFn: () => listMyChildrenCheckins(apiClient),
+    enabled: options.enabled ?? true,
+    refetchInterval: options.refetchInterval ?? false,
+    refetchIntervalInBackground: false,
   });
 }
 

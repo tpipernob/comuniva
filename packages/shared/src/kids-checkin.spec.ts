@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   CreateKidsRoomSchema,
   CreateKidsSessionSchema,
+  KidsActorAccessDtoSchema,
   KidsAlertDisplayMode,
+  KidsAlertStatus,
+  KidsCheckinStatus,
+  KidsSessionStatus,
   MyChildCareItemDtoSchema,
+  MyKidsCheckinsResponseSchema,
   QuickVisitorCheckinSchema,
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
@@ -319,5 +324,75 @@ describe('kids-checkin Zod schemas', () => {
       checkinNotes: null,
       childApproximateAgeYears: 5,
     });
+  });
+
+  it('defaults hasKidsDependents to false and strips sensitive fields from parent check-in DTOs', () => {
+    const access = KidsActorAccessDtoSchema.parse({
+      canManageKids: false,
+      canOperateKids: false,
+      canViewAlerts: false,
+      canEditAlertSettings: false,
+      role: null,
+    });
+    expect(access.hasKidsDependents).toBe(false);
+
+    const parsed = MyKidsCheckinsResponseSchema.parse({
+      activeCheckins: [
+        {
+          id: '550e8400-e29b-41d4-a716-446655440050',
+          sessionId: '550e8400-e29b-41d4-a716-446655440040',
+          sessionTitle: 'Culto Domingo Manhã',
+          sessionDate: '2026-12-20',
+          sessionStartTime: '09:30',
+          sessionStatus: KidsSessionStatus.OPEN,
+          childPersonId: '550e8400-e29b-41d4-a716-446655440021',
+          childFullName: 'Pedro Henrique Silva',
+          childDisplayName: 'Pedrinho',
+          roomId: '550e8400-e29b-41d4-a716-446655440030',
+          roomName: 'Jardim',
+          pickupNumber: 4,
+          pickupCode: '04',
+          status: KidsCheckinStatus.CHECKED_IN,
+          droppedOffByName: 'Carlos Silva',
+          checkedInAt: '2026-12-20T12:30:00.000Z',
+          checkedOutByName: null,
+          checkedOutAt: null,
+          checkinNotes: null,
+          care: {
+            allergies: 'Amendoim',
+            medicalNotes: null,
+            specialNeeds: null,
+          },
+          internalNotes: 'segredo interno',
+          activeAlert: {
+            id: '550e8400-e29b-41d4-a716-446655440060',
+            status: KidsAlertStatus.PENDING,
+            displayMessage: 'Ministério Infantil (Jardim) — Código #04, favor comparecer',
+            triggeredAt: '2026-12-20T12:40:00.000Z',
+            displayedAt: null,
+            internalNote: 'nota secreta',
+            reason: 'CRYING',
+          },
+        },
+      ],
+      recentCheckouts: [],
+      children: [
+        {
+          childPersonId: '550e8400-e29b-41d4-a716-446655440021',
+          fullName: 'Pedro Henrique Silva',
+          displayName: 'Pedrinho',
+          care: {
+            allergies: 'Amendoim',
+            medicalNotes: null,
+            specialNeeds: null,
+          },
+        },
+      ],
+    });
+
+    expect(parsed.activeCheckins).toHaveLength(1);
+    expect('internalNotes' in parsed.activeCheckins[0]!).toBe(false);
+    expect('internalNote' in parsed.activeCheckins[0]!.activeAlert!).toBe(false);
+    expect('reason' in parsed.activeCheckins[0]!.activeAlert!).toBe(false);
   });
 });

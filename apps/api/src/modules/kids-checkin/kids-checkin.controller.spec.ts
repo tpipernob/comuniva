@@ -18,9 +18,14 @@ const ACTOR: AuthenticatedContext = {
 };
 
 describe('KidsCheckinController', () => {
-  it('delegates all 30 endpoints to KidsCheckinService', async () => {
+  it('delegates all 31 endpoints to KidsCheckinService', async () => {
     const svc = {
       resolveActorAccess: jest.fn().mockResolvedValue({}),
+      listMyChildrenCheckins: jest.fn().mockResolvedValue({
+        activeCheckins: [],
+        recentCheckouts: [],
+        children: [],
+      }),
       listMyChildrenCare: jest.fn().mockResolvedValue({ data: [] }),
       upsertMyChildCare: jest.fn().mockResolvedValue({}),
       getSettings: jest.fn().mockResolvedValue({}),
@@ -55,6 +60,7 @@ describe('KidsCheckinController', () => {
     const controller = new KidsCheckinController(svc);
 
     await controller.getMyAccess(ACTOR);
+    await controller.listMyChildrenCheckins(ACTOR);
     await controller.listMyChildrenCare(ACTOR);
     await controller.upsertMyChildCare(ACTOR, ID_1, { allergies: 'Leite' });
     await controller.getSettings(ACTOR);
@@ -105,6 +111,7 @@ describe('KidsCheckinController', () => {
 
     expect(getRoles('updateSettings')).toEqual([ChurchRole.ADMIN]);
     expect(getRoles('getMyAccess')).toBeUndefined();
+    expect(getRoles('listMyChildrenCheckins')).toBeUndefined();
     expect(getRoles('listTeam')).toBeUndefined();
     expect(getRoles('listRooms')).toBeUndefined();
     expect(getRoles('listAlerts')).toBeUndefined();

@@ -18,7 +18,9 @@ import { PageHeader } from '@/components/ui/page-header';
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
 import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
-import { useKidsSessionsQuery } from '@/features/kids/kids-hooks';
+import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
+import { formatKidsTime } from '@/features/kids/kids-helpers';
+import { useKidsSessionsQuery, useMyChildrenCheckinsQuery } from '@/features/kids/kids-hooks';
 import { canManagePeople } from '@/features/people/people-helpers';
 import { useMyDependentsQuery } from '@/features/people/people-hooks';
 import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-scheduling-hooks';
@@ -34,18 +36,46 @@ export function HomePage() {
 
   const isReady = Boolean(user && church);
   const schedulesQuery = useWorshipSchedulesQuery({ includeLatestDetail: true }, isReady);
-  const kidsSessionsQuery = useKidsSessionsQuery(isReady);
+  const kidsAccessQuery = useKidsAccessQuery(Boolean(isReady && !isLeadership));
+  const dependentsQuery = useMyDependentsQuery(isReady);
+  const dependents = dependentsQuery.data?.data ?? [];
+
+  const canOperateKids = isLeadership || Boolean(kidsAccessQuery.data?.canOperateKids);
+  const canViewKidsAlerts = isLeadership || Boolean(kidsAccessQuery.data?.canViewAlerts);
+  const hasKidsDependents =
+    dependents.length > 0 || Boolean(kidsAccessQuery.data?.hasKidsDependents);
+  const hasKidsRelation = canOperateKids || canViewKidsAlerts || hasKidsDependents;
+
+  const kidsSessionsQuery = useKidsSessionsQuery(
+    Boolean(isReady && (canOperateKids || canViewKidsAlerts)),
+  );
+  const myChildrenCheckinsQuery = useMyChildrenCheckinsQuery({
+    enabled: Boolean(isReady && hasKidsDependents),
+    refetchInterval: hasKidsDependents ? 30_000 : false,
+  });
   const holyricsQuery = useHolyricsBridgeStatusQuery({
     enabled: Boolean(isReady && isLeadership),
   });
-  const dependentsQuery = useMyDependentsQuery(isReady);
+
+  const myActiveCheckins = useMemo(
+    () => myChildrenCheckinsQuery.data?.activeCheckins ?? [],
+    [myChildrenCheckinsQuery.data],
+  );
+  const myActiveAlerts = useMemo(
+    () => myActiveCheckins.filter((item) => item.activeAlert !== null),
+    [myActiveCheckins],
+  );
+  const myActiveCheckinByChildId = useMemo(
+    () => new Map(myActiveCheckins.map((item) => [item.childPersonId, item])),
+    [myActiveCheckins],
+  );
+  const myKidsTarget = canOperateKids ? '/kids?tab=my-kids' : '/kids';
 
   const schedulesList = useMemo(() => schedulesQuery.data?.data ?? [], [schedulesQuery.data]);
   const openKidsSessions = useMemo(
     () => (kidsSessionsQuery.data?.data ?? []).filter((s) => s.status === KidsSessionStatus.OPEN),
     [kidsSessionsQuery.data],
   );
-  const dependents = dependentsQuery.data?.data ?? [];
 
   const collectingSchedule = useMemo(
     () => schedulesList.find((item) => item.status === WorshipScheduleStatus.COLLECTING) ?? null,
@@ -91,6 +121,50 @@ export function HomePage() {
           ) : undefined
         }
       />
+
+      {myActiveAlerts.length > 0 ? (
+        <section
+          role="alert"
+          aria-label="Chamados do Ministério Infantil"
+          className="flex flex-col gap-3 rounded-xl border-2 border-warning-border bg-warning-bg p-4"
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Bell className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-warning">
+                  A equipe do Infantil está chamando você!
+                </p>
+                <div className="flex flex-col gap-2">
+                  {myActiveAlerts.map((item) => (
+                    <div key={item.id} className="space-y-0.5">
+                      <p className="text-sm font-semibold text-ink">
+                        {item.childFullName}{' '}
+                        <span className="font-normal text-muted">
+                          ({item.roomName} · #{item.pickupCode})
+                        </span>
+                      </p>
+                      <p className="text-xs text-ink">{item.activeAlert?.displayMessage}</p>
+                      {item.activeAlert ? (
+                        <p className="text-xs text-muted">
+                          Enviado às {formatKidsTime(item.activeAlert.triggeredAt)}
+                        </p>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <Link
+              to={myKidsTarget}
+              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'shrink-0')}
+            >
+              Ver no Infantil
+            </Link>
+          </div>
+        </section>
+      ) : null}
 
       {isLeadership ? (
         <div className="max-w-md">
@@ -189,27 +263,63 @@ export function HomePage() {
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
               </Link>
 
-              <Link
-                to="/kids"
-                className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-success-bg text-success">
-                  <Baby className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-ink">
-                    {openKidsSession
-                      ? `Infantil · ${openKidsSession.title}`
-                      : 'Ministério Infantil'}
-                  </p>
-                  <p className="truncate text-xs text-muted">
-                    {openKidsSession
-                      ? `${openKidsSession.activeCheckinsCount} criança(s) presente(s) · Check-in aberto.`
-                      : 'Salas por idade, check-in com código e Central de Avisos.'}
-                  </p>
-                </div>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
-              </Link>
+              {hasKidsRelation ? (
+                <Link
+                  to={
+                    !canOperateKids && !hasKidsDependents && canViewKidsAlerts
+                      ? '/kids/alerts'
+                      : '/kids'
+                  }
+                  className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-success-bg text-success">
+                    {!canOperateKids && !hasKidsDependents && canViewKidsAlerts ? (
+                      <Bell className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Baby className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    {canOperateKids ? (
+                      <>
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {openKidsSession
+                            ? `Infantil · ${openKidsSession.title}`
+                            : 'Ministério Infantil'}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {openKidsSession
+                            ? `${openKidsSession.activeCheckinsCount} criança(s) presente(s) · Check-in aberto.`
+                            : 'Salas por idade, check-in com código e Central de Avisos.'}
+                        </p>
+                      </>
+                    ) : hasKidsDependents ? (
+                      <>
+                        <p className="truncate text-sm font-semibold text-ink">
+                          {myActiveCheckins.length > 0
+                            ? `Infantil · ${myActiveCheckins.length} filho(s) em sala`
+                            : 'Ministério Infantil'}
+                        </p>
+                        <p className="truncate text-xs text-muted">
+                          {myActiveCheckins.length > 0
+                            ? myActiveCheckins
+                                .map((c) => `${c.roomName} · #${c.pickupCode}`)
+                                .join(' · ')
+                            : 'Acompanhe sala e código de retirada dos seus filhos.'}
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <p className="truncate text-sm font-semibold text-ink">Central de Avisos</p>
+                        <p className="truncate text-xs text-muted">
+                          Acompanhe os chamados do Ministério Infantil para o telão.
+                        </p>
+                      </>
+                    )}
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                </Link>
+              ) : null}
 
               <Link
                 to="/worship/repertoire"
@@ -288,37 +398,60 @@ export function HomePage() {
           ) : null}
 
           {/* Ações de 1 toque */}
-          <section aria-label="Ações rápidas" className="grid grid-cols-2 gap-2.5">
-            <Link
-              to="/kids"
-              className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-success">
-                <Baby className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[13px] font-semibold text-ink">Check-in</p>
-                <p className="truncate text-xs text-muted">
-                  {openKidsSession
-                    ? `${openKidsSession.activeCheckinsCount} presentes`
-                    : 'Infantil'}
-                </p>
-              </div>
-            </Link>
+          {hasKidsRelation ? (
+            <section aria-label="Ações rápidas" className="grid grid-cols-2 gap-2.5">
+              {canOperateKids ? (
+                <Link
+                  to="/kids"
+                  className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-success">
+                    <Baby className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-semibold text-ink">Check-in</p>
+                    <p className="truncate text-xs text-muted">
+                      {openKidsSession
+                        ? `${openKidsSession.activeCheckinsCount} presentes`
+                        : 'Infantil'}
+                    </p>
+                  </div>
+                </Link>
+              ) : hasKidsDependents ? (
+                <Link
+                  to="/kids"
+                  className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-success-bg text-success">
+                    <Baby className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-semibold text-ink">Meus filhos</p>
+                    <p className="truncate text-xs text-muted">
+                      {myActiveCheckins.length > 0
+                        ? `${myActiveCheckins.length} em sala`
+                        : 'Ver salinha'}
+                    </p>
+                  </div>
+                </Link>
+              ) : null}
 
-            <Link
-              to="/kids/alerts"
-              className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent">
-                <Bell className="h-4 w-4" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <p className="truncate text-[13px] font-semibold text-ink">Avisos</p>
-                <p className="truncate text-xs text-muted">Telão / Holyrics</p>
-              </div>
-            </Link>
-          </section>
+              {canViewKidsAlerts ? (
+                <Link
+                  to="/kids/alerts"
+                  className="flex min-h-16 items-center gap-2.5 rounded-lg border border-border bg-surface p-3 transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                >
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-accent-bg text-accent">
+                    <Bell className="h-4 w-4" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-semibold text-ink">Avisos</p>
+                    <p className="truncate text-xs text-muted">Telão / Holyrics</p>
+                  </div>
+                </Link>
+              ) : null}
+            </section>
+          ) : null}
 
           {/* Família (exibido quando houver dependentes cadastrados) */}
           {dependents.length > 0 ? (
@@ -328,18 +461,39 @@ export function HomePage() {
             >
               <p className="text-xs font-bold text-accent">Meus filhos e dependentes</p>
               <div className="flex flex-col gap-1.5">
-                {dependents.slice(0, 3).map((dep) => (
-                  <p key={dep.dependentPersonId} className="text-sm font-semibold text-ink">
-                    {dep.fullName}
-                  </p>
-                ))}
+                {dependents.slice(0, 3).map((dep) => {
+                  const activeCheckin = myActiveCheckinByChildId.get(dep.dependentPersonId);
+                  return (
+                    <div
+                      key={dep.dependentPersonId}
+                      className="flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <p className="text-sm font-semibold text-ink">{dep.fullName}</p>
+                      {activeCheckin ? (
+                        <Badge variant="success" dot>
+                          {activeCheckin.roomName} · #{activeCheckin.pickupCode}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
-              <Link
-                to="/profile"
-                className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
-              >
-                Gerenciar cuidados e perfil
-              </Link>
+              <div className="flex flex-wrap items-center gap-3">
+                {myActiveCheckins.length > 0 ? (
+                  <Link
+                    to={myKidsTarget}
+                    className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                  >
+                    Ver sala e código
+                  </Link>
+                ) : null}
+                <Link
+                  to="/profile"
+                  className="text-xs font-semibold text-primary underline-offset-4 hover:underline"
+                >
+                  Gerenciar cuidados e perfil
+                </Link>
+              </div>
             </section>
           ) : null}
 

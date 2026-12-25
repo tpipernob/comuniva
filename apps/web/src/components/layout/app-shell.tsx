@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
 import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
+import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
 import { cn } from '@/lib/cn';
 
 export interface AppShellProps {
@@ -38,6 +39,15 @@ export function AppShell({ children }: AppShellProps) {
   const closeMoreButtonRef = useRef<HTMLButtonElement>(null);
 
   const canManagePeople = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const isMember = Boolean(user && role === ChurchRole.MEMBER);
+  const kidsAccessQuery = useKidsAccessQuery(isMember);
+  const canOperateKids = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canOperateKids);
+  const canViewKidsAlerts = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canViewAlerts);
+  const hasKidsDependents = Boolean(kidsAccessQuery.data?.hasKidsDependents);
+  const hasKidsRelation = canOperateKids || canViewKidsAlerts || hasKidsDependents;
+  const kidsTabTarget =
+    !canOperateKids && !hasKidsDependents && canViewKidsAlerts ? '/kids/alerts' : '/kids';
   const isWorshipActive = location.pathname.startsWith('/worship');
   const isKidsActive = location.pathname.startsWith('/kids');
   const isMoreRouteActive =
@@ -73,6 +83,22 @@ export function AppShell({ children }: AppShellProps) {
     }
   }
 
+  const kidsNavItems = canOperateKids
+    ? [
+        { to: '/kids', label: 'Check-in e salas', icon: Baby, end: true },
+        { to: '/kids/alerts', label: 'Central de Avisos', icon: Bell },
+      ]
+    : hasKidsDependents && canViewKidsAlerts
+      ? [
+          { to: '/kids', label: 'Meus filhos', icon: Baby, end: true },
+          { to: '/kids/alerts', label: 'Central de Avisos', icon: Bell },
+        ]
+      : hasKidsDependents
+        ? [{ to: '/kids', label: 'Meus filhos', icon: Baby, end: true }]
+        : canViewKidsAlerts
+          ? [{ to: '/kids/alerts', label: 'Central de Avisos', icon: Bell }]
+          : [];
+
   const sidebarGroups = [
     {
       label: 'Louvor',
@@ -82,13 +108,14 @@ export function AppShell({ children }: AppShellProps) {
         { to: '/worship/team', label: 'Equipe', icon: Music },
       ],
     },
-    {
-      label: 'Infantil',
-      items: [
-        { to: '/kids', label: 'Check-in e salas', icon: Baby, end: true },
-        { to: '/kids/alerts', label: 'Central de Avisos', icon: Bell },
-      ],
-    },
+    ...(kidsNavItems.length > 0
+      ? [
+          {
+            label: 'Infantil',
+            items: kidsNavItems,
+          },
+        ]
+      : []),
     {
       label: 'Igreja',
       items: [
@@ -417,24 +444,26 @@ export function AppShell({ children }: AppShellProps) {
             <span>Louvor</span>
           </NavLink>
 
-          <NavLink
-            to="/kids"
-            aria-current={isKidsActive ? 'page' : undefined}
-            className={cn(
-              'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-              isKidsActive ? 'font-bold text-primary' : 'font-medium text-muted hover:text-ink',
-            )}
-          >
-            <span
-              aria-hidden="true"
+          {hasKidsRelation ? (
+            <NavLink
+              to={kidsTabTarget}
+              aria-current={isKidsActive ? 'page' : undefined}
               className={cn(
-                'absolute -top-1 h-[3px] w-7 rounded-full',
-                isKidsActive ? 'bg-primary' : 'bg-transparent',
+                'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                isKidsActive ? 'font-bold text-primary' : 'font-medium text-muted hover:text-ink',
               )}
-            />
-            <Baby className="h-5 w-5" aria-hidden="true" />
-            <span>Infantil</span>
-          </NavLink>
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute -top-1 h-[3px] w-7 rounded-full',
+                  isKidsActive ? 'bg-primary' : 'bg-transparent',
+                )}
+              />
+              <Baby className="h-5 w-5" aria-hidden="true" />
+              <span>Infantil</span>
+            </NavLink>
+          ) : null}
 
           <button
             type="button"
