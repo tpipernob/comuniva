@@ -1,6 +1,6 @@
 import { KidsAlertStatus, type KidsAlertDto } from '@comuniva/shared';
-import { ArrowLeft, Bell, Check, Copy, Eye, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, Bell, Check, Copy, Eye } from 'lucide-react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -14,7 +14,6 @@ import {
   KIDS_ALERT_STATUS_LABELS,
   formatKidsTime,
   getKidsErrorMessage,
-  playAlertChime,
 } from './kids-helpers';
 import {
   useCancelAlertMutation,
@@ -40,7 +39,6 @@ export function KidsAlertsPage() {
   const canView = Boolean(access?.canViewAlerts || access?.canOperateKids);
 
   const [statusFilter, setStatusFilter] = useState<'ACTIVE' | 'ALL'>('ACTIVE');
-  const [soundEnabled, setSoundEnabled] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'danger';
@@ -56,18 +54,7 @@ export function KidsAlertsPage() {
   const resolveMutation = useResolveAlertMutation();
   const cancelMutation = useCancelAlertMutation();
 
-  const seenPendingIdsRef = useRef<Set<string>>(new Set());
   const alerts = alertsQuery.data?.data ?? [];
-
-  useEffect(() => {
-    const pendingIds = alerts.filter((a) => a.status === KidsAlertStatus.PENDING).map((a) => a.id);
-
-    const hasNewPending = pendingIds.some((id) => !seenPendingIdsRef.current.has(id));
-    if (soundEnabled && hasNewPending && seenPendingIdsRef.current.size > 0) {
-      playAlertChime();
-    }
-    seenPendingIdsRef.current = new Set(pendingIds);
-  }, [alerts, soundEnabled]);
 
   async function handleCopy(alert: KidsAlertDto) {
     try {
@@ -108,31 +95,14 @@ export function KidsAlertsPage() {
           </p>
         </div>
 
-        {canView ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant={soundEnabled ? 'primary' : 'outline'}
-              size="sm"
-              onClick={() => {
-                const next = !soundEnabled;
-                setSoundEnabled(next);
-                if (next) playAlertChime();
-              }}
-            >
-              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-              <span>{soundEnabled ? 'Som ativo' : 'Ativar alerta sonoro'}</span>
-            </Button>
-            {access?.canOperateKids ? (
-              <Link
-                to="/kids"
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
-              >
-                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                <span>Voltar ao Infantil</span>
-              </Link>
-            ) : null}
-          </div>
+        {canView && access?.canOperateKids ? (
+          <Link
+            to="/kids"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span>Voltar ao Infantil</span>
+          </Link>
         ) : null}
       </div>
 

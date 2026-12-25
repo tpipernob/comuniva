@@ -16,7 +16,7 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
 2. **Equipe e papéis híbridos do Ministério Infantil** (`LEADER`, `VOLUNTEER` e `MEDIA`), mantendo permissões granulares e privacidade (operador `MEDIA` vê apenas a Central de Avisos sem acessar alergias ou dados sensíveis das famílias).
 3. **Alergias e cuidados médicos integrados ao cadastro híbrido:** pais com conta preenchem/atualizam alergias e cuidados dos **próprios filhos** em `/profile`; a equipe do infantil visualiza com destaque visual nas salas e mantém observações internas separadas (`internalNotes`, invisíveis para pais).
 4. **Check-in e check-out rápidos no celular/tablet (cadastrados + visitante expresso sem login):** geração atômica de código sequencial curto por culto (`#01`, `#02`, ...), compartilhamento gratuito em 1 clique via link do WhatsApp (`wa.me`) ou cópia (sem impressora de etiquetas), troca de sala durante o culto, registro seguro de retirada com lista de responsáveis autorizados e histórico simples de presença.
-5. **Fila de avisos para o telão com política de privacidade configurável por `ADMIN` + Central de Avisos web (`/kids/alerts`):** disparo discreto pelas salas (`CODE_ONLY` padrão ou `CODE_AND_FIRST_NAME`, nunca exibindo o motivo interno no telão), proteção anti-clique-duplo e painel web em tempo real (polling leve + alerta visual/sonoro) que garante operação imediata no domingo e serve de contrato limpo para o próximo módulo [`holyrics-bridge`](./capability-map.md).
+5. **Fila de avisos para o telão com política de privacidade configurável por `ADMIN` + Central de Avisos web (`/kids/alerts`):** disparo discreto pelas salas (`CODE_ONLY` padrão ou `CODE_AND_FIRST_NAME`, nunca exibindo o motivo interno no telão), proteção anti-clique-duplo e painel web em tempo real (polling leve + destaque visual) que garante operação imediata no domingo e serve de contrato limpo para o próximo módulo [`holyrics-bridge`](./capability-map.md).
 
 ### Histórias de Usuário & Critérios de Aceitação
 
@@ -478,7 +478,7 @@ Textos em `pt-BR`, mobile-first (390px+):
      - **Histórico:** sessões encerradas com totais por sala e breakdown cadastrados vs. visitantes.
      - **Configuração** (`canManageKids` / `ADMIN`): salas + presets, equipe do infantil e — somente para `ADMIN` — **Privacidade do Telão** (`Somente código + sala` vs. `Código + primeiro nome + sala`, prefixo e duração padrão).
 4. **Central de Avisos (`/kids/alerts` — `KidsAlertsPage`):**
-   - Polling leve automático (~5s enquanto a aba está visível), destaque visual dos avisos `PENDING` com botão opcional **Ativar alerta sonoro** (Web Audio API), botão **Copiar texto**, **Marcar exibido** e **Atendido**.
+   - Polling leve automático (~5s enquanto a aba está visível), destaque visual dos avisos `PENDING`, botão **Copiar texto**, **Marcar exibido** e **Atendido**.
 
 ---
 

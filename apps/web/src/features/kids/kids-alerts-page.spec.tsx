@@ -108,7 +108,9 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
     expect(
       await screen.findByText('Ministério Infantil (Jardim) — Código #04, favor comparecer'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Ativar alerta sonoro' })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Ativar alerta sonoro|Som ativo/i }),
+    ).not.toBeInTheDocument();
     expect(await screen.findByText('Telão Holyrics: Conectado')).toBeInTheDocument();
     expect(screen.queryByText(/Uso interno/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
@@ -132,7 +134,7 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
     });
   });
 
-  it('hides sound alert controls and skips alert requests for regular members without kids access', async () => {
+  it('shows restricted access view and skips alert requests for regular members without kids access', async () => {
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('member@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
     const getMock = vi.fn(async (path: string) => {
