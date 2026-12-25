@@ -108,30 +108,32 @@ export function KidsAlertsPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant={soundEnabled ? 'primary' : 'outline'}
-            size="sm"
-            onClick={() => {
-              const next = !soundEnabled;
-              setSoundEnabled(next);
-              if (next) playAlertChime();
-            }}
-          >
-            {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-            <span>{soundEnabled ? 'Som ativo' : 'Ativar alerta sonoro'}</span>
-          </Button>
-          {access?.canOperateKids ? (
-            <Link
-              to="/kids"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
+        {canView ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={soundEnabled ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => {
+                const next = !soundEnabled;
+                setSoundEnabled(next);
+                if (next) playAlertChime();
+              }}
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-              <span>Voltar ao Infantil</span>
-            </Link>
-          ) : null}
-        </div>
+              {soundEnabled ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+              <span>{soundEnabled ? 'Som ativo' : 'Ativar alerta sonoro'}</span>
+            </Button>
+            {access?.canOperateKids ? (
+              <Link
+                to="/kids"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+                <span>Voltar ao Infantil</span>
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {accessQuery.isPending ? (

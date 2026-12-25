@@ -108,6 +108,7 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
     expect(
       await screen.findByText('Ministério Infantil (Jardim) — Código #04, favor comparecer'),
     ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ativar alerta sonoro' })).toBeInTheDocument();
     expect(await screen.findByText('Telão Holyrics: Conectado')).toBeInTheDocument();
     expect(screen.queryByText(/Uso interno/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancelar' })).not.toBeInTheDocument();
@@ -129,5 +130,47 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
         expect.anything(),
       );
     });
+  });
+
+  it('hides sound alert controls and skips alert requests for regular members without kids access', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('member@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path === '/kids/me/access') {
+        return {
+          canManageKids: false,
+          canOperateKids: false,
+          canViewAlerts: false,
+          canEditAlertSettings: false,
+          role: null,
+        } as never;
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/kids/alerts'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('Acesso restrito')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Ativar alerta sonoro|Som ativo/i }),
+    ).not.toBeInTheDocument();
+    expect(getMock).not.toHaveBeenCalledWith(
+      expect.stringMatching(/^\/kids\/alerts/),
+      expect.anything(),
+    );
+    expect(getMock).not.toHaveBeenCalledWith('/holyrics-bridge/status', expect.anything());
   });
 });
