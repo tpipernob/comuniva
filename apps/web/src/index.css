@@ -54,7 +54,10 @@
 
   button,
   a,
-  [role='tab'] {
+  [role='tab'],
+  input,
+  select,
+  textarea {
     touch-action: manipulation;
     -webkit-tap-highlight-color: rgba(22, 50, 79, 0.12);
   }
@@ -82,4 +85,17 @@
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Prevent iOS Safari auto-zoom on form control focus (requires computed font-size >= 16px).
+   Kept outside @layer so utility classes like text-sm / text-xs cannot shrink controls below
+   16px on touch/mobile viewports, while preserving user pinch-to-zoom accessibility. */
+@media (hover: none) and (pointer: coarse), (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='button']):not(
+      [type='submit']
+    ):not([type='reset']):not([type='file']):not([type='color']):not([type='hidden']),
+  select,
+  textarea {
+    font-size: max(16px, 1rem);
+  }
 }

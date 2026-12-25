@@ -559,7 +559,7 @@ export function KidsPage() {
                                   onChange={(e) => {
                                     void handleMoveRoom(checkin.id, e.target.value);
                                   }}
-                                  className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-ink"
+                                  className="h-10 rounded-md border border-border bg-surface px-2.5 text-base text-ink md:h-8 md:px-2 md:text-xs"
                                 >
                                   {activeRooms.map((r) => (
                                     <option key={r.id} value={r.id}>
