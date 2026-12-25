@@ -1,17 +1,18 @@
-# Spec: People Directory & Member Profiles (`people`) — V1
+# Spec: People Directory & Member Profiles (`people`) — V1 + Delta V2 (`people-family`)
 
 - **Module id:** `people`
 - **Depends on:** `identity` ([SPEC-identity.md](./SPEC-identity.md))
-- **Status:** approved (2026-12-17)
+- **Status:** approved (2026-12-17) · Delta `people-family` incorporado (2026-12-20)
 - **Mapa de capacidades:** [capability-map.md](./capability-map.md)
+- **Delta Spec incorporada:** [SPEC-people-family.md](./SPEC-people-family.md)
 
 ---
 
 ## Objective
 
-Estabelecer o cadastro mínimo compartilhado de pessoas/membros da igreja no **Comuniva V1**: uma base isolada por `church_id` que armazena dados básicos (`fullName`, `displayName`, `gender`, `email`, `phone`, `notes`, `isActive`) e mantém vínculo opcional 1:1 por igreja com uma conta de usuário (`users` do módulo `identity`).
+Estabelecer o cadastro mínimo compartilhado de pessoas/membros da igreja no **Comuniva**: uma base isolada por `church_id` que armazena dados básicos (`fullName`, `displayName`, `gender`, `birthDate`, `affiliation`, `email`, `phone`, `notes`, `isActive`), mantém vínculo opcional 1:1 por igreja com uma conta de usuário (`users` do módulo `identity`) e gerencia vínculos familiares entre dependentes e responsáveis (`person_guardians`).
 
-O módulo `people` serve como fundação neutra compartilhada para o módulo `worship-team` (e futuros módulos como `kids-holyrics`, `members-full` e outros ministérios), sem vazar regras específicas de louvor nem alterar papéis globais de `church_memberships`.
+O módulo `people` serve como fundação neutra compartilhada para os módulos `worship-team`, `kids-checkin` (e futuros módulos como `members-full` e outros ministérios), sem vazar regras específicas de louvor ou infantil nem alterar papéis globais de `church_memberships`.
 
 ### Histórias de Usuário & Critérios de Aceitação
 
@@ -33,9 +34,18 @@ O módulo `people` serve como fundação neutra compartilhada para o módulo `wo
    - O campo administrativo `notes` nunca é retornado nem editável em `/api/v1/people/me`.
    - Caso minha `Person` vinculada esteja inativa (`isActive = false`), `GET /api/v1/people/me` exibe o estado inativo, `POST /api/v1/people/me` retorna `409 CONFLICT` e `PATCH /api/v1/people/me` retorna `403 FORBIDDEN`.
 
-4. **Isolamento multi-igreja e privacidade:**
-   - Toda leitura, escrita, busca de contas vinculáveis e tentativa de vínculo valida pertencimento explícito ao `churchId` do ator autenticado.
+4. **Data de nascimento, vínculo com a igreja (`CHURCH` vs. `VISITOR`) e gestão de responsáveis (`ADMIN` / `LEADER` — Delta V2 `people-family`):**
+   - Como `ADMIN` ou `LEADER`, quero informar/editar `birthDate` (`AAAA-MM-DD`, opcional, não futura e ≥ `1900-01-01`) e `affiliation` (`CHURCH` = "Da igreja" ou `VISITOR` = "Visitante"), filtrando no diretório `/people` entre **Da igreja** (padrão na UI), **Visitantes** e **Todos** — preservando retrocompatibilidade da API quando `?affiliation` é omitido.
+   - Um visitante pode ser promovido para `CHURCH` via `PATCH /api/v1/people/:id` sem perder histórico ou vínculos.
+   - Como `ADMIN` ou `LEADER`, quero gerenciar vínculos de responsáveis e dependentes (`GET/POST /api/v1/people/:id/guardians`, `PATCH/DELETE /api/v1/people/:id/guardians/:linkId`), incluindo vincular um 2º responsável/cônjuge. Auto-vínculo retorna `422`, duplicado retorna `409` e outra igreja retorna `404`. Remover vínculo apaga apenas a associação em `person_guardians`, nunca registros de `people`.
+
+5. **Autogestão de filhos/dependentes pelos pais em `/profile` (Delta V2 `people-family`):**
+   - Como usuário autenticado com cadastro próprio ativo em `/profile`, quero informar minha própria `birthDate` e listar/cadastrar/editar meus filhos via `/api/v1/people/me/dependents`, com alerta suave anti-duplicidade com proteção de privacidade (`409` com `reason: 'ALREADY_LINKED_DEPENDENT' | 'POSSIBLE_DUPLICATE_DEPENDENT'` sem expor dados de outra família e opção explícita `confirmNotDuplicate: true`).
+
+6. **Isolamento multi-igreja e privacidade:**
+   - Toda leitura, escrita, busca de contas vinculáveis, verificação de duplicidade e tentativa de vínculo valida pertencimento explícito ao `churchId` do ator autenticado.
    - Tentativas de acessar, editar ou vincular `personId` ou `userId` de outra igreja retornam `404 NOT_FOUND` sem vazar a existência do recurso.
+   - `notes` de `Person` e `notes` de `PersonGuardian` nunca são retornados em `/api/v1/people/me*` nem em `PersonSummary`.
 
 ---
 
@@ -123,10 +133,12 @@ comuniva/
 │                   ├── people-hooks.ts       # Hooks TanStack Query (list, detail, myProfile, linkableUsers, mutations)
 │                   ├── people-helpers.ts     # Labels pt-BR (gênero, status), formatação de exibição
 │                   ├── people-page.tsx       # Diretório paginado mobile-first (ADMIN/LEADER) + busca/filtros
-│                   ├── person-form-sheet.tsx # Criação e edição de pessoa + seletor de conta vinculável
-│                   ├── my-profile-page.tsx   # Tela Meu Perfil (/profile) para todos os papéis
-│                   ├── people-page.spec.tsx  # Testes RTL do diretório e formulário
-│                   └── my-profile-page.spec.tsx # Testes RTL de Meu Perfil (vinculado, não vinculado, inativo)
+│                   ├── person-form-sheet.tsx # Criação/edição de pessoa, conta vinculável, birthDate e affiliation
+│                   ├── person-guardians-sheet.tsx # Gestão de responsáveis/dependentes pela liderança (Delta V2)
+│                   ├── my-profile-page.tsx   # Tela Meu Perfil (/profile) + Meus Filhos e Dependentes
+│                   ├── dependent-form-sheet.tsx # Cadastro/edição de filho com alerta anti-duplicidade (Delta V2)
+│                   ├── people-page.spec.tsx  # Testes RTL do diretório, filtros e responsáveis
+│                   └── my-profile-page.spec.tsx # Testes RTL de Meu Perfil e dependentes
 └── spec/
     └── SPEC-people.md
 ```
@@ -147,54 +159,105 @@ enum PersonGender {
   @@map("person_gender")
 }
 
-model Person {
-  id          String        @id @default(uuid()) @db.Uuid
-  churchId    String        @map("church_id") @db.Uuid
-  userId      String?       @map("user_id") @db.Uuid
-  fullName    String        @map("full_name") @db.VarChar(120)
-  displayName String?       @map("display_name") @db.VarChar(60)
-  gender      PersonGender?
-  email       String?       @db.VarChar(255)
-  phone       String?       @db.VarChar(30)
-  notes       String?       @db.Text
-  isActive    Boolean       @default(true) @map("is_active")
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+enum PersonAffiliation {
+  CHURCH
+  VISITOR
 
-  church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
-  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+  @@map("person_affiliation")
+}
+
+enum GuardianRelationship {
+  PARENT
+  GRANDPARENT
+  RELATIVE
+  AUTHORIZED
+  OTHER
+
+  @@map("guardian_relationship")
+}
+
+model Person {
+  id          String            @id @default(uuid()) @db.Uuid
+  churchId    String            @map("church_id") @db.Uuid
+  userId      String?           @map("user_id") @db.Uuid
+  fullName    String            @map("full_name") @db.VarChar(120)
+  displayName String?           @map("display_name") @db.VarChar(60)
+  gender      PersonGender?
+  birthDate   DateTime?         @map("birth_date") @db.Date
+  affiliation PersonAffiliation @default(CHURCH)
+  email       String?           @db.VarChar(255)
+  phone       String?           @db.VarChar(30)
+  notes       String?           @db.Text
+  isActive    Boolean           @default(true) @map("is_active")
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church         Church           @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  user           User?            @relation(fields: [userId], references: [id], onDelete: SetNull)
+  guardianLinks  PersonGuardian[] @relation("DependentGuardianLinks")
+  dependentLinks PersonGuardian[] @relation("GuardianDependentLinks")
 
   @@unique([churchId, userId])
   @@unique([churchId, email])
   @@index([churchId, isActive, fullName])
+  @@index([churchId, affiliation, isActive, fullName])
+  @@index([churchId, birthDate])
   @@index([userId])
   @@map("people")
+}
+
+model PersonGuardian {
+  id                String               @id @default(uuid()) @db.Uuid
+  churchId          String               @map("church_id") @db.Uuid
+  dependentPersonId String               @map("dependent_person_id") @db.Uuid
+  guardianPersonId  String               @map("guardian_person_id") @db.Uuid
+  relationship      GuardianRelationship @default(PARENT)
+  isPrimary         Boolean              @default(false) @map("is_primary")
+  canPickup         Boolean              @default(true) @map("can_pickup")
+  notes             String?              @db.VarChar(240)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church          Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  dependentPerson Person @relation("DependentGuardianLinks", fields: [dependentPersonId], references: [id], onDelete: Cascade)
+  guardianPerson  Person @relation("GuardianDependentLinks", fields: [guardianPersonId], references: [id], onDelete: Cascade)
+
+  @@unique([dependentPersonId, guardianPersonId])
+  @@index([churchId, dependentPersonId])
+  @@index([churchId, guardianPersonId])
+  @@index([dependentPersonId])
+  @@index([guardianPersonId])
+  @@map("person_guardians")
 }
 ```
 
 Relações inversas adicionadas sem alterar tabelas existentes:
 
-- Em `Church`: `people Person[]`
+- Em `Church`: `people Person[]` e `personGuardians PersonGuardian[]`
 - Em `User`: `people Person[]`
 
 ### Regras de Banco, Índices e Segurança (PostgreSQL / Supabase)
 
-1. **RLS obrigatório:** A migration SQL que cria `people` deve incluir explicitamente:
+1. **RLS obrigatório:** As migrations SQL de `people` e `person_guardians` incluem explicitamente:
    ```sql
    ALTER TABLE "public"."people" ENABLE ROW LEVEL SECURITY;
+   ALTER TABLE "public"."person_guardians" ENABLE ROW LEVEL SECURITY;
    ```
    sem políticas permissivas para `anon` ou `authenticated`, mantendo o PostgREST/Data API fechado por padrão.
-2. **Unicidade com `NULL`s distintos (padrão PostgreSQL):**
+2. **Invariantes `CHECK` no banco (`add_people_family_delta`):**
+   - `public.people`: `CHECK ("birth_date" IS NULL OR "birth_date" >= DATE '1900-01-01')` _(validação de data não futura ocorre na camada de serviço)_.
+   - `public.person_guardians`: `CHECK ("dependent_person_id" <> "guardian_person_id")`.
+3. **Unicidade com `NULL`s distintos (padrão PostgreSQL):**
    - `@@unique([churchId, userId])` garante vínculo 1:1 entre pessoa e conta dentro de cada igreja, permitindo múltiplas pessoas sem conta (`user_id IS NULL`).
    - `@@unique([churchId, email])` impede duplicidade de e-mail dentro da mesma igreja, permitindo múltiplas pessoas sem e-mail (`email IS NULL`).
    - Strings vazias ou apenas espaços em campos opcionais (`displayName`, `email`, `phone`, `notes`) são normalizadas para `null` na validação Zod para nunca gravar `""` no banco.
-3. **Índices de consulta e FK:**
+4. **Índices de consulta e FK:**
    - Índice composto `(church_id, is_active, full_name)` cobre filtragem por igreja, filtro por status ativo/inativo e ordenação alfabética.
    - Índice explícito em `user_id` garante `JOIN`s e `ON DELETE SET NULL` sem _sequential scan_.
-4. **Integridade referencial segura:**
+5. **Integridade referencial segura:**
    - `church_id` usa `ON DELETE RESTRICT`.
    - `user_id` usa `ON DELETE SET NULL` para que eventual remoção de uma conta de autenticação nunca apague o histórico de pessoa/escalas.
-5. **Escopo de igreja obrigatório:** Toda query de `PeopleService` inclui `churchId` no filtro (`where`).
+6. **Escopo de igreja obrigatório:** Toda query de `PeopleService` inclui `churchId` no filtro (`where`).
 
 ---
 
@@ -220,16 +283,25 @@ Relações inversas adicionadas sem alterar tabelas existentes:
 
 Todas as rotas exigem autenticação via `JwtAuthGuard` global e autorização via `RolesGuard` contra `church_memberships`. As rotas estáticas `/me` e `/linkable-users` devem ser declaradas antes de `/:id` no controller.
 
-| Método  | Rota                            | Acesso                                    | Status Sucesso | Descrição                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ------------------------------- | ----------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET`   | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`       | Retorna `{ person: MyPersonProfileDto \| null }` do usuário autenticado na igreja atual (com auto-vínculo idempotente por e-mail). Nunca retorna `notes`.                                                                                                                                                                                                   |
-| `POST`  | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `201 Created`  | Cria o próprio cadastro de `Person` (`fullName`, `displayName`, `phone`, `gender`) vinculado à conta atual e herdando `email` normalizado do login (ou vincula atomicamente caso haja `Person` ativa sem vínculo com o mesmo e-mail). Retorna `409 CONFLICT` se já houver cadastro vinculado ou cadastro inativo com o mesmo e-mail. Nunca retorna `notes`. |
-| `PATCH` | `/api/v1/people/me`             | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`       | Atualiza `fullName`, `displayName`, `phone` e/ou `gender` da própria `Person` vinculada. Retorna `404 NOT_FOUND` se não houver pessoa vinculada e `403 FORBIDDEN` se a pessoa estiver inativa (`isActive = false`).                                                                                                                                         |
-| `GET`   | `/api/v1/people/linkable-users` | `ADMIN`, `LEADER`                         | `200 OK`       | Retorna `{ data: LinkableUserDto[] }` com usuários ativos da igreja atual ainda não vinculados a nenhuma `Person` (suporta `?search=` e `?includeUserId=<uuid>` para manter a conta atual selecionável na edição).                                                                                                                                          |
-| `GET`   | `/api/v1/people`                | `ADMIN`, `LEADER`                         | `200 OK`       | Lista paginada (`PaginatedResponse<PersonDto>`) da igreja atual ordenada por `fullName ASC`, com filtros `?page`, `?pageSize`, `?search`, `?gender`, `?isActive`, `?hasUser`.                                                                                                                                                                               |
-| `POST`  | `/api/v1/people`                | `ADMIN`, `LEADER`                         | `201 Created`  | Cria pessoa na igreja atual e retorna `PersonDto`. Retorna `409 CONFLICT` para e-mail duplicado na igreja ou conta já vinculada; `404 NOT_FOUND` para `userId` inexistente na igreja; `422 VALIDATION_ERROR` para entrada inválida.                                                                                                                         |
-| `GET`   | `/api/v1/people/:id`            | `ADMIN`, `LEADER`                         | `200 OK`       | Retorna `PersonDto` da igreja atual (`404 NOT_FOUND` se inexistente ou de outra igreja; `422 VALIDATION_ERROR` se `:id` não for UUID válido).                                                                                                                                                                                                               |
-| `PATCH` | `/api/v1/people/:id`            | `ADMIN`, `LEADER`                         | `200 OK`       | Atualização parcial (`fullName`, `displayName`, `gender`, `email`, `phone`, `notes`, `isActive`, `userId`). Mesmas garantias de conflito/isolamento de `POST`.                                                                                                                                                                                              |
+| Método   | Rota                                        | Acesso                                    | Status Sucesso   | Descrição                                                                                                                                                                                                                                                                                                                                                   |
+| -------- | ------------------------------------------- | ----------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET`    | `/api/v1/people/me`                         | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`         | Retorna `{ person: MyPersonProfileDto \| null }` do usuário autenticado na igreja atual (com auto-vínculo idempotente por e-mail). Nunca retorna `notes`.                                                                                                                                                                                                   |
+| `POST`   | `/api/v1/people/me`                         | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `201 Created`    | Cria o próprio cadastro de `Person` (`fullName`, `displayName`, `phone`, `gender`) vinculado à conta atual e herdando `email` normalizado do login (ou vincula atomicamente caso haja `Person` ativa sem vínculo com o mesmo e-mail). Retorna `409 CONFLICT` se já houver cadastro vinculado ou cadastro inativo com o mesmo e-mail. Nunca retorna `notes`. |
+| `PATCH`  | `/api/v1/people/me`                         | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`         | Atualiza `fullName`, `displayName`, `phone` e/ou `gender` da própria `Person` vinculada. Retorna `404 NOT_FOUND` se não houver pessoa vinculada e `403 FORBIDDEN` se a pessoa estiver inativa (`isActive = false`).                                                                                                                                         |
+| `GET`    | `/api/v1/people/linkable-users`             | `ADMIN`, `LEADER`                         | `200 OK`         | Retorna `{ data: LinkableUserDto[] }` com usuários ativos da igreja atual ainda não vinculados a nenhuma `Person` (suporta `?search=` e `?includeUserId=<uuid>` para manter a conta atual selecionável na edição).                                                                                                                                          |
+| `GET`    | `/api/v1/people`                            | `ADMIN`, `LEADER`                         | `200 OK`         | Lista paginada (`PaginatedResponse<PersonDto>`) da igreja atual ordenada por `fullName ASC`, com filtros `?page`, `?pageSize`, `?search`, `?gender`, `?isActive`, `?hasUser`.                                                                                                                                                                               |
+| `POST`   | `/api/v1/people`                            | `ADMIN`, `LEADER`                         | `201 Created`    | Cria pessoa na igreja atual e retorna `PersonDto`. Retorna `409 CONFLICT` para e-mail duplicado na igreja ou conta já vinculada; `404 NOT_FOUND` para `userId` inexistente na igreja; `422 VALIDATION_ERROR` para entrada inválida.                                                                                                                         |
+| `GET`    | `/api/v1/people/:id`                        | `ADMIN`, `LEADER`                         | `200 OK`         | Retorna `PersonDto` da igreja atual (`404 NOT_FOUND` se inexistente ou de outra igreja; `422 VALIDATION_ERROR` se `:id` não for UUID válido).                                                                                                                                                                                                               |
+| `PATCH`  | `/api/v1/people/:id`                        | `ADMIN`, `LEADER`                         | `200 OK`         | Atualização parcial (`fullName`, `displayName`, `gender`, `birthDate`, `affiliation`, `email`, `phone`, `notes`, `isActive`, `userId`), incluindo promoção `VISITOR → CHURCH`. Mesmas garantias de conflito/isolamento de `POST`.                                                                                                                           |
+| `GET`    | `/api/v1/people/me/dependents`              | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`         | Lista dependentes vinculados ao `Person` do ator (`{ data: MyDependentDto[] }`, com `coGuardians` sem `notes`). Retorna `{ data: [] }` se sem `Person`; `403` se `Person` inativa.                                                                                                                                                                          |
+| `POST`   | `/api/v1/people/me/dependents`              | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `201 Created`    | Cria filho/dependente + vínculo `PersonGuardian` (`isPrimary: true`, `canPickup: true`) com alerta suave anti-duplicidade (`409` `ALREADY_LINKED_DEPENDENT` / `POSSIBLE_DUPLICATE_DEPENDENT` e confirmação `confirmNotDuplicate: true`).                                                                                                                    |
+| `PATCH`  | `/api/v1/people/me/dependents/:dependentId` | Autenticado (`ADMIN`, `LEADER`, `MEMBER`) | `200 OK`         | Atualiza dados básicos (`fullName`, `displayName`, `birthDate`, `gender`) e/ou `relationship` do vínculo do ator. `404` se não vinculado; `403` se ator ou dependente inativos.                                                                                                                                                                             |
+| `GET`    | `/api/v1/people/:id/guardians`              | `ADMIN`, `LEADER`                         | `200 OK`         | Retorna `{ guardians: PersonGuardianDto[], dependents: PersonGuardianDto[] }` da pessoa `:id` na igreja atual.                                                                                                                                                                                                                                              |
+| `POST`   | `/api/v1/people/:id/guardians`              | `ADMIN`, `LEADER`                         | `201 Created`    | Vincula `guardianPersonId` como responsável de `:id` (incluindo 2º responsável). `422` auto-vínculo, `404` outra igreja, `409` duplicado.                                                                                                                                                                                                                   |
+| `PATCH`  | `/api/v1/people/:id/guardians/:linkId`      | `ADMIN`, `LEADER`                         | `200 OK`         | Atualiza `relationship`, `isPrimary`, `canPickup` e/ou `notes` do vínculo familiar `:linkId`.                                                                                                                                                                                                                                                               |
+| `DELETE` | `/api/v1/people/:id/guardians/:linkId`      | `ADMIN`, `LEADER`                         | `204 No Content` | Remove apenas o vínculo familiar `:linkId` (`404` se não encontrado), sem apagar registros de `people`.                                                                                                                                                                                                                                                     |
+
+> As rotas estáticas `/me`, `/me/dependents`, `/me/dependents/:dependentId` e `/linkable-users` são declaradas antes de `/:id`. `GET /api/v1/people` aceita também `?affiliation=CHURCH|VISITOR` (omitir retorna todos).
 
 ### Contratos Compartilhados (`packages/shared/src/people.ts`)
 
@@ -257,6 +329,8 @@ export interface PersonSummary {
   fullName: string;
   displayName: string | null;
   gender: PersonGender | null;
+  birthDate: string | null;
+  affiliation: PersonAffiliation;
   email: string | null;
   phone: string | null;
   isActive: boolean;
@@ -265,7 +339,14 @@ export interface PersonSummary {
 // Métodos públicos estáveis em PeopleService para outros módulos NestJS:
 // - findSummaryByIdInChurch(churchId: string, personId: string): Promise<PersonSummary | null>
 // - findSummariesByIdsInChurch(churchId: string, personIds: string[]): Promise<PersonSummary[]>
+// - listActiveSummariesInChurch(churchId: string, options?: { affiliation?: PersonAffiliation }): Promise<PersonSummary[]>
 // - resolvePersonForUser(churchId: string, userId: string, email: string): Promise<PersonSummary | null>
+// - createPersonForModule(churchId: string, input: CreatePersonInput): Promise<PersonSummary>
+// - updatePersonBasicForModule(churchId: string, personId: string, input: UpdatePersonBasicInput): Promise<PersonSummary>
+// - listGuardiansForDependentsInChurch(churchId: string, dependentPersonIds: string[]): Promise<PersonGuardianSummary[]>
+// - listDependentsForGuardianInChurch(churchId: string, guardianPersonId: string): Promise<PersonGuardianSummary[]>
+// - linkGuardianInChurch(churchId: string, dependentPersonId: string, input: CreatePersonGuardianInput): Promise<PersonGuardianDto>
+// - unlinkGuardianInChurch(churchId: string, dependentPersonId: string, linkId: string): Promise<void>
 ```
 
 Módulos dependentes **não** devem ler a tabela `people` pulando as regras de `churchId` nem expor `notes` administrativos para papéis não autorizados.
@@ -284,16 +365,16 @@ Todos os textos visíveis em `pt-BR`, design mobile-first (testável em viewport
    - Mantém o cartão de sessão atual e substitui o placeholder por cartões de navegação reais para **Pessoas** (visível apenas para `ADMIN` e `LEADER`) e **Meu Perfil** (visível para todos).
 3. **Diretório de Pessoas (`/people` — `ADMIN` e `LEADER`):**
    - Guarda de papel na rota: se `role === MEMBER`, redireciona para `/profile` (ou exibe estado de acesso restrito) sem disparar chamadas administrativas.
-   - Barra de busca por nome, apelido ou e-mail (com debounce) + filtros claros para **Status** (`Ativas` padrão, `Inativas`, `Todas`), **Gênero** (`Todos`, `Masculino`, `Feminino`) e **Conta** (`Todas`, `Com conta`, `Sem conta`).
-   - Lista responsiva exibindo nome completo, apelido (se houver), badge de gênero (`Masculino`/`Feminino`), badge de status (`Ativa`/`Inativa`), badge de conta vinculada (com e-mail ou `Sem conta vinculada`) e ações de **Editar** e **Desativar / Reativar**.
+   - Barra de busca por nome, apelido ou e-mail (com debounce) + filtros claros para **Vínculo** (`Da igreja` padrão na UI, `Visitantes`, `Todos`), **Status** (`Ativas` padrão, `Inativas`, `Todas`), **Gênero** (`Todos`, `Masculino`, `Feminino`) e **Conta** (`Todas`, `Com conta`, `Sem conta`).
+   - Lista responsiva exibindo nome completo, apelido (se houver), badge **Visitante** (quando `VISITOR`), idade calculada (quando `birthDate` informada), badge de gênero (`Masculino`/`Feminino`), badge de status (`Ativa`/`Inativa`), badge de conta vinculada (com e-mail ou `Sem conta vinculada`) e ações de **Editar**, **Família / Responsáveis** (`person-guardians-sheet.tsx`) e **Desativar / Reativar**.
    - Paginação com indicadores de página e total de registros.
    - Formulário em painel lateral / modal acessível (**Nova pessoa** / **Editar pessoa**):
-     - Campos: Nome completo (obrigatório), Apelido / nome nas escalas, Gênero (`Não informado`, `Masculino`, `Feminino`), E-mail, Telefone / WhatsApp, Conta vinculada (select populado por `/people/linkable-users` + texto auxiliar explicando o auto-vínculo por e-mail), Observações internas da liderança, e controle de ativo/inativo na edição.
+     - Campos: Nome completo (obrigatório), Apelido / nome nas escalas, Data de nascimento, Vínculo com a igreja (`Da igreja` / `Visitante`), Gênero (`Não informado`, `Masculino`, `Feminino`), E-mail, Telefone / WhatsApp, Conta vinculada (select populado por `/people/linkable-users` + texto auxiliar explicando o auto-vínculo por e-mail), Observações internas da liderança, e controle de ativo/inativo na edição.
      - Mensagens de erro amigáveis em `pt-BR` para validação e conflitos (`409`).
 4. **Meu Perfil (`/profile` — todos os papéis):**
    - Carrega `/api/v1/people/me` via TanStack Query.
-   - **Estado sem vínculo (`person: null`):** exibe o formulário **Completar meu cadastro** (pré-preenchido com o nome do login e exibindo o e-mail da conta como somente leitura) para o usuário preencher **Nome completo**, **Apelido**, **Telefone / WhatsApp** e **Gênero** e enviar via `POST /api/v1/people/me`.
-   - **Estado vinculado ativo:** exibe o e-mail vinculado e formulário para editar **Nome completo**, **Apelido**, **Telefone / WhatsApp** e **Gênero** (`PATCH /api/v1/people/me`), com feedback visual de salvamento.
+   - **Estado sem vínculo (`person: null`):** exibe o formulário **Completar meu cadastro** (pré-preenchido com o nome do login e exibindo o e-mail da conta como somente leitura) para o usuário preencher **Nome completo**, **Apelido**, **Data de nascimento**, **Telefone / WhatsApp** e **Gênero** e enviar via `POST /api/v1/people/me`.
+   - **Estado vinculado ativo:** exibe o e-mail vinculado e formulário para editar **Nome completo**, **Apelido**, **Data de nascimento**, **Telefone / WhatsApp** e **Gênero** (`PATCH /api/v1/people/me`), com feedback visual de salvamento, além da seção **Meus Filhos e Dependentes** (`dependent-form-sheet.tsx`) com fluxo de alerta suave anti-duplicidade (`POSSIBLE_DUPLICATE_DEPENDENT` + confirmação explícita).
    - **Estado vinculado inativo:** exibe alerta claro informando que o cadastro está inativo e desabilita o salvamento.
 
 ---
@@ -401,15 +482,17 @@ export class PeopleController {
 - [x] `PATCH /api/v1/people/me` atualiza apenas `fullName`, `displayName`, `phone` e `gender` do próprio usuário vinculado, bloqueia com `403` se inativo e retorna `404` se não vinculado.
 - [x] Isolamento multi-igreja verificado em E2E: recursos e usuários de outra igreja nunca são listados, lidos, editados ou vinculados.
 - [x] Em `apps/web` (viewport mobile 390px e desktop), `ADMIN`/`LEADER` gerenciam pessoas em `/people` e todos os papéis completam/editam seu próprio perfil em `/profile` em `pt-BR`.
+- [x] Delta V2 `people-family` entregue (`20261220154000_add_people_family_delta` com `birth_date`, `affiliation`, `person_guardians` e RLS): filtro de vínculo e gestão de responsáveis em `/people`, autogestão de filhos/dependentes com alerta anti-duplicidade em `/profile` e E2E `people-family.e2e-spec.ts` aprovado.
 
 ---
 
 ## Out of Scope (Deferred)
 
-- **Papéis do ministério de louvor, instrumentos/funções e combinações simultâneas:** pertencem ao próximo módulo `worship-team` (`spec/SPEC-worship-team.md`).
+- **Papéis do ministério de louvor, instrumentos/funções e combinações simultâneas:** pertencem ao módulo `worship-team` (`spec/SPEC-worship-team.md`).
 - **Alteração de papel global na igreja (`ADMIN`/`LEADER`/`MEMBER`) e desativação de `User`:** mantidos fora de `people` para respeitar a fronteira com `identity` (poderão entrar em um delta específico de `identity` quando necessário).
-- **Código/link de convite único da igreja e mesclagem de duplicados:** evoluções aditivas para a V2 quando o cadastro abrir amplamente para ~150+ membros (QR Code no culto para barrar externos sem aprovação manual 1 por 1, mais ferramenta de unificação de registros duplicados).
-- **Cadastro completo de membresia** (status visitante/membro, endereço, data de nascimento, batismo, estado civil, família, células, discipulado, financeiro): postergado para V2+ (`members-full`).
+- **Código/link de convite único da igreja e mesclagem de duplicados:** evoluções aditivas para a V3+ (`members-full`).
+- **Cadastro completo de membresia** (endereço, batismo, estado civil, células, discipulado, financeiro): postergado para V3+ (`members-full`).
+- **Fluxo self-service de convite entre cônjuges / aprovação de vínculo entre contas:** hoje o 2º responsável é vinculado pela liderança ou equipe do infantil.
 - **Importação em massa (CSV/planilha) e envio de convites por e-mail:** não necessários com o autocadastro em `/profile`; podem ser adicionados em iteração futura sem alterar o schema.
 - **Upload de foto própria em `people`:** na V1 o avatar continua vindo da conta vinculada (`linkedUser.avatarUrl`) quando houver.
 

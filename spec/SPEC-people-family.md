@@ -2,7 +2,7 @@
 
 - **Module id:** `people-family` _(Delta Spec sobre `people` — [SPEC-people.md](./SPEC-people.md))_
 - **Depends on:** `identity` ([SPEC-identity.md](./SPEC-identity.md)), `people` ([SPEC-people.md](./SPEC-people.md))
-- **Status:** approved (2026-12-19)
+- **Status:** implemented & incorporated into [SPEC-people.md](./SPEC-people.md) (2026-12-20)
 - **Mapa de capacidades:** [capability-map.md](./capability-map.md)
 - **Declaração de Intenção:** [comuniva-v2-kids-holyrics.md](../docs/intent/comuniva-v2-kids-holyrics.md)
 
@@ -336,12 +336,12 @@ Herda todos os limites de [SPEC-people.md](./SPEC-people.md#boundaries) e acresc
 
 ## Success Criteria
 
-- [ ] Migration aditiva `add_people_family_delta` adiciona `birth_date` e `affiliation` (`DEFAULT 'CHURCH'`) em `public.people`, cria `public.person_guardians` com índices, `CHECK` constraints e `ALTER TABLE "public"."person_guardians" ENABLE ROW LEVEL SECURITY;`, aplicada sem erros no Supabase e sem modificar migrations anteriores.
-- [ ] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check` e todas as suítes de teste (`@comuniva/shared`, `@comuniva/api` unit + `test:cov` ≥ 80% em `people` + `test:e2e`, `@comuniva/web`) passam com saída `0` e zero testes pulados.
-- [ ] `ADMIN` e `LEADER` cadastram/editam `birthDate` e `affiliation`, filtram `Da igreja` / `Visitantes` / `Todos` em `/people` e gerenciam vínculos de responsáveis/dependentes (incluindo 2º responsável) via `/api/v1/people/:id/guardians`.
-- [ ] Usuários autenticados com cadastro ativo em `/profile` gerenciam seus filhos via `/api/v1/people/me/dependents` com proteção de privacidade no alerta `POSSIBLE_DUPLICATE_DEPENDENT` e confirmação explícita `confirmNotDuplicate: true`.
-- [ ] Isolamento multi-igreja (`churchA` vs `churchB`) verificado em E2E para todas as novas rotas e vínculos familiares.
-- [ ] Todos os 5 módulos da V1 seguem funcionando sem regressão.
+- [x] Migration aditiva `add_people_family_delta` adiciona `birth_date` e `affiliation` (`DEFAULT 'CHURCH'`) em `public.people`, cria `public.person_guardians` com índices, `CHECK` constraints e `ALTER TABLE "public"."person_guardians" ENABLE ROW LEVEL SECURITY;`, aplicada sem erros no Supabase e sem modificar migrations anteriores.
+- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check` e todas as suítes de teste (`@comuniva/shared`, `@comuniva/api` unit + `test:cov` ≥ 80% em `people` + `test:e2e`, `@comuniva/web`) passam com saída `0` e zero testes pulados.
+- [x] `ADMIN` e `LEADER` cadastram/editam `birthDate` e `affiliation`, filtram `Da igreja` / `Visitantes` / `Todos` em `/people` e gerenciam vínculos de responsáveis/dependentes (incluindo 2º responsável) via `/api/v1/people/:id/guardians`.
+- [x] Usuários autenticados com cadastro ativo em `/profile` gerenciam seus filhos via `/api/v1/people/me/dependents` com proteção de privacidade no alerta `POSSIBLE_DUPLICATE_DEPENDENT` e confirmação explícita `confirmNotDuplicate: true`.
+- [x] Isolamento multi-igreja (`churchA` vs `churchB`) verificado em E2E para todas as novas rotas e vínculos familiares.
+- [x] Todos os 5 módulos da V1 seguem funcionando sem regressão.
 
 ---
 

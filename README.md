@@ -1,8 +1,8 @@
 # Comuniva
 
-Plataforma modular de gestão para igrejas locais, com foco na **V1** na operação completa do **Ministério de Louvor** — da organização de voluntários e coleta mensal de disponibilidades à geração equilibrada de escalas e gestão do repertório de cada culto.
+Plataforma modular de gestão para igrejas locais, com a **V1** entregue para o **Ministério de Louvor** (organização de voluntários, coleta mensal de disponibilidades, escalas inteligentes e repertório) e a **V2** entregue para o **Ministério Infantil e Integração Local com Holyrics** (salas, check-in/check-out, visão de pais, Central de Avisos e ponte Windows).
 
-Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**) e aplicação web responsiva _mobile-first_ (**React**), a arquitetura foi projetada para evoluir para novos ministérios e clientes móveis.
+Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**), aplicação web responsiva _mobile-first_ (**React**) e micro-agente local para Windows (`apps/holyrics-bridge`), a arquitetura foi projetada para evoluir para novos ministérios e clientes móveis.
 
 ---
 
@@ -12,7 +12,8 @@ Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**) e 
 
 - Autenticação via **Google OAuth** ou **Magic Link / código OTP** por e-mail (6 a 10 dígitos), com vinculação automática de contas pré-cadastradas.
 - Controle de acesso por papel (`ADMIN`, `LEADER`, `MEMBER`) com isolamento de dados por igreja (`church_id`).
-- Cadastro de membros com perfil próprio e gênero vocal, servindo como base compartilhada para futuros módulos.
+- Cadastro de membros com perfil próprio, gênero, data de nascimento (`birthDate`) e classificação de vínculo (**Da igreja** vs. **Visitante**), servindo como base compartilhada para os módulos.
+- Vínculos familiares criança ↔ responsáveis (`person_guardians`, incluindo suporte a 2º responsável) e autogestão de filhos/dependentes pelos pais em `/profile` com alerta suave anti-duplicidade.
 
 ### Equipe e Funções do Louvor
 
@@ -36,14 +37,40 @@ Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**) e 
 - **Alerta de repetição recente** para músicas utilizadas nos últimos 30 dias.
 - Cópia formatada em 1 clique para o WhatsApp com músicas, tons e links.
 
+### Ministério Infantil (`kids-checkin`)
+
+- Salas configuráveis por igreja e faixa etária (com presets sugeridos e sugestão automática pela idade no culto).
+- Equipe e papéis híbridos do infantil (`LEADER`, `VOLUNTEER`, `MEDIA`), garantindo que operadores de mídia acessem apenas a **Central de Avisos** sem ver alergias ou dados sensíveis das famílias.
+- Perfil de alergias, cuidados médicos e necessidades especiais integrado ao cadastro híbrido (pais atualizam os próprios filhos em `/profile`; observações internas ficam restritas à equipe).
+- Check-in e check-out rápidos _mobile-first_ com código sequencial único por culto (`#01`, `#02`, ...), compartilhamento gratuito em 1 clique via `wa.me`/cópia (sem impressora) e busca filtrada apenas para crianças.
+- Check-in expresso de visitantes sem exigir login dos pais, edição de check-in de visitante e cancelamento de check-ins lançados por engano.
+- Acompanhamento de check-in pelos pais/responsáveis em `/kids`, troca de sala durante o culto e histórico resumido de presença por culto e sala.
+- Política de privacidade do telão configurável por `ADMIN` (`CODE_ONLY` vs. `CODE_AND_FIRST_NAME`) e **Central de Avisos** web (`/kids/alerts`) com polling leve e fallback visual.
+
+### Integração Local com Holyrics (`holyrics-bridge`)
+
+- Pareamento seguro de pontes por igreja exclusivo de `ADMIN`, exibindo o token opaco (`cmv_brg_...`) uma única vez e persistindo apenas seu hash SHA-256.
+- Protocolo outbound HTTPS (`agent/poll` e `agent/alerts/:alertId/ack`) sem abrir portas no roteador e sem exigir o Holyrics Plano Avançado.
+- Micro-agente local leve para Windows (`apps/holyrics-bridge`, Node.js 22+ LTS, `fetch` nativo, backoff exponencial, cache anti-duplicação em memória e modo `DRY_RUN`).
+- Indicador de status de conexão em tempo real (**Online**, **Holyrics inacessível**, **Offline**) em `/kids/alerts` e botão **Enviar aviso de teste** com expiração automática de 2 minutos.
+
 ---
 
-## Fluxo de Uso Mensal
+## Fluxo de Uso
+
+### Mensal — Ministério de Louvor
 
 1. **Estruturação da equipe:** cadastro de pessoas, funções, prioridades e combinações simultâneas.
 2. **Coleta de disponibilidades:** voluntários (ou o líder) registram indisponibilidades e preferências no calendário do mês pelo celular.
 3. **Geração e publicação da escala:** o motor sugere opções (A/B/C), o líder ajusta se necessário, publica e compartilha no WhatsApp.
 4. **Repertório do culto:** o ministro escalado escolhe as músicas com sugestão automática de tom e alerta de repetição, compartilhando o repertório com a equipe.
+
+### Dominical — Ministério Infantil e Holyrics
+
+1. **Abertura da sessão e check-in:** a equipe abre o culto em `/kids`, realiza check-in de crianças cadastradas ou visitantes e envia o código de retirada via WhatsApp (`wa.me`) ou cópia.
+2. **Acompanhamento nas salas e pelos pais:** voluntárias visualizam crianças presentes, alergias e responsáveis autorizados; pais com conta acompanham o check-in dos seus filhos em `/kids`.
+3. **Avisos no telão:** ao acionar **Chamar pais**, o aviso respeita a regra de privacidade da igreja e segue para o Holyrics via ponte local Windows (ou permanece na **Central de Avisos** web `/kids/alerts` como fallback).
+4. **Retirada e encerramento:** check-out com registro de quem retirou a criança e fechamento da sessão com histórico por sala.
 
 ---
 
@@ -52,23 +79,29 @@ Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**) e 
 A organização modular segue o [Mapa de Capacidades](spec/capability-map.md), com dependências unidirecionais:
 
 ```text
-identity → people → worship-team → worship-scheduling → worship-repertoire
+V1: identity → people → worship-team → worship-scheduling → worship-repertoire
+V2: people → people-family (delta) → kids-checkin → holyrics-bridge
 ```
 
 | Módulo               | Responsabilidade                                                                                                                               | Status    | Especificação                                                 |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------- |
 | `identity`           | Fundação do monorepo, contexto da igreja (`church_id`), autenticação Google OAuth + Magic Link/OTP, validação JWT desacoplada e papéis globais | Concluído | [SPEC-identity.md](spec/SPEC-identity.md)                     |
-| `people`             | Cadastro de pessoas/membros, gênero vocal, perfil próprio e vínculo com conta de usuário                                                       | Concluído | [SPEC-people.md](spec/SPEC-people.md)                         |
+| `people`             | Cadastro de pessoas/membros, gênero, perfil próprio e vínculo com conta de usuário                                                             | Concluído | [SPEC-people.md](spec/SPEC-people.md)                         |
 | `worship-team`       | Funções do ministério, habilidades multi-função, combinações simultâneas e papéis internos                                                     | Concluído | [SPEC-worship-team.md](spec/SPEC-worship-team.md)             |
 | `worship-scheduling` | Vagas padrão, cultos em lote/avulsos, restrições e preferências, motor de geração A/B/C, publicação e cópia WhatsApp                           | Concluído | [SPEC-worship-scheduling.md](spec/SPEC-worship-scheduling.md) |
 | `worship-repertoire` | Catálogo de canções, tags, repertório por culto, memória de tom por ministro, alerta de repetição e cópia WhatsApp                             | Concluído | [SPEC-worship-repertoire.md](spec/SPEC-worship-repertoire.md) |
+| `people-family`      | Delta em `people`: `birthDate`, vínculo `CHURCH`/`VISITOR`, responsáveis/dependentes (`person_guardians`) e autogestão em `/profile`           | Concluído | [SPEC-people-family.md](spec/SPEC-people-family.md)           |
+| `kids-checkin`       | Salas por faixa etária, equipe híbrida, cuidados/alergias, check-in/out, visitantes, visão de pais, histórico e Central de Avisos              | Concluído | [SPEC-kids-checkin.md](spec/SPEC-kids-checkin.md)             |
+| `holyrics-bridge`    | Pareamento seguro por token SHA-256, protocolo outbound HTTPS, status/teste e micro-agente local Windows para a API Local do Holyrics          | Concluído | [SPEC-holyrics-bridge.md](spec/SPEC-holyrics-bridge.md)       |
 
 ### Arquitetura e Segurança
 
 - Fronteiras modulares unidirecionais com contratos compartilhados em `packages/shared`.
 - Validação de JWT via JWKS (`jose`) isolada atrás da porta [`AUTH_TOKEN_VERIFIER`](apps/api/src/modules/identity/ports/auth-token-verifier.port.ts), mantendo o domínio desacoplado do provedor de autenticação.
+- Autenticação de dispositivos da ponte local isolada em `BridgeTokenGuard` (token opaco armazenado apenas como hash SHA-256 e comparado via `crypto.timingSafeEqual`).
 - Autorização resolvida sempre no PostgreSQL (`church_memberships`), sem depender de metadados mutáveis de token (`user_metadata`).
 - Row Level Security (RLS) habilitado em todas as tabelas do schema `public`.
+- Baseline de performance, otimizações de queries e budget de bundle do frontend documentados em [`PERF.md`](PERF.md).
 
 ---
 
@@ -77,9 +110,10 @@ identity → people → worship-team → worship-scheduling → worship-repertoi
 - **Monorepo:** Node.js 22+ LTS, TypeScript 5 (`strict: true`), `pnpm` workspaces
 - **Backend (`apps/api`):** NestJS 11, Prisma ORM, PostgreSQL, Zod, Swagger/OpenAPI, `helmet`, `jose` (JWKS)
 - **Frontend (`apps/web`):** React 19, Vite, Tailwind CSS v4, shadcn/ui, React Router, TanStack Query, `@supabase/supabase-js`
+- **Ponte Local Windows (`apps/holyrics-bridge`):** `@comuniva/holyrics-bridge` — Node.js 22+ LTS, TypeScript, `fetch` nativo, `tsup`, Vitest
 - **Contratos (`packages/shared`):** Schemas Zod, DTOs, `APIError`, `ErrorCode` e `PaginatedResponse<T>`
-- **Testes:** Jest + Supertest (`apps/api`), Vitest + React Testing Library (`apps/web`, `packages/shared`)
-- **Infraestrutura:** Docker multi-estágio (`apps/api`, `apps/web` com Nginx SPA) e `docker-compose.yml`
+- **Testes:** Jest + Supertest (`apps/api`), Vitest + React Testing Library (`apps/web`, `packages/shared`, `apps/holyrics-bridge`)
+- **Infraestrutura:** Docker multi-estágio (Cloud Run `Dockerfile` na raiz, `apps/api/Dockerfile`, `apps/web` com Nginx SPA) e `docker-compose.yml`
 
 ---
 
@@ -89,13 +123,19 @@ identity → people → worship-team → worship-scheduling → worship-repertoi
 comuniva/
 ├── apps/
 │   ├── api/                 # API REST NestJS (/api/v1), Prisma e Swagger (/api/docs)
-│   └── web/                 # App React mobile-first (Vite + Tailwind v4 + Nginx SPA)
+│   ├── web/                 # App React mobile-first (Vite + Tailwind v4 + Nginx SPA)
+│   └── holyrics-bridge/     # Micro-agente local Windows para API Local do Holyrics
 ├── packages/
 │   └── shared/              # Schemas Zod, tipos DTO e contratos compartilhados
+├── scripts/                 # Guards e utilitários (ex.: check-web-bundle-budget.mjs)
 ├── spec/                    # Mapa de capacidades e especificações dos módulos
 ├── docs/                    # Documentação de produto e backlog
 ├── tasks/                   # Planos de implementação e checklists
+├── Dockerfile               # Build multi-estágio raiz para Google Cloud Run (API)
 ├── docker-compose.yml       # Orquestração API + Web + PostgreSQL opcional (local-db)
+├── render.yaml              # Alternativa de deploy da API no Render
+├── vercel.json              # Configuração de deploy estático do frontend na Vercel
+├── PERF.md                  # Baseline de performance, ledger de otimizações e guards
 └── .env.example             # Template de variáveis de ambiente
 ```
 
@@ -103,15 +143,17 @@ comuniva/
 
 ## API REST
 
-| Rota base                      | Acesso principal                | Responsabilidade                                                                                       |
-| ------------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `GET /api/v1/health`           | Público                         | Verifica saúde da API e conectividade com o PostgreSQL (`200` ou `503`)                                |
-| `/api/v1/auth/*`               | Autenticado                     | Resolução de sessão (`/auth/me`), vínculo de e-mail pré-cadastrado e contexto `{ user, church, role }` |
-| `/api/v1/churches/*`           | Autenticado / `ADMIN`, `LEADER` | Consulta e atualização de dados da igreja atual (`name`, `timezone`)                                   |
-| `/api/v1/people/*`             | Autenticado / `ADMIN`, `LEADER` | Perfil próprio (`/people/me`), cadastro, edição, vínculo com usuário e gênero vocal                    |
-| `/api/v1/worship-team/*`       | Autenticado / `ADMIN`, `LEADER` | Funções do ministério, membros da equipe, habilidades e combinações simultâneas                        |
-| `/api/v1/worship-scheduling/*` | Autenticado / `ADMIN`, `LEADER` | Vagas padrão, escalas mensais, cultos, restrições, solver A/B/C e publicação                           |
-| `/api/v1/worship-repertoire/*` | Autenticado / `ADMIN`, `LEADER` | Catálogo de canções, tags, repertório por culto, memória de tom e alerta de repetição                  |
+| Rota base                      | Acesso principal                                       | Responsabilidade                                                                                         |
+| ------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/v1/health`           | Público                                                | Verifica saúde da API e conectividade com o PostgreSQL (`200` ou `503`)                                  |
+| `/api/v1/auth/*`               | Autenticado                                            | Resolução de sessão (`/auth/me`), vínculo de e-mail pré-cadastrado e contexto `{ user, church, role }`   |
+| `/api/v1/churches/*`           | Autenticado / `ADMIN`, `LEADER`                        | Consulta e atualização de dados da igreja atual (`name`, `timezone`)                                     |
+| `/api/v1/people/*`             | Autenticado / `ADMIN`, `LEADER`                        | Perfil próprio (`/people/me`), dependentes (`/me/dependents`), responsáveis, `birthDate` e `affiliation` |
+| `/api/v1/worship-team/*`       | Autenticado / `ADMIN`, `LEADER`                        | Funções do ministério, membros da equipe, habilidades e combinações simultâneas                          |
+| `/api/v1/worship-scheduling/*` | Autenticado / `ADMIN`, `LEADER`                        | Vagas padrão, escalas mensais, cultos, restrições, solver A/B/C e publicação                             |
+| `/api/v1/worship-repertoire/*` | Autenticado / `ADMIN`, `LEADER`                        | Catálogo de canções, tags, repertório por culto, memória de tom e alerta de repetição                    |
+| `/api/v1/kids/*`               | Autenticado / Equipe Infantil / `ADMIN`, `LEADER`      | Salas, equipe, cuidados/alergias, check-in/out, visão de pais, histórico, avisos e privacidade do telão  |
+| `/api/v1/holyrics-bridge/*`    | `ADMIN` / Equipe Infantil (`MEDIA`) / `X-Bridge-Token` | Gestão de pontes, status de conexão, aviso de teste e endpoints do micro-agente (`poll` / `ack`)         |
 
 A documentação interativa Swagger fica disponível em `/api/docs` quando `ENABLE_SWAGGER=true` (em `NODE_ENV=production`, o padrão é `false`).
 
@@ -178,18 +220,21 @@ pnpm dev
 
 ## Comandos Úteis
 
-| Comando                                             | Descrição                                                     |
-| --------------------------------------------------- | ------------------------------------------------------------- |
-| `pnpm dev`                                          | Sobe `apps/api` e `apps/web` em paralelo                      |
-| `pnpm build`                                        | Compila `@comuniva/shared`, `@comuniva/api` e `@comuniva/web` |
-| `pnpm lint`                                         | Executa ESLint em todo o monorepo                             |
-| `pnpm typecheck`                                    | Executa `tsc --noEmit` em todos os pacotes                    |
-| `pnpm test`                                         | Executa testes unitários (Vitest e Jest)                      |
-| `pnpm format:check`                                 | Verifica a formatação do código com Prettier                  |
-| `pnpm --filter @comuniva/api test:e2e`              | Executa a suíte E2E Supertest da API                          |
-| `pnpm --filter @comuniva/api test:cov`              | Gera relatório de cobertura da API                            |
-| `pnpm --filter @comuniva/api prisma:migrate:deploy` | Aplica migrations pendentes no banco                          |
-| `pnpm --filter @comuniva/api prisma:seed`           | Executa o seed idempotente da igreja e administrador          |
+| Comando                                             | Descrição                                                                                  |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm dev`                                          | Sobe `apps/api` e `apps/web` em paralelo                                                   |
+| `pnpm build`                                        | Compila `@comuniva/shared`, `@comuniva/api`, `@comuniva/web` e `@comuniva/holyrics-bridge` |
+| `pnpm lint`                                         | Executa ESLint em todo o monorepo                                                          |
+| `pnpm typecheck`                                    | Executa `tsc --noEmit` em todos os pacotes                                                 |
+| `pnpm test`                                         | Executa testes unitários (Vitest e Jest)                                                   |
+| `pnpm format:check`                                 | Verifica a formatação do código com Prettier                                               |
+| `pnpm perf:budget`                                  | Valida o budget de bundle inicial do frontend (`scripts/check-web-bundle-budget.mjs`)      |
+| `pnpm --filter @comuniva/holyrics-bridge test`      | Executa os testes Vitest do micro-agente local Windows                                     |
+| `pnpm --filter @comuniva/holyrics-bridge start`     | Executa a ponte local Holyrics em desenvolvimento                                          |
+| `pnpm --filter @comuniva/api test:e2e`              | Executa a suíte E2E Supertest da API                                                       |
+| `pnpm --filter @comuniva/api test:cov`              | Gera relatório de cobertura da API                                                         |
+| `pnpm --filter @comuniva/api prisma:migrate:deploy` | Aplica migrations pendentes no banco                                                       |
+| `pnpm --filter @comuniva/api prisma:seed`           | Executa o seed idempotente da igreja e administrador                                       |
 
 ---
 
@@ -218,8 +263,10 @@ pnpm --filter @comuniva/api prisma:seed
 
 ### Deploy em Produção
 
-- **API (`apps/api`):** empacotada via [`apps/api/Dockerfile`](apps/api/Dockerfile) (com suporte a `RUN_MIGRATIONS_ON_START=true` via [`apps/api/docker-entrypoint.sh`](apps/api/docker-entrypoint.sh)) e configurada em [`render.yaml`](render.yaml), pronta para execução em provedores de containers ou infraestrutura própria.
-- **Frontend (`apps/web`):** build estático SPA servido via Nginx ([`apps/web/Dockerfile`](apps/web/Dockerfile) / [`apps/web/nginx.conf`](apps/web/nginx.conf)) ou hospedagem estática via [`vercel.json`](vercel.json).
+- **API principal (`Google Cloud Run` — `southamerica-east1`):** empacotada via [`Dockerfile`](Dockerfile) na raiz (build multi-estágio com contexto raiz para deploy contínuo via GitHub, porta padrão `8080`, `HEALTHCHECK` em `/api/v1/health` e suporte a `RUN_MIGRATIONS_ON_START=true` via [`apps/api/docker-entrypoint.sh`](apps/api/docker-entrypoint.sh)), mantendo baixa latência junto ao banco na região `sa-east-1` (São Paulo).
+- **Alternativa de deploy da API (Render / containers):** [`apps/api/Dockerfile`](apps/api/Dockerfile) e [`render.yaml`](render.yaml) seguem disponíveis como alternativa pronta para execução em provedores de containers ou infraestrutura própria.
+- **Frontend (`apps/web`):** build estático SPA servido via hospedagem estática ([`vercel.json`](vercel.json)) ou Nginx ([`apps/web/Dockerfile`](apps/web/Dockerfile) / [`apps/web/nginx.conf`](apps/web/nginx.conf)).
+- **Ponte local Holyrics (`apps/holyrics-bridge`):** consulte [`apps/holyrics-bridge/README.md`](apps/holyrics-bridge/README.md) para instalação e configuração passo a passo no computador Windows da projeção.
 - **Checklist de produção:**
   - Definir `NODE_ENV=production` e `ENABLE_SWAGGER=false`.
   - Configurar `CORS_ORIGINS` com a origem exata do frontend (sem barra final).

@@ -48,13 +48,13 @@ Entregar a operação completa do **Ministério Infantil** no Comuniva V2 sobre 
    - Como voluntária da sala, quero clicar em **Chamar pais** no cartão da criança presente, escolher opcionalmente um motivo interno (_Choro_, _Fralda/Banheiro_, _Alimentação_, _Saúde/Urgência_, _Outro_) e disparar um aviso `PENDING`.
    - O `displayMessage` salvo no alerta segue rigorosamente o `alertDisplayMode` vigente da igreja e **nunca** inclui o motivo interno nem o sobrenome da criança.
    - Cliques duplos acidentais no mesmo check-in enquanto houver alerta `PENDING` ou alerta `DISPLAYED` disparado há menos de `30` segundos são bloqueados com `409 CONFLICT` (`ALERT_COOLDOWN_ACTIVE`).
-   - Como operador da mídia (`MEDIA`, `VOLUNTEER`, `LEADER` ou `ADMIN`), quero abrir `/kids/alerts` no PC da projeção para acompanhar avisos em tempo real (polling automático leve + alerta visual e som opcional ativável pelo operador), copiar o texto pronto em 1 clique, marcar como **Exibido** (`DISPLAYED`) e **Atendido** (`RESOLVED`). Usuários com papel `MEDIA` recebem apenas dados públicos de projeção (`displayMessage`, `roomName`, `pickupCode`, `status`, horários) sem acesso a alergias, notas médicas, motivo interno ou telefones.
+   - Como operador da mídia (`MEDIA`, `VOLUNTEER`, `LEADER` ou `ADMIN`), quero abrir `/kids/alerts` no PC da projeção para acompanhar avisos em tempo real (polling automático leve + destaque visual), copiar o texto pronto em 1 clique, marcar como **Exibido** (`DISPLAYED`) e **Atendido** (`RESOLVED`). Usuários com papel `MEDIA` recebem apenas dados públicos de projeção (`displayMessage`, `roomName`, `pickupCode`, `status`, horários) sem acesso a alergias, notas médicas, motivo interno ou telefones.
 
 ---
 
 ## Tech Stack
 
-Herda integralmente a stack do monorepo (`NestJS 11`, `Prisma ORM`, `PostgreSQL / Supabase`, `React 19`, `Vite`, `Tailwind CSS v4`, `shadcn/ui`, `TanStack Query v5`, `Zod`, `Jest + Supertest`, `Vitest + RTL`), sem novas dependências de runtime. _(O som opcional da Central de Avisos usa Web Audio API nativa do navegador, sem bibliotecas externas.)_
+Herda integralmente a stack do monorepo (`NestJS 11`, `Prisma ORM`, `PostgreSQL / Supabase`, `React 19`, `Vite`, `Tailwind CSS v4`, `shadcn/ui`, `TanStack Query v5`, `Zod`, `Jest + Supertest`, `Vitest + RTL`), sem novas dependências de runtime.
 
 ---
 
@@ -533,13 +533,21 @@ export function formatKidsAlertDisplayMessage(input: {
 
 ## Success Criteria
 
-- [ ] Migration `add_kids_checkin_module` cria todas as 7 tabelas `kids_*` com `CHECK` constraints, índice único parcial de check-in ativo e `ENABLE ROW LEVEL SECURITY` em todas, aplicada sem erros no Supabase.
-- [ ] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check` e todas as suítes (`@comuniva/shared`, `@comuniva/api` unit + `test:cov` ≥ 80% em `kids-checkin` + `test:e2e`, `@comuniva/web`) passam com saída `0` e zero testes pulados.
-- [ ] Salas configuráveis por faixa etária (com presets), equipe híbrida (`LEADER`/`VOLUNTEER`/`MEDIA`) e configuração de privacidade do telão exclusiva de `ADMIN` funcionam ponta a ponta.
-- [ ] Check-in de cadastrados e check-in expresso de visitantes geram códigos sequenciais atômicos (`01`, `02`...) com compartilhamento gratuito via `wa.me`/cópia, troca de sala, check-out com responsáveis autorizados e encerramento com histórico.
-- [ ] Pais gerenciam alergias e cuidados dos próprios filhos em `/profile` sem acesso a `internalNotes` nem a outras famílias.
-- [ ] Avisos das salas respeitam `CODE_ONLY` / `CODE_AND_FIRST_NAME`, aplicam cooldown de 30s, exibem corretamente na Central de Avisos (`/kids/alerts`) com privacidade para `MEDIA` e expõem fachada pronta para `holyrics-bridge`.
-- [ ] Isolamento multi-igreja verificado em E2E e zero regressões na V1 e em `people-family`.
+- [x] Migration `add_kids_checkin_module` cria todas as 7 tabelas `kids_*` com `CHECK` constraints, índice único parcial de check-in ativo e `ENABLE ROW LEVEL SECURITY` em todas, aplicada sem erros no Supabase.
+- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check` e todas as suítes (`@comuniva/shared`, `@comuniva/api` unit + `test:cov` ≥ 80% em `kids-checkin` + `test:e2e`, `@comuniva/web`) passam com saída `0` e zero testes pulados.
+- [x] Salas configuráveis por faixa etária (com presets), equipe híbrida (`LEADER`/`VOLUNTEER`/`MEDIA`) e configuração de privacidade do telão exclusiva de `ADMIN` funcionam ponta a ponta.
+- [x] Check-in de cadastrados e check-in expresso de visitantes geram códigos sequenciais atômicos (`01`, `02`...) com compartilhamento gratuito via `wa.me`/cópia, troca de sala, check-out com responsáveis autorizados e encerramento com histórico.
+- [x] Pais gerenciam alergias e cuidados dos próprios filhos em `/profile` sem acesso a `internalNotes` nem a outras famílias.
+- [x] Avisos das salas respeitam `CODE_ONLY` / `CODE_AND_FIRST_NAME`, aplicam cooldown de 30s, exibem corretamente na Central de Avisos (`/kids/alerts`) com privacidade para `MEDIA` e expõem fachada pronta para `holyrics-bridge`.
+- [x] Isolamento multi-igreja verificado em E2E e zero regressões na V1 e em `people-family`.
+
+---
+
+## Incrementos Pós-V2 Entregues
+
+- **`BL-002` — Filtro de crianças na busca de check-in:** adultos foram filtrados da listagem exibida durante o fluxo de check-in do Ministério Infantil.
+- **`BL-003` — Cancelamento e edição de check-in:** permite cancelar check-ins lançados erroneamente e editar os dados de check-ins de visitantes (`edit-visitor-checkin-sheet.tsx`).
+- **Visão de check-in dos pais em `/kids`:** pais/responsáveis com vínculo familiar passaram a acompanhar o check-in dos próprios filhos em `/kids` (`parent-kids-view.tsx`), com ocultação automática do menu quando não há vínculo com o Infantil.
 
 ---
 
