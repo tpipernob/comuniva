@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   PersonMembershipStatus,
   formatMinistryMembershipLabel,
   type PersonDto,
@@ -11,14 +12,18 @@ import {
   Mail,
   MapPin,
   Phone,
+  Shield,
   ShieldAlert,
   ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/features/auth/auth-context';
+import { CHURCH_ROLE_LABELS } from '@/features/auth/auth-helpers';
 import { useMemberDetail360Query } from './members-overview-hooks';
 import {
   formatAgeLabel,
@@ -64,6 +69,9 @@ export function MemberDetail360Sheet({
   onEdit,
   onManageFamily,
 }: MemberDetail360SheetProps) {
+  const { role } = useAuth();
+  const navigate = useNavigate();
+  const isAdmin = role === ChurchRole.ADMIN;
   const detailQuery = useMemberDetail360Query(personId, personId !== null);
 
   if (!personId) {
@@ -72,6 +80,7 @@ export function MemberDetail360Sheet({
 
   const detail = detailQuery.data;
   const person = detail?.person;
+  const accessEmail = person?.linkedUser?.email ?? detail?.accountAccess?.email ?? null;
   const ageLabel = person ? formatAgeLabel(person.birthDate) : null;
   const formattedAddress = person ? formatFullAddress(person) : null;
 
@@ -163,6 +172,35 @@ export function MemberDetail360Sheet({
                 <Users className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Gerenciar família</span>
               </Button>
+              {isAdmin && accessEmail ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    navigate(`/users?search=${encodeURIComponent(accessEmail)}`);
+                  }}
+                >
+                  <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Gerenciar acesso</span>
+                </Button>
+              ) : isAdmin && person.email ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    navigate(
+                      `/users?action=pre-register&name=${encodeURIComponent(person.fullName)}&email=${encodeURIComponent(person.email!)}`,
+                    );
+                  }}
+                >
+                  <Shield className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Liberar acesso</span>
+                </Button>
+              ) : null}
             </div>
 
             <section className="space-y-2 rounded-lg border border-border p-4">
@@ -209,11 +247,29 @@ export function MemberDetail360Sheet({
                 </div>
                 <div>
                   <dt className="text-xs text-muted">Conta de acesso</dt>
-                  <dd className="inline-flex items-center gap-1.5 text-ink">
+                  <dd className="flex flex-wrap items-center gap-1.5 text-ink">
                     <Link2 className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
-                    <span>
-                      {person.linkedUser ? person.linkedUser.email : 'Sem conta vinculada'}
-                    </span>
+                    <span>{accessEmail ?? 'Sem conta vinculada'}</span>
+                    {detail.accountAccess ? (
+                      <>
+                        <Badge
+                          variant={
+                            detail.accountAccess.role === ChurchRole.ADMIN
+                              ? 'primary'
+                              : detail.accountAccess.role === ChurchRole.LEADER
+                                ? 'warning'
+                                : 'secondary'
+                          }
+                        >
+                          {CHURCH_ROLE_LABELS[detail.accountAccess.role]}
+                        </Badge>
+                        {!detail.accountAccess.isActive ? (
+                          <Badge variant="danger">Desativado</Badge>
+                        ) : !detail.accountAccess.hasLoggedIn ? (
+                          <Badge variant="warning">Aguardando 1º acesso</Badge>
+                        ) : null}
+                      </>
+                    ) : null}
                   </dd>
                 </div>
               </dl>

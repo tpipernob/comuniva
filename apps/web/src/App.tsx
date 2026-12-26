@@ -40,6 +40,9 @@ const KidsPage = lazy(() =>
 const KidsAlertsPage = lazy(() =>
   import('@/features/kids/kids-alerts-page').then((m) => ({ default: m.KidsAlertsPage })),
 );
+const UsersPage = lazy(() =>
+  import('@/features/users/users-page').then((m) => ({ default: m.UsersPage })),
+);
 
 function RouteLoadingFallback() {
   return (
@@ -70,6 +73,7 @@ export function AppRoutes() {
           <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
           <Route path="/kids" element={<KidsPage />} />
           <Route path="/kids/alerts" element={<KidsAlertsPage />} />
+          <Route path="/users" element={<UsersPage />} />
           <Route path="/profile" element={<MyProfilePage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

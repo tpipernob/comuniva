@@ -14,6 +14,7 @@ import {
   type PersonDto,
   type PersonMinistryMembershipDto,
 } from '@comuniva/shared';
+import { UsersAccessService } from '../identity/users-access.service';
 import {
   KidsCheckinService,
   type KidsMinistryMembershipSummary,
@@ -30,6 +31,7 @@ export class MembersOverviewService {
     private readonly peopleService: PeopleService,
     private readonly worshipTeamService: WorshipTeamService,
     private readonly kidsCheckinService: KidsCheckinService,
+    private readonly usersAccessService: UsersAccessService,
   ) {}
 
   async getSummary(
@@ -94,6 +96,14 @@ export class MembersOverviewService {
     ]);
 
     const ministriesMap = this.buildMinistriesMap(worshipMemberships, kidsMemberships);
+    const accountAccess = detail.person.userId
+      ? await this.usersAccessService.getUserAccessSummaryInChurch(churchId, detail.person.userId)
+      : detail.person.email
+        ? await this.usersAccessService.getUserAccessSummaryByEmailInChurch(
+            churchId,
+            detail.person.email,
+          )
+        : null;
 
     return {
       person: detail.person,
@@ -102,6 +112,7 @@ export class MembersOverviewService {
       dependents: detail.dependents,
       relationships: detail.relationships,
       ministries: ministriesMap.get(personId) ?? [],
+      accountAccess,
     };
   }
 

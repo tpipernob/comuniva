@@ -7,12 +7,15 @@ import { ChurchesController } from './churches.controller';
 import { HealthController } from './health.controller';
 import { IdentityService } from './identity.service';
 import { AUTH_TOKEN_VERIFIER, IDENTITY_CONTEXT_RESOLVER } from './ports/auth-token-verifier.port';
+import { UsersAccessService } from './users-access.service';
+import { UsersController } from './users.controller';
 
 @Module({
-  controllers: [HealthController, AuthController, ChurchesController],
+  controllers: [HealthController, AuthController, ChurchesController, UsersController],
   providers: [
     SupabaseJwksVerifierAdapter,
     IdentityService,
+    UsersAccessService,
     {
       provide: AUTH_TOKEN_VERIFIER,
       useExisting: SupabaseJwksVerifierAdapter,
@@ -28,6 +31,7 @@ import { AUTH_TOKEN_VERIFIER, IDENTITY_CONTEXT_RESOLVER } from './ports/auth-tok
     AUTH_TOKEN_VERIFIER,
     IDENTITY_CONTEXT_RESOLVER,
     IdentityService,
+    UsersAccessService,
     JwtAuthGuard,
     RolesGuard,
   ],

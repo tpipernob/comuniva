@@ -250,6 +250,8 @@ describe('PeoplePage (/people)', () => {
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
 
     const person = makePerson({
+      email: 'ana@igreja.com',
+      linkedUser: null,
       addressStreet: 'Av. Paulista',
       addressNumber: '1000',
       addressCity: 'São Paulo',
@@ -293,6 +295,7 @@ describe('PeoplePage (/people)', () => {
         },
       ],
       ministries: person.ministries,
+      accountAccess: null,
     };
 
     const getMock = vi.fn(async (path: string) => {
@@ -342,10 +345,61 @@ describe('PeoplePage (/people)', () => {
     expect(within(dialog).getByText('Helena Silva')).toBeInTheDocument();
     expect(within(dialog).getByText('Mãe')).toBeInTheDocument();
     expect(within(dialog).getByText('Violão')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Liberar acesso' })).toBeInTheDocument();
 
     // Shortcut to Editar
     await user.click(within(dialog).getByRole('button', { name: 'Editar cadastro' }));
     expect(await screen.findByRole('heading', { name: 'Editar pessoa' })).toBeInTheDocument();
+  });
+
+  it('shows pending pre-registration status and Gerenciar acesso shortcut in 360 detail sheet', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+    const person = makePerson({ email: 'pendente@igreja.com', linkedUser: null });
+    const detail360: MemberDetail360Dto = {
+      person,
+      family: null,
+      guardians: [],
+      dependents: [],
+      relationships: [],
+      ministries: [],
+      accountAccess: {
+        userId: '550e8400-e29b-41d4-a716-446655440077',
+        email: 'pendente@igreja.com',
+        role: ChurchRole.LEADER,
+        isActive: true,
+        hasLoggedIn: false,
+      },
+    };
+
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
+      if (path === `/members-overview/${PERSON_1_ID}`) return detail360 as never;
+      if (path.startsWith('/members-overview/people')) return makePaginated([person]) as never;
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/people'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Ver ficha' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getAllByText('pendente@igreja.com')).toHaveLength(2);
+    expect(within(dialog).getByText('Aguardando 1º acesso')).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Gerenciar acesso' })).toBeInTheDocument();
   });
 
   it('exports CSV (incl. truncated warning) and copies WhatsApp formatted list', async () => {

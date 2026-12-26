@@ -50,6 +50,7 @@ describe('MembersOverviewController', () => {
       dependents: [],
       relationships: [],
       ministries: [],
+      accountAccess: null,
     });
 
     await controller.getSummary(CHURCH_ID, { month: 12 });

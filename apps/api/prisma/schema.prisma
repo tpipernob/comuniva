@@ -17,6 +17,16 @@ enum ChurchRole {
   @@map("church_role")
 }
 
+enum ChurchAccessAuditAction {
+  PRE_REGISTERED
+  ROLE_CHANGED
+  DEACTIVATED
+  REACTIVATED
+  PRE_REGISTRATION_CANCELLED
+
+  @@map("church_access_audit_action")
+}
+
 enum PersonGender {
   MALE
   FEMALE
@@ -85,6 +95,7 @@ model Church {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships                      ChurchMembership[]
+  accessAuditLogs                  ChurchAccessAuditLog[]
   people                           Person[]
   personGuardians                  PersonGuardian[]
   families                         Family[]
@@ -128,6 +139,8 @@ model User {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships               ChurchMembership[]
+  performedAccessAudits     ChurchAccessAuditLog[]             @relation("AccessAuditActor")
+  receivedAccessAudits      ChurchAccessAuditLog[]             @relation("AccessAuditTarget")
   people                    Person[]
   createdWorshipConstraints WorshipScheduleConstraint[]      @relation("ConstraintCreatedByUser")
   createdWorshipSongs       WorshipSong[]                    @relation("SongCreatedByUser")
@@ -159,6 +172,31 @@ model ChurchMembership {
   @@index([churchId])
   @@index([userId])
   @@map("church_memberships")
+}
+
+model ChurchAccessAuditLog {
+  id           String                  @id @default(uuid()) @db.Uuid
+  churchId     String                  @map("church_id") @db.Uuid
+  actorUserId  String?                 @map("actor_user_id") @db.Uuid
+  actorName    String                  @map("actor_name") @db.VarChar(120)
+  actorEmail   String                  @map("actor_email") @db.VarChar(255)
+  targetUserId String?                 @map("target_user_id") @db.Uuid
+  targetName   String                  @map("target_name") @db.VarChar(120)
+  targetEmail  String                  @map("target_email") @db.VarChar(255)
+  action       ChurchAccessAuditAction
+  previousRole ChurchRole?             @map("previous_role")
+  newRole      ChurchRole?             @map("new_role")
+  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  church     Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  actorUser  User?  @relation("AccessAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetUser User?  @relation("AccessAuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, createdAt(sort: Desc)])
+  @@index([churchId, targetUserId, createdAt(sort: Desc)])
+  @@index([actorUserId])
+  @@index([targetUserId])
+  @@map("church_access_audit_logs")
 }
 
 model Person {

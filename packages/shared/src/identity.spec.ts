@@ -2,11 +2,21 @@ import { describe, expect, it } from 'vitest';
 import {
   APIErrorSchema,
   AuthSessionDtoSchema,
+  ChurchAccessAuditAction,
+  ChurchAccessAuditLogDtoSchema,
   ChurchDtoSchema,
   ChurchRole,
+  ChurchUserAccessStatus,
+  ChurchUserDtoSchema,
   ErrorCode,
   HealthResponseSchema,
+  ListChurchAccessAuditLogsQuerySchema,
+  ListChurchUsersQuerySchema,
+  MemberAccountAccessSummarySchema,
+  PreRegisterChurchUserSchema,
   UpdateChurchSchema,
+  UpdateChurchUserRoleSchema,
+  UpdateChurchUserStatusSchema,
   normalizeEmail,
 } from './index';
 
@@ -142,5 +152,119 @@ describe('AuthSessionDtoSchema & HealthResponseSchema', () => {
     });
 
     expect(health.database).toBe('up');
+  });
+});
+
+describe('Church user access management schemas', () => {
+  it('validates PreRegisterChurchUserSchema with normalized email and default MEMBER role', () => {
+    const parsed = PreRegisterChurchUserSchema.parse({
+      email: '  Novo.Lider@Igreja.COM  ',
+      name: '  Novo Líder  ',
+    });
+
+    expect(parsed).toEqual({
+      email: 'novo.lider@igreja.com',
+      name: 'Novo Líder',
+      role: ChurchRole.MEMBER,
+    });
+
+    expect(
+      PreRegisterChurchUserSchema.safeParse({ email: 'invalido', name: 'Teste' }).success,
+    ).toBe(false);
+    expect(
+      PreRegisterChurchUserSchema.safeParse({ email: 'ok@igreja.com', name: 'A' }).success,
+    ).toBe(false);
+  });
+
+  it('validates ListChurchUsersQuerySchema with empty strings and filters', () => {
+    expect(
+      ListChurchUsersQuerySchema.parse({
+        search: '   ',
+        role: '',
+        status: '',
+      }),
+    ).toEqual({
+      page: 1,
+      pageSize: 20,
+      search: undefined,
+      role: undefined,
+      status: undefined,
+    });
+
+    expect(
+      ListChurchUsersQuerySchema.parse({
+        page: '2',
+        pageSize: '10',
+        search: 'Maria',
+        role: ChurchRole.LEADER,
+        status: ChurchUserAccessStatus.PENDING_FIRST_LOGIN,
+      }),
+    ).toEqual({
+      page: 2,
+      pageSize: 10,
+      search: 'Maria',
+      role: 'LEADER',
+      status: 'PENDING_FIRST_LOGIN',
+    });
+  });
+
+  it('validates role/status update payloads, user DTO, summary and audit log schemas', () => {
+    expect(UpdateChurchUserRoleSchema.parse({ role: ChurchRole.ADMIN })).toEqual({
+      role: 'ADMIN',
+    });
+    expect(UpdateChurchUserRoleSchema.safeParse({ role: 'SUPERUSER' }).success).toBe(false);
+
+    expect(UpdateChurchUserStatusSchema.parse({ isActive: false })).toEqual({ isActive: false });
+    expect(UpdateChurchUserStatusSchema.safeParse({ isActive: 'false' }).success).toBe(false);
+
+    const user = ChurchUserDtoSchema.parse({
+      id: '550e8400-e29b-41d4-a716-446655440001',
+      email: 'maria@igreja.com',
+      name: 'Maria',
+      avatarUrl: null,
+      role: ChurchRole.LEADER,
+      isActive: true,
+      hasLoggedIn: false,
+      status: ChurchUserAccessStatus.PENDING_FIRST_LOGIN,
+      createdAt: '2026-12-26T10:00:00.000Z',
+      updatedAt: '2026-12-26T10:00:00.000Z',
+    });
+    expect(user.status).toBe('PENDING_FIRST_LOGIN');
+
+    const summary = MemberAccountAccessSummarySchema.parse({
+      userId: '550e8400-e29b-41d4-a716-446655440001',
+      email: 'maria@igreja.com',
+      role: ChurchRole.ADMIN,
+      isActive: true,
+      hasLoggedIn: true,
+    });
+    expect(summary.role).toBe('ADMIN');
+
+    const auditLog = ChurchAccessAuditLogDtoSchema.parse({
+      id: '550e8400-e29b-41d4-a716-446655440099',
+      action: ChurchAccessAuditAction.ROLE_CHANGED,
+      actorUserId: '550e8400-e29b-41d4-a716-446655440002',
+      actorName: 'Admin',
+      actorEmail: 'admin@igreja.com',
+      targetUserId: '550e8400-e29b-41d4-a716-446655440001',
+      targetName: 'Maria',
+      targetEmail: 'maria@igreja.com',
+      previousRole: ChurchRole.MEMBER,
+      newRole: ChurchRole.LEADER,
+      createdAt: '2026-12-26T10:00:00.000Z',
+    });
+    expect(auditLog.action).toBe('ROLE_CHANGED');
+
+    expect(
+      ListChurchAccessAuditLogsQuerySchema.parse({
+        action: ChurchAccessAuditAction.DEACTIVATED,
+        targetUserId: '',
+      }),
+    ).toEqual({
+      page: 1,
+      pageSize: 20,
+      action: 'DEACTIVATED',
+      targetUserId: undefined,
+    });
   });
 });

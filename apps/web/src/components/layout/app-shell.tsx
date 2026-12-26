@@ -8,6 +8,7 @@ import {
   LogOut,
   MoreHorizontal,
   Music,
+  Shield,
   UserCircle,
   Users,
   X,
@@ -39,6 +40,7 @@ export function AppShell({ children }: AppShellProps) {
   const closeMoreButtonRef = useRef<HTMLButtonElement>(null);
 
   const canManagePeople = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const canManageUsers = role === ChurchRole.ADMIN;
   const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
   const isMember = Boolean(user && role === ChurchRole.MEMBER);
   const kidsAccessQuery = useKidsAccessQuery(isMember);
@@ -51,7 +53,9 @@ export function AppShell({ children }: AppShellProps) {
   const isWorshipActive = location.pathname.startsWith('/worship');
   const isKidsActive = location.pathname.startsWith('/kids');
   const isMoreRouteActive =
-    location.pathname.startsWith('/people') || location.pathname.startsWith('/profile');
+    location.pathname.startsWith('/people') ||
+    location.pathname.startsWith('/users') ||
+    location.pathname.startsWith('/profile');
 
   useEffect(() => {
     if (!isMoreOpen) {
@@ -120,6 +124,7 @@ export function AppShell({ children }: AppShellProps) {
       label: 'Igreja',
       items: [
         ...(canManagePeople ? [{ to: '/people', label: 'Pessoas', icon: Users }] : []),
+        ...(canManageUsers ? [{ to: '/users', label: 'Acessos', icon: Shield }] : []),
         { to: '/profile', label: 'Meu Perfil', icon: UserCircle },
       ],
     },

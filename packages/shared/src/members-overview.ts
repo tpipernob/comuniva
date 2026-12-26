@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MemberAccountAccessSummarySchema } from './identity';
 import { createPaginatedResponseSchema } from './pagination';
 import {
   FamilyDtoSchema,
@@ -84,6 +85,7 @@ export const MemberDetail360Schema = z.object({
   dependents: z.array(PersonGuardianDtoSchema),
   relationships: z.array(PersonRelationshipDtoSchema).default([]),
   ministries: z.array(PersonMinistryMembershipSchema),
+  accountAccess: MemberAccountAccessSummarySchema.nullable().default(null),
 });
 
 export type MemberDetail360Dto = z.infer<typeof MemberDetail360Schema>;

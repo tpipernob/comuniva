@@ -1,5 +1,6 @@
 import { HttpStatus } from '@nestjs/common';
 import {
+  ChurchRole,
   ErrorCode,
   KidsTeamRole,
   MEMBERS_EXPORT_MAX_ITEMS,
@@ -13,6 +14,7 @@ import {
   type PersonGuardianDto,
 } from '@comuniva/shared';
 import { AppException } from '../../common/errors/app.exception';
+import type { UsersAccessService } from '../identity/users-access.service';
 import type { KidsCheckinService } from '../kids-checkin/kids-checkin.service';
 import type { PeopleService } from '../people/people.service';
 import type { WorshipTeamService } from '../worship-team/worship-team.service';
@@ -72,6 +74,9 @@ describe('MembersOverviewService', () => {
   let kidsCheckinService: jest.Mocked<
     Pick<KidsCheckinService, 'listActiveMinistryMembershipsInChurch'>
   >;
+  let usersAccessService: jest.Mocked<
+    Pick<UsersAccessService, 'getUserAccessSummaryInChurch' | 'getUserAccessSummaryByEmailInChurch'>
+  >;
   let service: MembersOverviewService;
 
   beforeEach(() => {
@@ -86,10 +91,15 @@ describe('MembersOverviewService', () => {
     kidsCheckinService = {
       listActiveMinistryMembershipsInChurch: jest.fn(),
     };
+    usersAccessService = {
+      getUserAccessSummaryInChurch: jest.fn(),
+      getUserAccessSummaryByEmailInChurch: jest.fn(),
+    };
     service = new MembersOverviewService(
       peopleService as unknown as PeopleService,
       worshipTeamService as unknown as WorshipTeamService,
       kidsCheckinService as unknown as KidsCheckinService,
+      usersAccessService as unknown as UsersAccessService,
     );
   });
 
@@ -394,10 +404,63 @@ describe('MembersOverviewService', () => {
 
       const detail = await service.getDetail(CHURCH_ID, PERSON_A_ID);
       expect(detail.family?.name).toBe('Família A');
+      expect(detail.accountAccess).toBeNull();
       expect(detail.ministries).toEqual([
         { ministry: MinistryCode.WORSHIP, role: 'MINISTER', skills: ['Voz'] },
         { ministry: MinistryCode.KIDS, role: 'VOLUNTEER', skills: [] },
       ]);
+
+      const userId = '550e8400-e29b-41d4-a716-446655440077';
+      peopleService.getPersonFullDetailForOverview.mockResolvedValue({
+        person: makePerson(PERSON_A_ID, { userId }),
+        family,
+        guardians,
+        dependents,
+        relationships: [],
+      });
+      usersAccessService.getUserAccessSummaryInChurch.mockResolvedValue({
+        userId,
+        email: 'pessoa@igreja.com',
+        role: ChurchRole.LEADER,
+        isActive: true,
+        hasLoggedIn: true,
+      });
+      const detailWithAccess = await service.getDetail(CHURCH_ID, PERSON_A_ID);
+      expect(detailWithAccess.accountAccess).toEqual({
+        userId,
+        email: 'pessoa@igreja.com',
+        role: ChurchRole.LEADER,
+        isActive: true,
+        hasLoggedIn: true,
+      });
+
+      // Fallback by email when userId is still null (pending pre-registration)
+      peopleService.getPersonFullDetailForOverview.mockResolvedValue({
+        person: makePerson(PERSON_A_ID, { userId: null, email: 'pendente@igreja.com' }),
+        family,
+        guardians,
+        dependents,
+        relationships: [],
+      });
+      usersAccessService.getUserAccessSummaryByEmailInChurch.mockResolvedValue({
+        userId,
+        email: 'pendente@igreja.com',
+        role: ChurchRole.LEADER,
+        isActive: true,
+        hasLoggedIn: false,
+      });
+      const detailPendingByEmail = await service.getDetail(CHURCH_ID, PERSON_A_ID);
+      expect(usersAccessService.getUserAccessSummaryByEmailInChurch).toHaveBeenCalledWith(
+        CHURCH_ID,
+        'pendente@igreja.com',
+      );
+      expect(detailPendingByEmail.accountAccess).toEqual({
+        userId,
+        email: 'pendente@igreja.com',
+        role: ChurchRole.LEADER,
+        isActive: true,
+        hasLoggedIn: false,
+      });
 
       peopleService.getPersonFullDetailForOverview.mockRejectedValue(
         new AppException(ErrorCode.NOT_FOUND, 'Pessoa não encontrada.', HttpStatus.NOT_FOUND),

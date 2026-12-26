@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MEMBERS_CSV_HEADERS,
+  MemberDetail360Schema,
   MembersExportQuerySchema,
   MembersOverviewQuerySchema,
   MembersSummaryQuerySchema,
@@ -203,5 +204,35 @@ describe('members-overview shared contracts and helpers', () => {
     expect(formatted).toContain(
       '• Maria Souza (Mari) — (11) 99999-1111 [Louvor · Ministro, Infantil · Voluntário]',
     );
+  });
+
+  it('defaults MemberDetail360Schema.accountAccess to null and accepts access summary', () => {
+    const member = makeMember();
+    const { ministries, ...person } = member;
+
+    const withoutAccess = MemberDetail360Schema.parse({
+      person,
+      family: null,
+      guardians: [],
+      dependents: [],
+      ministries,
+    });
+    expect(withoutAccess.accountAccess).toBeNull();
+
+    const withAccess = MemberDetail360Schema.parse({
+      person,
+      family: null,
+      guardians: [],
+      dependents: [],
+      ministries,
+      accountAccess: {
+        userId: '550e8400-e29b-41d4-a716-446655440099',
+        email: 'maria@igreja.com',
+        role: 'LEADER',
+        isActive: true,
+        hasLoggedIn: true,
+      },
+    });
+    expect(withAccess.accountAccess?.role).toBe('LEADER');
   });
 });
