@@ -45,6 +45,12 @@ export function buildHolyricsPayload(
   };
 }
 
+export function buildHolyricsHidePayload(_mode: HolyricsPayloadMode): Record<string, unknown> {
+  return {
+    show: false,
+  };
+}
+
 export class HolyricsClient {
   private readonly baseUrl: string;
   private readonly fetchFn: typeof fetch;
@@ -130,6 +136,44 @@ export class HolyricsClient {
     } catch (error) {
       const reason = error instanceof Error ? error.message : 'Erro de rede';
       const msg = `Erro ao enviar alerta ao Holyrics: ${reason}`.slice(0, 240);
+      this.logger.warn(msg);
+      return { ok: false, errorMessage: msg };
+    }
+  }
+
+  async hideAlert(): Promise<HolyricsDisplayResult> {
+    if (this.options.dryRun) {
+      this.logger.info('[DRY_RUN] Ocultaria alerta no telão.');
+      return { ok: true, errorMessage: null };
+    }
+
+    const url = this.buildEndpointUrl(this.options.alertEndpoint);
+    const payload = buildHolyricsHidePayload(this.options.payloadMode);
+
+    try {
+      const response = await this.fetchFn(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(this.options.timeoutMs),
+      });
+
+      if (!response.ok) {
+        const msg =
+          `Holyrics retornou HTTP ${response.status} ao ocultar alerta em ${this.options.alertEndpoint}`.slice(
+            0,
+            240,
+          );
+        this.logger.warn(msg);
+        return { ok: false, errorMessage: msg };
+      }
+
+      return { ok: true, errorMessage: null };
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'Erro de rede';
+      const msg = `Erro ao ocultar alerta no Holyrics: ${reason}`.slice(0, 240);
       this.logger.warn(msg);
       return { ok: false, errorMessage: msg };
     }

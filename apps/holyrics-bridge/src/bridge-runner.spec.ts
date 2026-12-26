@@ -29,6 +29,7 @@ describe('BridgeRunner', () => {
     const holyricsClient = {
       checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
       sendAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+      hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
     };
 
     const runner = new BridgeRunner({
@@ -42,6 +43,7 @@ describe('BridgeRunner', () => {
     });
 
     await runner.runOnce();
+    runner.stop();
 
     expect(comunivaClient.poll).toHaveBeenCalledWith({
       holyricsStatus: HolyricsTargetStatus.CONNECTED,
@@ -67,6 +69,7 @@ describe('BridgeRunner', () => {
         errorMessage: 'Holyrics inacessível: ECONNREFUSED',
       }),
       sendAlert: vi.fn(),
+      hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
     };
 
     const runner = new BridgeRunner({
@@ -102,6 +105,7 @@ describe('BridgeRunner', () => {
     const holyricsClient = {
       checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
       sendAlert: vi.fn().mockResolvedValue({ ok: false, errorMessage: 'HTTP 500' }),
+      hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
     };
 
     const runner = new BridgeRunner({
@@ -135,6 +139,7 @@ describe('BridgeRunner', () => {
     const holyricsClient = {
       checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
       sendAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+      hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
     };
 
     const runner = new BridgeRunner({
@@ -151,6 +156,7 @@ describe('BridgeRunner', () => {
     await runner.runOnce();
     clock += 4000;
     await runner.runOnce();
+    runner.stop();
 
     expect(holyricsClient.sendAlert).toHaveBeenCalledTimes(1);
     expect(comunivaClient.ackAlert).toHaveBeenCalledTimes(2);
@@ -174,6 +180,7 @@ describe('BridgeRunner', () => {
     const holyricsClient = {
       checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
       sendAlert: vi.fn(),
+      hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
     };
 
     const runner = new BridgeRunner({
@@ -193,5 +200,149 @@ describe('BridgeRunner', () => {
     await runner.start();
 
     expect(delays).toEqual([4000, 8000, 10000, 2000]);
+  });
+
+  it('automatically calls hideAlert after alert durationSeconds elapses', async () => {
+    vi.useFakeTimers();
+    try {
+      const comunivaClient = {
+        poll: vi.fn().mockResolvedValue({
+          serverTime: '2026-12-20T12:00:01.000Z',
+          pollIntervalMs: 4000,
+          alerts: [{ ...ALERT, durationSeconds: 15 }],
+        }),
+        ackAlert: vi.fn().mockResolvedValue({
+          acknowledged: true,
+          alertId: ALERT.id,
+          kind: ALERT.kind,
+        }),
+      };
+      const holyricsClient = {
+        checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
+        sendAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+        hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+      };
+
+      const runner = new BridgeRunner({
+        comunivaClient,
+        holyricsClient,
+        agentVersion: '0.1.1',
+        pollIntervalMs: 4000,
+        maxBackoffMs: 30000,
+        dedupTtlMs: 60000,
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+
+      await runner.runOnce();
+      expect(holyricsClient.hideAlert).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(14999);
+      expect(holyricsClient.hideAlert).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(holyricsClient.hideAlert).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('resets auto-hide timer when a second alert arrives before the first expires', async () => {
+    vi.useFakeTimers();
+    try {
+      const secondAlert = {
+        ...ALERT,
+        id: '22222222-2222-4222-8222-222222222222',
+        durationSeconds: 15,
+      };
+      const comunivaClient = {
+        poll: vi
+          .fn()
+          .mockResolvedValueOnce({
+            serverTime: '2026-12-20T12:00:01.000Z',
+            pollIntervalMs: 4000,
+            alerts: [{ ...ALERT, durationSeconds: 10 }],
+          })
+          .mockResolvedValueOnce({
+            serverTime: '2026-12-20T12:00:07.000Z',
+            pollIntervalMs: 4000,
+            alerts: [secondAlert],
+          }),
+        ackAlert: vi.fn().mockResolvedValue({
+          acknowledged: true,
+          alertId: ALERT.id,
+          kind: ALERT.kind,
+        }),
+      };
+      const holyricsClient = {
+        checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
+        sendAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+        hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+      };
+
+      const runner = new BridgeRunner({
+        comunivaClient,
+        holyricsClient,
+        agentVersion: '0.1.1',
+        pollIntervalMs: 4000,
+        maxBackoffMs: 30000,
+        dedupTtlMs: 60000,
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+
+      await runner.runOnce();
+      await vi.advanceTimersByTimeAsync(6000);
+      await runner.runOnce();
+
+      // Original 10s mark passes — should NOT hide early because second alert reset the timer.
+      await vi.advanceTimersByTimeAsync(4000);
+      expect(holyricsClient.hideAlert).not.toHaveBeenCalled();
+
+      // Complete second alert's full 15s (4s already passed + 11s more).
+      await vi.advanceTimersByTimeAsync(11000);
+      expect(holyricsClient.hideAlert).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancels pending auto-hide timer when stop() is called', async () => {
+    vi.useFakeTimers();
+    try {
+      const comunivaClient = {
+        poll: vi.fn().mockResolvedValue({
+          serverTime: '2026-12-20T12:00:01.000Z',
+          pollIntervalMs: 4000,
+          alerts: [{ ...ALERT, durationSeconds: 10 }],
+        }),
+        ackAlert: vi.fn().mockResolvedValue({
+          acknowledged: true,
+          alertId: ALERT.id,
+          kind: ALERT.kind,
+        }),
+      };
+      const holyricsClient = {
+        checkReachable: vi.fn().mockResolvedValue({ reachable: true, errorMessage: null }),
+        sendAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+        hideAlert: vi.fn().mockResolvedValue({ ok: true, errorMessage: null }),
+      };
+
+      const runner = new BridgeRunner({
+        comunivaClient,
+        holyricsClient,
+        agentVersion: '0.1.1',
+        pollIntervalMs: 4000,
+        maxBackoffMs: 30000,
+        dedupTtlMs: 60000,
+        logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      });
+
+      await runner.runOnce();
+      runner.stop();
+
+      await vi.advanceTimersByTimeAsync(20000);
+      expect(holyricsClient.hideAlert).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

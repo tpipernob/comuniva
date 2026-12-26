@@ -4,7 +4,7 @@ import type { HolyricsClient } from './holyrics-client.js';
 
 export interface BridgeRunnerOptions {
   comunivaClient: Pick<ComunivaClient, 'poll' | 'ackAlert'>;
-  holyricsClient: Pick<HolyricsClient, 'checkReachable' | 'sendAlert'>;
+  holyricsClient: Pick<HolyricsClient, 'checkReachable' | 'sendAlert' | 'hideAlert'>;
   agentVersion: string;
   pollIntervalMs: number;
   maxBackoffMs: number;
@@ -31,6 +31,8 @@ export class BridgeRunner {
   private consecutiveFailures = 0;
   private lastHolyricsStatus: HolyricsTargetStatus = HolyricsTargetStatus.UNKNOWN;
   private lastErrorMessage: string | null = null;
+  private hideTimer: ReturnType<typeof setTimeout> | null = null;
+  private hideGeneration = 0;
 
   constructor(private readonly options: BridgeRunnerOptions) {
     this.nowFn = options.nowFn ?? Date.now;
@@ -52,6 +54,7 @@ export class BridgeRunner {
 
   stop(): void {
     this.stopped = true;
+    this.clearHideTimer();
   }
 
   async runOnce(): Promise<number> {
@@ -93,6 +96,7 @@ export class BridgeRunner {
         }
 
         this.displayedCache.set(cacheKey, this.nowFn() + this.options.dedupTtlMs);
+        this.scheduleAutoHide(alert.durationSeconds);
       }
 
       try {
@@ -133,6 +137,47 @@ export class BridgeRunner {
     }
 
     this.logger.info('Ponte encerrada graciosamente.');
+  }
+
+  private clearHideTimer(): void {
+    if (this.hideTimer !== null) {
+      clearTimeout(this.hideTimer);
+      this.hideTimer = null;
+    }
+    this.hideGeneration += 1;
+  }
+
+  private scheduleAutoHide(durationSeconds: number): void {
+    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+      return;
+    }
+
+    this.clearHideTimer();
+    const generation = this.hideGeneration;
+    const delayMs = Math.round(durationSeconds * 1000);
+    this.logger.info(`Alerta exibido no telão; ocultação automática em ${durationSeconds}s.`);
+
+    this.hideTimer = setTimeout(() => {
+      if (this.stopped || generation !== this.hideGeneration) {
+        return;
+      }
+      this.hideTimer = null;
+      void Promise.resolve(this.options.holyricsClient.hideAlert())
+        .then((result) => {
+          if (result.ok) {
+            this.logger.info('Alerta ocultado automaticamente no telão.');
+          } else {
+            this.logger.warn(
+              `Não foi possível ocultar alerta automaticamente: ${result.errorMessage ?? 'erro desconhecido'}`,
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          const reason = error instanceof Error ? error.message : 'Erro desconhecido';
+          this.logger.warn(`Erro ao ocultar alerta automaticamente: ${reason}`);
+        });
+    }, delayMs);
+    this.hideTimer.unref?.();
   }
 
   private pruneCache(): void {

@@ -1,6 +1,6 @@
 import { HolyricsBridgeAlertKind } from '@comuniva/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { HolyricsClient, buildHolyricsPayload } from './holyrics-client';
+import { HolyricsClient, buildHolyricsHidePayload, buildHolyricsPayload } from './holyrics-client';
 
 const SAMPLE_ALERT = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -114,6 +114,80 @@ describe('HolyricsClient', () => {
 
     expect(await client.checkReachable()).toEqual({ reachable: true, errorMessage: null });
     expect(await client.sendAlert(SAMPLE_ALERT)).toEqual({ ok: true, errorMessage: null });
+    expect(fetchFn).not.toHaveBeenCalled();
+    expect(logger.info).toHaveBeenCalledTimes(1);
+  });
+
+  it('builds hide payload cleanly for alert and communication modes', () => {
+    expect(buildHolyricsHidePayload('alert')).toEqual({ show: false });
+    expect(buildHolyricsHidePayload('communication')).toEqual({ show: false });
+  });
+
+  it('sends POST with show:false when hiding an alert', async () => {
+    const fetchFn = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+    const client = new HolyricsClient({
+      baseUrl: 'http://127.0.0.1:8091/',
+      apiToken: 'local-secret',
+      alertEndpoint: '/SetAlert',
+      payloadMode: 'alert',
+      timeoutMs: 2000,
+      dryRun: false,
+      fetchFn,
+    });
+
+    const result = await client.hideAlert();
+    expect(result).toEqual({ ok: true, errorMessage: null });
+    expect(fetchFn).toHaveBeenCalledWith(
+      'http://127.0.0.1:8091/api/SetAlert?token=local-secret',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ show: false }),
+      }),
+    );
+  });
+
+  it('returns failure on non-2xx or network error when hiding alert without throwing', async () => {
+    const fetchErr = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('error', { status: 500 }))
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'));
+
+    const client = new HolyricsClient({
+      baseUrl: 'http://127.0.0.1:8091',
+      apiToken: 'local-secret',
+      alertEndpoint: 'SetAlert',
+      payloadMode: 'alert',
+      timeoutMs: 2000,
+      dryRun: false,
+      fetchFn: fetchErr,
+      logger: { info: vi.fn(), warn: vi.fn() },
+    });
+
+    const r1 = await client.hideAlert();
+    expect(r1.ok).toBe(false);
+    expect(r1.errorMessage).toContain('HTTP 500');
+
+    const r2 = await client.hideAlert();
+    expect(r2.ok).toBe(false);
+    expect(r2.errorMessage).toContain('ECONNREFUSED');
+  });
+
+  it('supports DRY_RUN when hiding an alert without making HTTP calls', async () => {
+    const fetchFn = vi.fn();
+    const logger = { info: vi.fn(), warn: vi.fn() };
+    const client = new HolyricsClient({
+      baseUrl: 'http://127.0.0.1:8091',
+      apiToken: '',
+      alertEndpoint: 'SetAlert',
+      payloadMode: 'alert',
+      timeoutMs: 2000,
+      dryRun: true,
+      fetchFn,
+      logger,
+    });
+
+    expect(await client.hideAlert()).toEqual({ ok: true, errorMessage: null });
     expect(fetchFn).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledTimes(1);
   });

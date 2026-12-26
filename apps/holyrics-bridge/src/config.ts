@@ -88,7 +88,7 @@ export interface BridgeConfig {
 
 export function loadBridgeConfig(
   env: Record<string, string | undefined> = process.env,
-  agentVersion = '0.1.0',
+  agentVersion = '0.1.1',
 ): BridgeConfig {
   const parsed = BridgeConfigSchema.parse(env);
   return {
