@@ -48,6 +48,19 @@ Ou diretamente pelo Node:
 node --env-file-if-exists=.env dist\index.js
 ```
 
+### Instalação standalone (pen drive, sem `node_modules`)
+
+O arquivo `dist/index.js` gerado pelo `build` é **100% standalone** (não exige Git, `pnpm`, `package.json` nem `node_modules` no computador Windows da igreja — apenas **Node.js 22+ LTS**). Copie a estrutura abaixo para o pen drive / PC da projeção:
+
+```text
+holyrics-bridge/
+├── dist/
+│   └── index.js
+├── scripts/
+│   └── start-bridge.bat
+└── .env   (copiado de .env.example e preenchido)
+```
+
 > **Dica:** Para iniciar automaticamente com o Windows, crie um atalho para `scripts\start-bridge.bat` em `shell:startup` (ou configure no Agendador de Tarefas do Windows).
 
 ## Passo 5 — Validar antes do culto
