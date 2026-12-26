@@ -468,7 +468,13 @@ export interface BridgePendingAlertDto {
 
 Textos em `pt-BR`, mobile-first (390px+):
 
-1. **Navegação (`AppShell` + `HomePage`):** link estático **Infantil** (`/kids`) e cartão estático **Ministério Infantil** em `/` (sem adicionar queries na montagem de `/`).
+1. **Navegação (`AppShell` + `HomePage`):**
+   - Link/atalhos do Infantil aparecem apenas quando há vínculo (`hasKidsRelation`), sem disparar queries de sessões ou check-ins para usuários sem vínculo.
+   - Quando o responsável tiver ao menos 1 filho com check-in ativo (`activeCheckins.length > 0` via `GET /api/v1/kids/me/checkins`), a `HomePage` exibe um **card destacado em largura total no topo da Home** (logo abaixo do `PageHeader`, acima das abas de liderança e das colunas principais), visível em qualquer perfil (inclusive `ADMIN`/`LEADER` tanto em **Minha agenda** quanto em **Visão liderança**).
+   - O card unifica os dois estados (substituindo o banner de alerta separado):
+     - **Normal ("Em sala"):** destaque visual verde suave (`bg-success-bg` + borda `success-border`), agrupando 1 ou mais filhos no mesmo card com nome do filho, badge **Em sala**, nome da **sala**, **código `#XX`** em destaque grande, horário de entrada (`Entrada às HH:MM`) e link **Ver no Infantil** (`/kids` ou `/kids?tab=my-kids` para quem opera o Infantil).
+     - **Chamado ativo (`PENDING`/`DISPLAYED`):** o mesmo card muda para destaque de alerta âmbar (`warning`), exibindo _"A equipe do Infantil está chamando você!"_, a mensagem pública do chamado (`displayMessage`) e o horário do envio no filho correspondente.
+   - **Ciclo de exibição e atualização:** aparece somente enquanto houver filho em sala agora (desaparece assim que todos forem retirados), com polling automático de **15s** enquanto houver filho em sala e **30s** quando o usuário tem dependentes mas nenhum em sala.
 2. **Integração em `/profile` (`MyProfilePage`):** cada cartão de filho/dependente ganha visualização e botão **Alergias e cuidados** abrindo `child-care-sheet.tsx` (apenas `allergies`, `medicalNotes`, `specialNeeds`).
 3. **Tela principal `/kids` (`KidsPage`):**
    - Usuário fora da equipe do infantil vê estado amigável explicando que o acesso é restrito à equipe do Ministério Infantil (sem disparar queries protegidas) e atalho para **Meu Perfil** caso queira gerenciar os próprios filhos.
@@ -510,7 +516,7 @@ export function formatKidsAlertDisplayMessage(input: {
 - **`@comuniva/shared` (`packages/shared/src/kids-checkin.spec.ts`, Vitest):** `formatPickupCode`, `suggestKidsRoomForAge` (prioridade `defaultRoomId`, limites inclusivos `minAgeYears`/`maxAgeYears`, sala inativa ignorada, `ageYears = null`), `extractChildFirstName`, `formatKidsAlertDisplayMessage` (garantindo ausência de sobrenome/motivo nos dois modos), `formatCheckinReceiptForWhatsApp`, `buildWhatsAppShareUrl`, `slugifyKidsRoomName` e schemas Zod.
 - **Backend Unitários (`apps/api/src/modules/kids-checkin/*.spec.ts`, Jest — cobertura ≥ 80%):** RBAC híbrido (`ADMIN`, `LEADER`, `VOLUNTEER`, `MEDIA`, pai/mãe, não-membro), `PATCH /settings` restrito a `ADMIN`, seed idempotente de salas, check-in sequencial atômico, bloqueio de check-in duplo ativo (`409`), cadastro expresso de visitante, check-out resolvendo alertas ativos, cooldown de 30s em avisos (`409 ALERT_COOLDOWN_ACTIVE`), privacidade do papel `MEDIA` e fachada de ponte (`listPendingAlertsForBridge`, `markAlertDisplayedByBridge`).
 - **Backend E2E (`apps/api/test/kids-checkin.e2e-spec.ts`, Jest + Supertest):** ciclo completo de domingo (admin configura privacidade → líder carrega salas → pai cadastra alergia em `/profile` → voluntária abre culto, faz check-in de cadastrado + check-in expresso de visitante, dispara aviso → operador `MEDIA` vê na Central de Avisos sem alergias/motivo interno → voluntária registra check-out → encerra sessão) + isolamento estrito `churchA` vs `churchB`.
-- **Frontend (`apps/web/src/features/kids/*.spec.tsx`, Vitest + RTL):** `/kids` (recepção, visitante expresso + recibo WhatsApp, visão por sala com destaque de alergias, check-out, configuração restrita a `ADMIN`), `/kids/alerts` (polling, cópia, marcar exibido/atendido, privacidade `MEDIA`) e `/profile` (edição de alergias pelo pai/mãe).
+- **Frontend (`apps/web/src/features/kids/*.spec.tsx` e `apps/web/src/features/home/home-page.spec.tsx`, Vitest + RTL):** `/kids` (recepção, visitante expresso + recibo WhatsApp, visão por sala com destaque de alergias, check-out, configuração restrita a `ADMIN`), `/kids/alerts` (polling, cópia, marcar exibido/atendido, privacidade `MEDIA`), `/profile` (edição de alergias pelo pai/mãe) e `/` (card destacado na Home: filho em sala sem alerta, transição unificada para alerta sem duplicar banner, múltiplos filhos no mesmo card, visibilidade para liderança em ambas as abas, ocultação quando não há check-in ativo e ausência de queries extras para `MEMBER` sem vínculo).
 
 ---
 
@@ -520,7 +526,7 @@ export function formatKidsAlertDisplayMessage(input: {
   - Escopar todas as queries e gravações explicitamente por `churchId` e habilitar `ENABLE ROW LEVEL SECURITY` em todas as 7 tabelas `kids_*`.
   - Consumir `people` / `person_guardians` exclusivamente pela fachada de `PeopleService`.
   - Garantir que `displayMessage` nunca contenha motivo interno (`reason`), alergias ou sobrenome da criança, e que `MEDIA` nunca receba dados sensíveis da família.
-  - Manter `HomePage` sem queries extras na montagem de `/` e 100% dos testes da V1 + `people-family` verdes.
+  - Não disparar queries do Infantil em `HomePage` para usuários sem vínculo com o Ministério Infantil nem introduzir novas queries/endpoints além de `GET /api/v1/kids/me/checkins`, mantendo 100% dos testes da V1, `people-family` e `kids-checkin` verdes.
 - **Ask first:**
   - Adicionar dependências de runtime (ex.: WebSocket/Redis/impressão) fora da stack já aprovada.
   - Alterar contratos públicos já estabilizados de `people` / `people-family`.
@@ -548,6 +554,39 @@ export function formatKidsAlertDisplayMessage(input: {
 - **`BL-002` — Filtro de crianças na busca de check-in:** adultos foram filtrados da listagem exibida durante o fluxo de check-in do Ministério Infantil.
 - **`BL-003` — Cancelamento e edição de check-in:** permite cancelar check-ins lançados erroneamente e editar os dados de check-ins de visitantes (`edit-visitor-checkin-sheet.tsx`).
 - **Visão de check-in dos pais em `/kids`:** pais/responsáveis com vínculo familiar passaram a acompanhar o check-in dos próprios filhos em `/kids` (`parent-kids-view.tsx`), com ocultação automática do menu quando não há vínculo com o Infantil.
+
+---
+
+## Incremento Entregue — Card de Status do Filho na Home
+
+### Objetivo e Público-Alvo
+
+Exibir um **card destacado no topo da página inicial (`/`)** sempre que o usuário autenticado tiver ao menos 1 filho com check-in ativo (`CHECKED_IN`) no Ministério Infantil — incluindo perfis de liderança (`ADMIN`/`LEADER`) tanto em **Minha agenda** quanto em **Visão liderança** — para que o responsável veja imediatamente sala, código de retirada e eventual chamado da equipe sem precisar rolar a página ou navegar até `/kids`.
+
+### Critérios de Aceitação
+
+- [x] O card é exibido em largura total no topo da Home, logo abaixo do `PageHeader` e acima das abas de liderança e das colunas principais.
+- [x] Aparece somente enquanto houver ao menos 1 filho em sala agora (`activeCheckins.length > 0`) e desaparece assim que todos forem retirados.
+- [x] É visível em ambas as abas da Home (**Minha agenda** e **Visão liderança**) para usuários de liderança que tenham filho em sala.
+- [x] No estado normal (**Em sala**, sem chamado ativo), utiliza destaque visual verde suave (`bg-success-bg` + borda `success-border`).
+- [x] Quando qualquer filho em sala tiver chamado ativo (`PENDING`/`DISPLAYED`), o mesmo card muda para destaque de alerta âmbar (`warning`), exibindo _"A equipe do Infantil está chamando você!"_, a mensagem pública (`displayMessage`) e o horário de envio — substituindo o banner de alerta separado sem duplicação.
+- [x] Cada filho listado no card exibe nome do filho, status (**Em sala** ou chamado ativo), nome da **sala**, **código `#XX`** em destaque grande e horário de entrada (`Entrada às HH:MM`).
+- [x] Múltiplos filhos em sala (2+) são agrupados dentro do mesmo card.
+- [x] Inclui link **Ver no Infantil** direcionando para `/kids` (ou `/kids?tab=my-kids` para quem opera o Infantil).
+- [x] Mantém polling automático em `GET /api/v1/kids/me/checkins` a cada **15s** enquanto houver filho em sala e **30s** quando houver dependentes cadastrados mas nenhum em sala.
+- [x] Preserva intactos o restante da Home (Hero "Próximo culto", "Sua rotina", "Meus filhos e dependentes") e não dispara queries do Infantil para usuários sem vínculo.
+
+### Restrições Técnicas
+
+- Alteração exclusivamente de frontend em `apps/web/src/features/home/` (`home-page.tsx` e `home-page.spec.tsx`).
+- Reutilizar `GET /api/v1/kids/me/checkins` já existente, sem alterações de backend nem novos endpoints/queries.
+
+### Fora de Escopo deste Incremento
+
+- Exibir o card após a retirada (`recentCheckouts`).
+- Exibir alergias, cuidados médicos, observações ou quem deixou a criança diretamente na Home (continuam em `/kids`).
+- Modal em tela cheia para o código `#XX` ou botão de copiar código na Home.
+- Notificações push.
 
 ---
 

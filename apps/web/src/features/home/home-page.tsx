@@ -19,13 +19,13 @@ import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
 import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
 import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
-import { formatKidsTime } from '@/features/kids/kids-helpers';
 import { useKidsSessionsQuery, useMyChildrenCheckinsQuery } from '@/features/kids/kids-hooks';
 import { canManagePeople } from '@/features/people/people-helpers';
 import { useMyDependentsQuery } from '@/features/people/people-hooks';
 import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-scheduling-hooks';
 import { formatServiceDatePtBr } from '@/features/worship-scheduling/worship-scheduling-helpers';
 import { cn } from '@/lib/cn';
+import { HomeKidsStatusCard } from './home-kids-status-card';
 
 type HomeViewMode = 'personal' | 'leadership';
 
@@ -51,7 +51,10 @@ export function HomePage() {
   );
   const myChildrenCheckinsQuery = useMyChildrenCheckinsQuery({
     enabled: Boolean(isReady && hasKidsDependents),
-    refetchInterval: hasKidsDependents ? 30_000 : false,
+    refetchInterval: (data) => {
+      if (!hasKidsDependents) return false;
+      return (data?.activeCheckins.length ?? 0) > 0 ? 15_000 : 30_000;
+    },
   });
   const holyricsQuery = useHolyricsBridgeStatusQuery({
     enabled: Boolean(isReady && isLeadership),
@@ -60,10 +63,6 @@ export function HomePage() {
   const myActiveCheckins = useMemo(
     () => myChildrenCheckinsQuery.data?.activeCheckins ?? [],
     [myChildrenCheckinsQuery.data],
-  );
-  const myActiveAlerts = useMemo(
-    () => myActiveCheckins.filter((item) => item.activeAlert !== null),
-    [myActiveCheckins],
   );
   const myActiveCheckinByChildId = useMemo(
     () => new Map(myActiveCheckins.map((item) => [item.childPersonId, item])),
@@ -122,48 +121,8 @@ export function HomePage() {
         }
       />
 
-      {myActiveAlerts.length > 0 ? (
-        <section
-          role="alert"
-          aria-label="Chamados do Ministério Infantil"
-          className="flex flex-col gap-3 rounded-xl border-2 border-warning-border bg-warning-bg p-4"
-        >
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <Bell className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
-              <div className="space-y-2">
-                <p className="text-sm font-semibold text-warning">
-                  A equipe do Infantil está chamando você!
-                </p>
-                <div className="flex flex-col gap-2">
-                  {myActiveAlerts.map((item) => (
-                    <div key={item.id} className="space-y-0.5">
-                      <p className="text-sm font-semibold text-ink">
-                        {item.childFullName}{' '}
-                        <span className="font-normal text-muted">
-                          ({item.roomName} · #{item.pickupCode})
-                        </span>
-                      </p>
-                      <p className="text-xs text-ink">{item.activeAlert?.displayMessage}</p>
-                      {item.activeAlert ? (
-                        <p className="text-xs text-muted">
-                          Enviado às {formatKidsTime(item.activeAlert.triggeredAt)}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            <Link
-              to={myKidsTarget}
-              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }), 'shrink-0')}
-            >
-              Ver no Infantil
-            </Link>
-          </div>
-        </section>
+      {myActiveCheckins.length > 0 ? (
+        <HomeKidsStatusCard activeCheckins={myActiveCheckins} targetHref={myKidsTarget} />
       ) : null}
 
       {isLeadership ? (

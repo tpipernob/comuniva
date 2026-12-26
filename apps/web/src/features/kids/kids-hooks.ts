@@ -8,6 +8,7 @@ import type {
   CreateKidsSessionInput,
   CreateKidsTeamMemberInput,
   ListKidsAlertsQuery,
+  MyKidsCheckinsResponseDto,
   QuickVisitorCheckinInput,
   SearchKidsChildrenQuery,
   UpdateKidsChurchSettingsInput,
@@ -72,14 +73,22 @@ export const kidsKeys = {
 };
 
 export function useMyChildrenCheckinsQuery(
-  options: { enabled?: boolean; refetchInterval?: number | false } = {},
+  options: {
+    enabled?: boolean;
+    refetchInterval?:
+      number | false | ((data: MyKidsCheckinsResponseDto | undefined) => number | false);
+  } = {},
 ) {
   const { apiClient } = useAuth();
+  const refetchInterval = options.refetchInterval ?? false;
   return useQuery({
     queryKey: kidsKeys.myChildrenCheckins(),
     queryFn: () => listMyChildrenCheckins(apiClient),
     enabled: options.enabled ?? true,
-    refetchInterval: options.refetchInterval ?? false,
+    refetchInterval:
+      typeof refetchInterval === 'function'
+        ? (query) => refetchInterval(query.state.data)
+        : refetchInterval,
     refetchIntervalInBackground: false,
   });
 }
