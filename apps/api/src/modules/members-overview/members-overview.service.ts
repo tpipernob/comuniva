@@ -100,6 +100,7 @@ export class MembersOverviewService {
       family: detail.family,
       guardians: detail.guardians,
       dependents: detail.dependents,
+      relationships: detail.relationships,
       ministries: ministriesMap.get(personId) ?? [],
     };
   }

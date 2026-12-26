@@ -88,6 +88,180 @@ export const FamilyMemberRoleSchema = z.enum([
   FamilyMemberRole.OTHER,
 ]);
 
+export const PersonRelationshipType = {
+  PARENT: 'PARENT',
+  SIBLING: 'SIBLING',
+  GRANDPARENT: 'GRANDPARENT',
+  PARENT_IN_LAW: 'PARENT_IN_LAW',
+  OTHER_RELATIVE: 'OTHER_RELATIVE',
+} as const;
+
+export type PersonRelationshipType =
+  (typeof PersonRelationshipType)[keyof typeof PersonRelationshipType];
+
+export const PersonRelationshipTypeSchema = z.enum([
+  PersonRelationshipType.PARENT,
+  PersonRelationshipType.SIBLING,
+  PersonRelationshipType.GRANDPARENT,
+  PersonRelationshipType.PARENT_IN_LAW,
+  PersonRelationshipType.OTHER_RELATIVE,
+]);
+
+export const PersonRelationshipPerspective = {
+  PARENT: 'PARENT',
+  CHILD: 'CHILD',
+  SIBLING: 'SIBLING',
+  GRANDPARENT: 'GRANDPARENT',
+  GRANDCHILD: 'GRANDCHILD',
+  PARENT_IN_LAW: 'PARENT_IN_LAW',
+  CHILD_IN_LAW: 'CHILD_IN_LAW',
+  OTHER_RELATIVE: 'OTHER_RELATIVE',
+} as const;
+
+export type PersonRelationshipPerspective =
+  (typeof PersonRelationshipPerspective)[keyof typeof PersonRelationshipPerspective];
+
+export const PersonRelationshipPerspectiveSchema = z.enum([
+  PersonRelationshipPerspective.PARENT,
+  PersonRelationshipPerspective.CHILD,
+  PersonRelationshipPerspective.SIBLING,
+  PersonRelationshipPerspective.GRANDPARENT,
+  PersonRelationshipPerspective.GRANDCHILD,
+  PersonRelationshipPerspective.PARENT_IN_LAW,
+  PersonRelationshipPerspective.CHILD_IN_LAW,
+  PersonRelationshipPerspective.OTHER_RELATIVE,
+]);
+
+export function formatPersonRelationshipLabel(
+  relation: PersonRelationshipPerspective,
+  gender: PersonGender | null,
+): string {
+  switch (relation) {
+    case PersonRelationshipPerspective.PARENT:
+      if (gender === PersonGender.FEMALE) return 'Mãe';
+      if (gender === PersonGender.MALE) return 'Pai';
+      return 'Pai / Mãe';
+    case PersonRelationshipPerspective.CHILD:
+      if (gender === PersonGender.FEMALE) return 'Filha';
+      if (gender === PersonGender.MALE) return 'Filho';
+      return 'Filho(a)';
+    case PersonRelationshipPerspective.SIBLING:
+      if (gender === PersonGender.FEMALE) return 'Irmã';
+      if (gender === PersonGender.MALE) return 'Irmão';
+      return 'Irmão(ã)';
+    case PersonRelationshipPerspective.GRANDPARENT:
+      if (gender === PersonGender.FEMALE) return 'Avó';
+      if (gender === PersonGender.MALE) return 'Avô';
+      return 'Avô / Avó';
+    case PersonRelationshipPerspective.GRANDCHILD:
+      if (gender === PersonGender.FEMALE) return 'Neta';
+      if (gender === PersonGender.MALE) return 'Neto';
+      return 'Neto(a)';
+    case PersonRelationshipPerspective.PARENT_IN_LAW:
+      if (gender === PersonGender.FEMALE) return 'Sogra';
+      if (gender === PersonGender.MALE) return 'Sogro';
+      return 'Sogro(a)';
+    case PersonRelationshipPerspective.CHILD_IN_LAW:
+      if (gender === PersonGender.FEMALE) return 'Nora';
+      if (gender === PersonGender.MALE) return 'Genro';
+      return 'Genro / Nora';
+    case PersonRelationshipPerspective.OTHER_RELATIVE:
+      return 'Outro parente';
+  }
+}
+
+export function normalizeRelationshipPair(
+  actorPersonId: string,
+  relatedPersonId: string,
+  relation: PersonRelationshipPerspective,
+): { sourcePersonId: string; targetPersonId: string; type: PersonRelationshipType } {
+  switch (relation) {
+    case PersonRelationshipPerspective.PARENT:
+      return {
+        sourcePersonId: relatedPersonId,
+        targetPersonId: actorPersonId,
+        type: PersonRelationshipType.PARENT,
+      };
+    case PersonRelationshipPerspective.CHILD:
+      return {
+        sourcePersonId: actorPersonId,
+        targetPersonId: relatedPersonId,
+        type: PersonRelationshipType.PARENT,
+      };
+    case PersonRelationshipPerspective.GRANDPARENT:
+      return {
+        sourcePersonId: relatedPersonId,
+        targetPersonId: actorPersonId,
+        type: PersonRelationshipType.GRANDPARENT,
+      };
+    case PersonRelationshipPerspective.GRANDCHILD:
+      return {
+        sourcePersonId: actorPersonId,
+        targetPersonId: relatedPersonId,
+        type: PersonRelationshipType.GRANDPARENT,
+      };
+    case PersonRelationshipPerspective.PARENT_IN_LAW:
+      return {
+        sourcePersonId: relatedPersonId,
+        targetPersonId: actorPersonId,
+        type: PersonRelationshipType.PARENT_IN_LAW,
+      };
+    case PersonRelationshipPerspective.CHILD_IN_LAW:
+      return {
+        sourcePersonId: actorPersonId,
+        targetPersonId: relatedPersonId,
+        type: PersonRelationshipType.PARENT_IN_LAW,
+      };
+    case PersonRelationshipPerspective.SIBLING: {
+      const [first, second] =
+        actorPersonId < relatedPersonId
+          ? [actorPersonId, relatedPersonId]
+          : [relatedPersonId, actorPersonId];
+      return {
+        sourcePersonId: first,
+        targetPersonId: second,
+        type: PersonRelationshipType.SIBLING,
+      };
+    }
+    case PersonRelationshipPerspective.OTHER_RELATIVE: {
+      const [first, second] =
+        actorPersonId < relatedPersonId
+          ? [actorPersonId, relatedPersonId]
+          : [relatedPersonId, actorPersonId];
+      return {
+        sourcePersonId: first,
+        targetPersonId: second,
+        type: PersonRelationshipType.OTHER_RELATIVE,
+      };
+    }
+  }
+}
+
+export function resolveRelationshipPerspective(
+  viewerPersonId: string,
+  row: { sourcePersonId: string; targetPersonId: string; type: PersonRelationshipType },
+): PersonRelationshipPerspective {
+  const viewerIsSource = row.sourcePersonId === viewerPersonId;
+  switch (row.type) {
+    case PersonRelationshipType.PARENT:
+      return viewerIsSource
+        ? PersonRelationshipPerspective.CHILD
+        : PersonRelationshipPerspective.PARENT;
+    case PersonRelationshipType.GRANDPARENT:
+      return viewerIsSource
+        ? PersonRelationshipPerspective.GRANDCHILD
+        : PersonRelationshipPerspective.GRANDPARENT;
+    case PersonRelationshipType.PARENT_IN_LAW:
+      return viewerIsSource
+        ? PersonRelationshipPerspective.CHILD_IN_LAW
+        : PersonRelationshipPerspective.PARENT_IN_LAW;
+    case PersonRelationshipType.SIBLING:
+      return PersonRelationshipPerspective.SIBLING;
+    case PersonRelationshipType.OTHER_RELATIVE:
+      return PersonRelationshipPerspective.OTHER_RELATIVE;
+  }
+}
+
 export const BRAZILIAN_STATES = [
   'AC',
   'AL',
@@ -652,10 +826,71 @@ export const PaginatedFamiliesResponseSchema = createPaginatedResponseSchema(Fam
 
 export type PaginatedFamiliesResponse = z.infer<typeof PaginatedFamiliesResponseSchema>;
 
+export const RelationshipRelatedPersonSchema = z.object({
+  id: z.string().uuid(),
+  fullName: z.string().min(2).max(120),
+  displayName: z.string().max(60).nullable(),
+  gender: PersonGenderSchema.nullable(),
+  isActive: z.boolean(),
+});
+
+export type RelationshipRelatedPersonDto = z.infer<typeof RelationshipRelatedPersonSchema>;
+
+export const PersonRelationshipDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  relatedPerson: RelationshipRelatedPersonSchema,
+  relation: PersonRelationshipPerspectiveSchema,
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type PersonRelationshipDto = z.infer<typeof PersonRelationshipDtoSchema>;
+
+export const PersonRelationshipsResponseSchema = z.object({
+  data: z.array(PersonRelationshipDtoSchema),
+});
+
+export type PersonRelationshipsResponseDto = z.infer<typeof PersonRelationshipsResponseSchema>;
+
+export const RelationshipCandidateDtoSchema = z.object({
+  id: z.string().uuid(),
+  fullName: z.string().min(2).max(120),
+  displayName: z.string().max(60).nullable(),
+});
+
+export type RelationshipCandidateDto = z.infer<typeof RelationshipCandidateDtoSchema>;
+
+export const RelationshipCandidatesResponseSchema = z.object({
+  data: z.array(RelationshipCandidateDtoSchema),
+});
+
+export type RelationshipCandidatesResponseDto = z.infer<
+  typeof RelationshipCandidatesResponseSchema
+>;
+
+export const RelationshipCandidatesQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .min(3, 'Digite pelo menos 3 caracteres para buscar.')
+    .max(80, 'O termo de busca deve ter no máximo 80 caracteres.'),
+});
+
+export type RelationshipCandidatesQuery = z.infer<typeof RelationshipCandidatesQuerySchema>;
+
+export const CreatePersonRelationshipSchema = z.object({
+  relatedPersonId: z.string().uuid('Pessoa inválida.'),
+  relation: PersonRelationshipPerspectiveSchema,
+});
+
+export type CreatePersonRelationshipInput = z.infer<typeof CreatePersonRelationshipSchema>;
+
 export const PersonFamilyDetailResponseSchema = z.object({
   family: FamilyDtoSchema.nullable(),
   guardians: z.array(PersonGuardianDtoSchema),
   dependents: z.array(PersonGuardianDtoSchema),
+  relationships: z.array(PersonRelationshipDtoSchema).default([]),
 });
 
 export type PersonFamilyDetailResponseDto = z.infer<typeof PersonFamilyDetailResponseSchema>;

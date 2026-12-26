@@ -9,6 +9,7 @@ import {
   PersonGuardianDtoSchema,
   PersonMaritalStatus,
   PersonMembershipStatus,
+  PersonRelationshipDtoSchema,
 } from './people';
 
 export const MinistryCode = {
@@ -81,6 +82,7 @@ export const MemberDetail360Schema = z.object({
   family: FamilyDtoSchema.nullable(),
   guardians: z.array(PersonGuardianDtoSchema),
   dependents: z.array(PersonGuardianDtoSchema),
+  relationships: z.array(PersonRelationshipDtoSchema).default([]),
   ministries: z.array(PersonMinistryMembershipSchema),
 });
 

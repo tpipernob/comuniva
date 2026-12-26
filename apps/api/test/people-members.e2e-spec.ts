@@ -644,6 +644,100 @@ class InMemoryPeopleMembersPrismaService {
           guardianPerson: this.people.get(g.guardianPersonId)!,
         })),
   };
+
+  private relationships = new Map<
+    string,
+    {
+      id: string;
+      churchId: string;
+      sourcePersonId: string;
+      targetPersonId: string;
+      type: 'PARENT' | 'SIBLING' | 'GRANDPARENT' | 'PARENT_IN_LAW' | 'OTHER_RELATIVE';
+      createdAt: Date;
+      updatedAt: Date;
+    }
+  >();
+
+  personRelationship = {
+    findMany: async ({
+      where,
+    }: {
+      where: {
+        churchId?: string;
+        OR?: Array<{ sourcePersonId?: string; targetPersonId?: string }>;
+      };
+    }) =>
+      Array.from(this.relationships.values())
+        .filter((r) => {
+          if (where.churchId && r.churchId !== where.churchId) return false;
+          if (where.OR) {
+            return where.OR.some(
+              (clause) =>
+                (clause.sourcePersonId && r.sourcePersonId === clause.sourcePersonId) ||
+                (clause.targetPersonId && r.targetPersonId === clause.targetPersonId),
+            );
+          }
+          return true;
+        })
+        .map((r) => ({
+          ...r,
+          sourcePerson: this.people.get(r.sourcePersonId)!,
+          targetPerson: this.people.get(r.targetPersonId)!,
+        })),
+    findFirst: async ({
+      where,
+    }: {
+      where: {
+        id?: string;
+        churchId?: string;
+        OR?: Array<{ sourcePersonId?: string; targetPersonId?: string }>;
+      };
+    }) =>
+      Array.from(this.relationships.values()).find((r) => {
+        if (where.id && r.id !== where.id) return false;
+        if (where.churchId && r.churchId !== where.churchId) return false;
+        if (where.OR) {
+          return where.OR.some(
+            (clause) =>
+              (clause.sourcePersonId &&
+                clause.targetPersonId &&
+                r.sourcePersonId === clause.sourcePersonId &&
+                r.targetPersonId === clause.targetPersonId) ||
+              (clause.sourcePersonId &&
+                !clause.targetPersonId &&
+                r.sourcePersonId === clause.sourcePersonId) ||
+              (!clause.sourcePersonId &&
+                clause.targetPersonId &&
+                r.targetPersonId === clause.targetPersonId),
+          );
+        }
+        return true;
+      }) ?? null,
+    create: async ({
+      data,
+    }: {
+      data: {
+        churchId: string;
+        sourcePersonId: string;
+        targetPersonId: string;
+        type: 'PARENT' | 'SIBLING' | 'GRANDPARENT' | 'PARENT_IN_LAW' | 'OTHER_RELATIVE';
+      };
+    }) => {
+      const now = new Date();
+      const row = { id: randomUUID(), ...data, createdAt: now, updatedAt: now };
+      this.relationships.set(row.id, row);
+      return {
+        ...row,
+        sourcePerson: this.people.get(row.sourcePersonId)!,
+        targetPerson: this.people.get(row.targetPersonId)!,
+      };
+    },
+    delete: async ({ where }: { where: { id: string } }) => {
+      const existing = this.relationships.get(where.id)!;
+      this.relationships.delete(where.id);
+      return existing;
+    },
+  };
 }
 
 describe('People Members (V3) E2E', () => {
@@ -875,5 +969,97 @@ describe('People Members (V3) E2E', () => {
       .get('/api/v1/people/families')
       .set('Authorization', 'Bearer token-member')
       .expect(403);
+  });
+
+  it('manages extended kinship links (inverse, privacy, conflict, self-link, delete, isolation)', async () => {
+    const memberRes = await request(app.getHttpServer())
+      .post('/api/v1/people/me')
+      .set('Authorization', 'Bearer token-member')
+      .send({ fullName: 'Tiago Filho', gender: PersonGender.MALE })
+      .expect(201);
+
+    const momRes = await request(app.getHttpServer())
+      .post('/api/v1/people')
+      .set('Authorization', 'Bearer token-admin')
+      .send({
+        fullName: 'Maria Mãe',
+        displayName: 'Dona Maria',
+        gender: PersonGender.FEMALE,
+        email: 'maria@igreja.com',
+        phone: '(11) 98888-7777',
+        notes: 'NOTA_SECRETA',
+      })
+      .expect(201);
+
+    // Search < 3 chars rejected
+    await request(app.getHttpServer())
+      .get('/api/v1/people/me/relationship-candidates?search=ma')
+      .set('Authorization', 'Bearer token-member')
+      .expect(422);
+
+    // Search >= 3 chars returns ONLY minimal fields
+    const candRes = await request(app.getHttpServer())
+      .get('/api/v1/people/me/relationship-candidates?search=Mar')
+      .set('Authorization', 'Bearer token-member')
+      .expect(200);
+
+    expect(candRes.body.data).toEqual([
+      { id: momRes.body.id, fullName: 'Maria Mãe', displayName: 'Dona Maria' },
+    ]);
+
+    // Self-link rejected
+    await request(app.getHttpServer())
+      .post('/api/v1/people/me/relationships')
+      .set('Authorization', 'Bearer token-member')
+      .send({ relatedPersonId: memberRes.body.id, relation: 'PARENT' })
+      .expect(422);
+
+    // Cross-church target rejected (404)
+    await request(app.getHttpServer())
+      .post('/api/v1/people/me/relationships')
+      .set('Authorization', 'Bearer token-member')
+      .send({ relatedPersonId: CHURCH_B_PERSON_ID, relation: 'PARENT' })
+      .expect(404);
+
+    // Create relationship from son's perspective: Maria is PARENT
+    const relRes = await request(app.getHttpServer())
+      .post('/api/v1/people/me/relationships')
+      .set('Authorization', 'Bearer token-member')
+      .send({ relatedPersonId: momRes.body.id, relation: 'PARENT' })
+      .expect(201);
+
+    expect(relRes.body.relation).toBe('PARENT');
+    expect(relRes.body.relatedPerson.id).toBe(momRes.body.id);
+
+    // Duplicate in reverse direction rejected by admin (409)
+    await request(app.getHttpServer())
+      .post(`/api/v1/people/${momRes.body.id}/relationships`)
+      .set('Authorization', 'Bearer token-admin')
+      .send({ relatedPersonId: memberRes.body.id, relation: 'CHILD' })
+      .expect(409);
+
+    // Mom's /family view shows inverse CHILD perspective automatically
+    const momFamilyRes = await request(app.getHttpServer())
+      .get(`/api/v1/people/${momRes.body.id}/family`)
+      .set('Authorization', 'Bearer token-admin')
+      .expect(200);
+
+    expect(momFamilyRes.body.relationships).toHaveLength(1);
+    expect(momFamilyRes.body.relationships[0].relation).toBe('CHILD');
+    expect(momFamilyRes.body.relationships[0].relatedPerson.id).toBe(memberRes.body.id);
+
+    // Son lists own relationships
+    const myRelsRes = await request(app.getHttpServer())
+      .get('/api/v1/people/me/relationships')
+      .set('Authorization', 'Bearer token-member')
+      .expect(200);
+    expect(myRelsRes.body.data).toHaveLength(1);
+    expect(myRelsRes.body.data[0].relation).toBe('PARENT');
+
+    // Member removes own relationship
+    await request(app.getHttpServer())
+      .delete(`/api/v1/people/me/relationships/${relRes.body.id}`)
+      .set('Authorization', 'Bearer token-member')
+      .expect(204);
   });
 });

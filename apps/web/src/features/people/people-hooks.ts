@@ -5,6 +5,7 @@ import type {
   CreateMyPersonProfileInput,
   CreatePersonGuardianInput,
   CreatePersonInput,
+  CreatePersonRelationshipInput,
   LinkableUsersQuery,
   ListFamiliesQuery,
   ListPeopleQuery,
@@ -23,17 +24,23 @@ import {
   createFamily,
   createMyDependent,
   createMyProfile,
+  createMyRelationship,
   createPerson,
+  createPersonRelationship,
   deleteFamily,
+  deleteMyRelationship,
+  deletePersonRelationship,
   getMyProfile,
   getPersonFamily,
   linkPersonGuardian,
   listFamilies,
   listLinkableUsers,
   listMyDependents,
+  listMyRelationships,
   listPeople,
   listPersonGuardians,
   removeFamilyMember,
+  searchMyRelationshipCandidates,
   unlinkPersonGuardian,
   updateFamily,
   updateFamilyMember,
@@ -51,6 +58,9 @@ export const peopleKeys = {
     [...peopleKeys.all, 'linkable-users', query] as const,
   me: () => [...peopleKeys.all, 'me'] as const,
   myDependents: () => [...peopleKeys.all, 'me', 'dependents'] as const,
+  myRelationships: () => [...peopleKeys.all, 'me', 'relationships'] as const,
+  myRelationshipCandidates: (search: string) =>
+    [...peopleKeys.all, 'me', 'relationship-candidates', search] as const,
   guardians: (personId: string) => [...peopleKeys.all, 'guardians', personId] as const,
   personFamily: (personId: string) => [...peopleKeys.all, 'family', personId] as const,
   families: () => [...peopleKeys.all, 'families'] as const,
@@ -362,6 +372,87 @@ export function useRemoveFamilyMemberMutation() {
   return useMutation({
     mutationFn: ({ familyId, personId }: { familyId: string; personId: string }) =>
       removeFamilyMember(apiClient, familyId, personId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
+    },
+  });
+}
+
+export function useMyRelationshipsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.myRelationships(),
+    queryFn: () => listMyRelationships(apiClient),
+    enabled,
+  });
+}
+
+export function useMyRelationshipCandidatesQuery(search: string, enabled = true) {
+  const { apiClient } = useAuth();
+  const trimmed = search.trim();
+  return useQuery({
+    queryKey: peopleKeys.myRelationshipCandidates(trimmed),
+    queryFn: () => searchMyRelationshipCandidates(apiClient, trimmed),
+    enabled: enabled && trimmed.length >= 3,
+  });
+}
+
+export function useCreateMyRelationshipMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: CreatePersonRelationshipInput) => createMyRelationship(apiClient, input),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
+    },
+  });
+}
+
+export function useDeleteMyRelationshipMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (relationshipId: string) => deleteMyRelationship(apiClient, relationshipId),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
+    },
+  });
+}
+
+export function useCreatePersonRelationshipMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ personId, input }: { personId: string; input: CreatePersonRelationshipInput }) =>
+      createPersonRelationship(apiClient, personId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+      ]);
+    },
+  });
+}
+
+export function useDeletePersonRelationshipMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ personId, relationshipId }: { personId: string; relationshipId: string }) =>
+      deletePersonRelationship(apiClient, personId, relationshipId),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),

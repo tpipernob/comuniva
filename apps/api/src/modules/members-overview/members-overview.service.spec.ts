@@ -383,6 +383,7 @@ describe('MembersOverviewService', () => {
         family,
         guardians,
         dependents,
+        relationships: [],
       });
       worshipTeamService.listActiveMinistryMembershipsInChurch.mockResolvedValue([
         { personId: PERSON_A_ID, role: WorshipTeamRole.MINISTER, skills: ['Voz'] },

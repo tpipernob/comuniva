@@ -79,6 +79,7 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: null } as never;
         if (path === '/people/me/dependents') return { data: [] } as never;
+        if (path === '/people/me/relationships') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: postMock as ApiClient['post'],
@@ -149,6 +150,7 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: initial } as never;
         if (path === '/people/me/dependents') return { data: [] } as never;
+        if (path === '/people/me/relationships') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: vi.fn(async () => {
@@ -237,6 +239,7 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: null } as never;
         if (path === '/people/me/dependents') return { data: [] } as never;
+        if (path === '/people/me/relationships') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
       post: vi.fn(async () => {
@@ -433,6 +436,7 @@ describe('MyProfilePage (/profile)', () => {
           if (path === '/auth/me') return sessionDto as never;
           if (path === '/people/me') return { person: profile } as never;
           if (path === '/people/me/dependents') return { data: [] } as never;
+          if (path === '/people/me/relationships') return { data: [] } as never;
           throw new Error(`Unexpected GET ${path}`);
         }),
         post: vi.fn(),
@@ -461,5 +465,85 @@ describe('MyProfilePage (/profile)', () => {
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it('allows member to search candidates (min 3 chars), add a kinship link, and remove it', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const profile = makeProfile({ id: PERSON_ID, gender: PersonGender.MALE });
+    const MOM_ID = '550e8400-e29b-41d4-a716-446655440077';
+    const REL_ID = '550e8400-e29b-41d4-a716-446655440078';
+
+    let relationships: Array<Record<string, unknown>> = [];
+
+    const postMock = vi.fn(async (path: string) => {
+      if (path === '/people/me/relationships') {
+        const created = {
+          id: REL_ID,
+          churchId: CHURCH_ID,
+          relatedPerson: {
+            id: MOM_ID,
+            fullName: 'Helena Bonetti',
+            displayName: 'Dona Helena',
+            gender: PersonGender.FEMALE,
+            isActive: true,
+          },
+          relation: 'PARENT',
+          createdAt: '2026-12-26T10:00:00.000Z',
+          updatedAt: '2026-12-26T10:00:00.000Z',
+        };
+        relationships = [created];
+        return created as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const deleteMock = vi.fn(async (path: string) => {
+      if (path === `/people/me/relationships/${REL_ID}`) {
+        relationships = [];
+        return undefined as never;
+      }
+      throw new Error(`Unexpected DELETE ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/people/me') return { person: profile } as never;
+        if (path === '/people/me/dependents') return { data: [] } as never;
+        if (path === '/people/me/relationships') return { data: relationships } as never;
+        if (path.startsWith('/people/me/relationship-candidates?search=')) {
+          return {
+            data: [{ id: MOM_ID, fullName: 'Helena Bonetti', displayName: 'Dona Helena' }],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }),
+      post: postMock as ApiClient['post'],
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: deleteMock as ApiClient['delete'],
+    };
+
+    renderAuthApp({
+      initialEntries: ['/profile'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    expect(await screen.findByText('Meus parentescos')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Buscar por nome (mín. 3 letras)'), 'Hel');
+    await screen.findByRole('option', { name: /Helena Bonetti/ });
+    await user.selectOptions(screen.getByLabelText('Selecionar pessoa'), MOM_ID);
+    await user.click(screen.getByRole('button', { name: 'Adicionar parentesco' }));
+
+    expect(await screen.findByText('Parentesco adicionado com sucesso.')).toBeInTheDocument();
+    expect(screen.getByText('Helena Bonetti')).toBeInTheDocument();
+    expect(screen.getByText('Mãe')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remover parentesco com Helena Bonetti' }));
+    expect(await screen.findByText('Parentesco removido.')).toBeInTheDocument();
+    expect(deleteMock).toHaveBeenCalledWith(`/people/me/relationships/${REL_ID}`);
   });
 });

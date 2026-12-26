@@ -1,4 +1,9 @@
-import { FamilyMemberRole, GuardianRelationship, type PersonDto } from '@comuniva/shared';
+import {
+  FamilyMemberRole,
+  GuardianRelationship,
+  PersonRelationshipPerspective,
+  type PersonDto,
+} from '@comuniva/shared';
 import { Home, Plus, ShieldCheck, Trash2, UserPlus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -8,14 +13,18 @@ import { Input } from '@/components/ui/input';
 import {
   FAMILY_MEMBER_ROLE_LABELS,
   GUARDIAN_RELATIONSHIP_LABELS,
+  PERSON_RELATIONSHIP_PERSPECTIVE_OPTIONS,
   formatAgeLabel,
   formatFamilyMemberRoleLabel,
+  formatPersonRelationshipLabel,
   formatRelationshipLabel,
   getPeopleErrorMessage,
 } from './people-helpers';
 import {
   useAddFamilyMemberMutation,
   useCreateFamilyMutation,
+  useCreatePersonRelationshipMutation,
+  useDeletePersonRelationshipMutation,
   useFamiliesListQuery,
   useLinkPersonGuardianMutation,
   usePeopleListQuery,
@@ -44,6 +53,8 @@ export function PersonFamilySheet({ person, onClose }: PersonFamilySheetProps) {
   const removeMemberMutation = useRemoveFamilyMemberMutation();
   const linkGuardianMutation = useLinkPersonGuardianMutation();
   const unlinkGuardianMutation = useUnlinkPersonGuardianMutation();
+  const createRelationshipMutation = useCreatePersonRelationshipMutation();
+  const deleteRelationshipMutation = useDeletePersonRelationshipMutation();
 
   const [newFamilyName, setNewFamilyName] = useState('');
   const [myFamilyRole, setMyFamilyRole] = useState<FamilyMemberRole>(FamilyMemberRole.SPOUSE);
@@ -58,6 +69,11 @@ export function PersonFamilySheet({ person, onClose }: PersonFamilySheetProps) {
   const [canPickup, setCanPickup] = useState(true);
   const [isPrimary, setIsPrimary] = useState(false);
 
+  const [kinPersonId, setKinPersonId] = useState('');
+  const [kinRelation, setKinRelation] = useState<PersonRelationshipPerspective>(
+    PersonRelationshipPerspective.PARENT,
+  );
+
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'danger';
     message: string;
@@ -70,9 +86,12 @@ export function PersonFamilySheet({ person, onClose }: PersonFamilySheetProps) {
   const family = familyDetailQuery.data?.family ?? null;
   const guardians = familyDetailQuery.data?.guardians ?? [];
   const dependents = familyDetailQuery.data?.dependents ?? [];
+  const relationships = familyDetailQuery.data?.relationships ?? [];
   const allFamilies = familiesListQuery.data?.data ?? [];
   const candidatePeople = (activePeopleQuery.data?.data ?? []).filter((p) => p.id !== person.id);
   const ungroupedPeople = candidatePeople.filter((p) => !p.family);
+  const existingKinIds = new Set(relationships.map((r) => r.relatedPerson.id));
+  const kinCandidates = candidatePeople.filter((p) => !existingKinIds.has(p.id));
 
   async function handleCreateFamilyForPerson(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -539,6 +558,145 @@ export function PersonFamilySheet({ person, onClose }: PersonFamilySheetProps) {
                   </ul>
                 </div>
               ) : null}
+            </section>
+
+            {/* Parentescos (V3 delta) */}
+            <section className="space-y-3 rounded-lg border border-border p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <UserPlus className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>Parentescos (mesma casa ou outros lares)</span>
+                </div>
+              </div>
+              <p className="text-xs text-muted">
+                Vínculos de família estendida com exibição inversa automática. Não concedem
+                permissão de retirada no Infantil (use a seção Responsáveis acima).
+              </p>
+
+              {relationships.length > 0 ? (
+                <ul className="divide-y divide-border rounded-md border border-border">
+                  {relationships.map((rel) => (
+                    <li
+                      key={rel.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-ink">{rel.relatedPerson.fullName}</span>
+                        <Badge variant="outline">
+                          {formatPersonRelationshipLabel(rel.relation, rel.relatedPerson.gender)}
+                        </Badge>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={`Remover parentesco com ${rel.relatedPerson.fullName}`}
+                        disabled={deleteRelationshipMutation.isPending}
+                        onClick={() => {
+                          setFeedback(null);
+                          void deleteRelationshipMutation
+                            .mutateAsync({ personId: person.id, relationshipId: rel.id })
+                            .then(() =>
+                              setFeedback({ variant: 'success', message: 'Parentesco removido.' }),
+                            )
+                            .catch((error) =>
+                              setFeedback({
+                                variant: 'danger',
+                                message: getPeopleErrorMessage(
+                                  error,
+                                  'Não foi possível remover o parentesco.',
+                                ),
+                              }),
+                            );
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-muted">Nenhum parentesco adicional registrado.</p>
+              )}
+
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!kinPersonId) return;
+                  setFeedback(null);
+                  void createRelationshipMutation
+                    .mutateAsync({
+                      personId: person.id,
+                      input: { relatedPersonId: kinPersonId, relation: kinRelation },
+                    })
+                    .then(() => {
+                      setKinPersonId('');
+                      setFeedback({ variant: 'success', message: 'Parentesco adicionado.' });
+                    })
+                    .catch((error) =>
+                      setFeedback({
+                        variant: 'danger',
+                        message: getPeopleErrorMessage(
+                          error,
+                          'Não foi possível adicionar o parentesco.',
+                        ),
+                      }),
+                    );
+                }}
+                className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-end"
+              >
+                <div className="flex-1">
+                  <label htmlFor="kin-person" className="mb-1 block text-xs font-medium text-muted">
+                    Pessoa
+                  </label>
+                  <select
+                    id="kin-person"
+                    aria-label="Selecionar parente"
+                    value={kinPersonId}
+                    onChange={(event) => setKinPersonId(event.target.value)}
+                    className="flex h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <option value="">Selecione...</option>
+                    {kinCandidates.map((candidate) => (
+                      <option key={candidate.id} value={candidate.id}>
+                        {candidate.fullName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:w-44">
+                  <label
+                    htmlFor="kin-relation"
+                    className="mb-1 block text-xs font-medium text-muted"
+                  >
+                    Relação com {person.displayName ?? person.fullName.split(' ')[0]}
+                  </label>
+                  <select
+                    id="kin-relation"
+                    aria-label="Tipo de parentesco"
+                    value={kinRelation}
+                    onChange={(event) =>
+                      setKinRelation(event.target.value as PersonRelationshipPerspective)
+                    }
+                    className="flex h-9 w-full rounded-md border border-border bg-surface px-2.5 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    {PERSON_RELATIONSHIP_PERSPECTIVE_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={!kinPersonId || createRelationshipMutation.isPending}
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Adicionar</span>
+                </Button>
+              </form>
             </section>
           </div>
         )}

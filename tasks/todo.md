@@ -1,29 +1,8 @@
-# Todo: Members 360º Overview, Ministry Filters & Export (`members-overview`) — V3
+# Todo: Extended Kinship Links (`person_relationships`) — V3 Delta
 
-- [x] Step 1: Aprovar spec e atualizar docs de planejamento
-  - [x] Marcar `spec/SPEC-members-overview.md` como `approved (2026-12-25)` e substituir `Open Questions` por `Resolved Decisions`
-  - [x] Atualizar `tasks/plan.md` e `tasks/todo.md` para `members-overview`
-- [x] Step 2: Contratos compartilhados e helpers puros em `packages/shared`
-  - [x] Criar `packages/shared/src/members-overview.ts` (enums, DTOs, schemas Zod, labels e helpers puros CSV/WhatsApp)
-  - [x] Reexportar `./members-overview` em `packages/shared/src/index.ts` e adicionar entrada em `packages/shared/tsup.config.ts`
-  - [x] Criar `packages/shared/src/members-overview.spec.ts`
-  - [x] Validar `build` e `test` de `@comuniva/shared`
-- [x] Step 3: Fachadas read-only e módulo `members-overview` em `apps/api`
-  - [x] Adicionar `listActiveMinistryMembershipsInChurch` em `WorshipTeamService` + testes unitários
-  - [x] Adicionar `listActiveMinistryMembershipsInChurch` em `KidsCheckinService` + testes unitários
-  - [x] Criar `apps/api/src/modules/members-overview/` (module, service, controller + specs ≥ 80%)
-  - [x] Registrar `MembersOverviewModule` em `AppModule`
-  - [x] Criar `apps/api/test/members-overview.e2e-spec.ts`
-  - [x] Validar `test`, `test:cov` e `test:e2e` de `@comuniva/api`
-- [x] Step 4: Integração frontend em `/people` (`apps/web`)
-  - [x] Criar `members-overview-api.ts` e `members-overview-hooks.ts`
-  - [x] Invalidar `membersOverviewKeys.all` nas mutations de `people-hooks.ts`
-  - [x] Criar `members-summary-bar.tsx` e `member-detail-360-sheet.tsx`
-  - [x] Atualizar `people-page.tsx` (resumo, filtro ministério, badges, Ver ficha, CSV, WhatsApp)
-  - [x] Atualizar `people-page.spec.tsx`
-  - [x] Validar `test`, `build` de `@comuniva/web` e `pnpm perf:budget`
-- [x] Step 5: Verificação final integrada e commit escopado
-  - [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm perf:budget`
-  - [x] `pnpm test`, `pnpm --filter @comuniva/api test:cov` (≥ 80% em `members-overview`), `pnpm --filter @comuniva/api test:e2e`
-  - [x] Marcar critérios `[x]` em `spec/SPEC-members-overview.md`, `tasks/plan.md`, `tasks/todo.md` e `spec/capability-map.md`
-  - [x] Commit escopado na branch `feat/v3-people-members` (sem push e sem arquivos locais não rastreados)
+- [x] Step 1: Criar `spec/SPEC-people-relationships.md` e atualizar `tasks/plan.md` e `tasks/todo.md`
+- [x] Step 2: Contratos compartilhados e helpers puros em `packages/shared` (`people.ts`, `members-overview.ts`, `people.spec.ts`)
+- [x] Step 3: Prisma schema + migration `20261226070000_add_person_relationships` com RLS e índice único bidirecional
+- [x] Step 4: Endpoints self-service (`/me/relationships*`) e admin/leader (`/:id/relationships*`) + `getPersonFamily` + `members-overview` + testes unit/E2E
+- [x] Step 5: UI em `my-profile-page.tsx`, `person-family-sheet.tsx`, `member-detail-360-sheet.tsx` + testes RTL
+- [x] Step 6: Verificação completa (`build`, `lint`, `typecheck`, `test`, `test:cov`, `test:e2e`, `perf:budget`) e commit escopado

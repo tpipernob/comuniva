@@ -7,11 +7,27 @@ import {
   PersonGender,
   PersonMaritalStatus,
   PersonMembershipStatus,
+  PersonRelationshipPerspective,
   calculateAgeInYears,
+  formatPersonRelationshipLabel,
 } from '@comuniva/shared';
 import { ApiClientError } from '@/lib/api-client';
 
-export { BRAZILIAN_STATES };
+export { BRAZILIAN_STATES, formatPersonRelationshipLabel };
+
+export const PERSON_RELATIONSHIP_PERSPECTIVE_OPTIONS: ReadonlyArray<{
+  value: PersonRelationshipPerspective;
+  label: string;
+}> = [
+  { value: PersonRelationshipPerspective.PARENT, label: 'Pai / Mãe' },
+  { value: PersonRelationshipPerspective.CHILD, label: 'Filho(a)' },
+  { value: PersonRelationshipPerspective.SIBLING, label: 'Irmão(ã)' },
+  { value: PersonRelationshipPerspective.GRANDPARENT, label: 'Avô / Avó' },
+  { value: PersonRelationshipPerspective.GRANDCHILD, label: 'Neto(a)' },
+  { value: PersonRelationshipPerspective.PARENT_IN_LAW, label: 'Sogro(a)' },
+  { value: PersonRelationshipPerspective.CHILD_IN_LAW, label: 'Genro / Nora' },
+  { value: PersonRelationshipPerspective.OTHER_RELATIVE, label: 'Outro parente' },
+];
 
 export const PERSON_GENDER_LABELS: Record<PersonGender, string> = {
   [PersonGender.MALE]: 'Masculino',

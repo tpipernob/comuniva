@@ -20,6 +20,7 @@ import { ChildCareSheet } from '@/features/kids/child-care-sheet';
 import { useMyChildrenCareQuery } from '@/features/kids/kids-hooks';
 import { AddressFieldsSection, type AddressFormValue } from './address-fields-section';
 import { DependentFormSheet } from './dependent-form-sheet';
+import { MyRelationshipsCard } from './my-relationships-card';
 import {
   PERSON_MARITAL_STATUS_LABELS,
   formatAgeLabel,
@@ -524,6 +525,8 @@ export function MyProfilePage() {
           </CardContent>
         </Card>
       ) : null}
+
+      {canManageDependents ? <MyRelationshipsCard /> : null}
 
       {canManageDependents ? (
         <Card>

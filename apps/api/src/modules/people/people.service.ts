@@ -12,12 +12,15 @@ import {
   isBirthDateNotInFuture,
   isLikelySamePersonName,
   normalizeEmail,
+  normalizeRelationshipPair,
+  resolveRelationshipPerspective,
   type AddFamilyMemberInput,
   type CreateFamilyInput,
   type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
+  type CreatePersonRelationshipInput,
   type FamilyDto,
   type FamilyMemberDto,
   type GuardianLinkPersonSummaryDto,
@@ -40,7 +43,11 @@ import {
   type PersonGuardianDto,
   type PersonGuardianSummary,
   type PersonGuardiansResponseDto,
+  type PersonRelationshipDto,
+  type PersonRelationshipsResponseDto,
   type PersonSummary,
+  type RelationshipCandidatesQuery,
+  type RelationshipCandidatesResponseDto,
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
@@ -56,12 +63,14 @@ import {
   PersonGender as PrismaPersonGender,
   PersonMaritalStatus as PrismaPersonMaritalStatus,
   PersonMembershipStatus as PrismaPersonMembershipStatus,
+  PersonRelationshipType as PrismaPersonRelationshipType,
   Prisma,
   type ChurchRole as PrismaChurchRole,
   type Family,
   type FamilyMember,
   type Person,
   type PersonGuardian,
+  type PersonRelationship,
   type User,
 } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
@@ -1062,7 +1071,7 @@ export class PeopleService {
       throw new AppException(ErrorCode.NOT_FOUND, 'Pessoa não encontrada.', HttpStatus.NOT_FOUND);
     }
 
-    const [family, guardianLinks, dependentLinks] = await Promise.all([
+    const [family, guardianLinks, dependentLinks, relationships] = await Promise.all([
       person.familyMembership
         ? this.prisma.family.findFirst({
             where: { id: person.familyMembership.familyId, churchId },
@@ -1079,12 +1088,315 @@ export class PeopleService {
         include: { dependentPerson: true, guardianPerson: true },
         orderBy: [{ dependentPerson: { fullName: 'asc' } }, { createdAt: 'asc' }, { id: 'asc' }],
       }),
+      this.listRelationshipsForPerson(churchId, personId),
     ]);
 
     return {
       family: family ? this.toFamilyDto(family) : null,
       guardians: guardianLinks.map((link) => this.toPersonGuardianDto(link)),
       dependents: dependentLinks.map((link) => this.toPersonGuardianDto(link)),
+      relationships,
+    };
+  }
+
+  // --- Extended kinship relationships (V3 delta) ---
+
+  async listMyRelationships(actor: AuthenticatedContext): Promise<PersonRelationshipsResponseDto> {
+    const actorPerson = await this.resolvePersonForUser(actor.churchId, actor.userId, actor.email);
+
+    if (!actorPerson) {
+      return { data: [] };
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const data = await this.listRelationshipsForPerson(actor.churchId, actorPerson.id);
+    return { data };
+  }
+
+  async searchMyRelationshipCandidates(
+    actor: AuthenticatedContext,
+    query: RelationshipCandidatesQuery,
+  ): Promise<RelationshipCandidatesResponseDto> {
+    const actorPerson = await this.resolvePersonForUser(actor.churchId, actor.userId, actor.email);
+
+    if (!actorPerson) {
+      return { data: [] };
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    const existingRows = await this.prisma.personRelationship.findMany({
+      where: {
+        churchId: actor.churchId,
+        OR: [{ sourcePersonId: actorPerson.id }, { targetPersonId: actorPerson.id }],
+      },
+      select: { sourcePersonId: true, targetPersonId: true },
+    });
+
+    const excludedIds = new Set<string>([actorPerson.id]);
+    for (const row of existingRows) {
+      excludedIds.add(row.sourcePersonId);
+      excludedIds.add(row.targetPersonId);
+    }
+
+    const candidates = await this.prisma.person.findMany({
+      where: {
+        churchId: actor.churchId,
+        isActive: true,
+        id: { notIn: Array.from(excludedIds) },
+        OR: [
+          { fullName: { contains: query.search, mode: 'insensitive' } },
+          { displayName: { contains: query.search, mode: 'insensitive' } },
+        ],
+      },
+      select: {
+        id: true,
+        fullName: true,
+        displayName: true,
+      },
+      orderBy: [{ fullName: 'asc' }, { id: 'asc' }],
+      take: 15,
+    });
+
+    return {
+      data: candidates.map((person) => ({
+        id: person.id,
+        fullName: person.fullName,
+        displayName: person.displayName,
+      })),
+    };
+  }
+
+  async createMyRelationship(
+    actor: AuthenticatedContext,
+    input: CreatePersonRelationshipInput,
+  ): Promise<PersonRelationshipDto> {
+    const actorPerson = await this.resolvePersonForUser(actor.churchId, actor.userId, actor.email);
+
+    if (!actorPerson) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Complete seu cadastro em Meu Perfil antes de adicionar parentescos.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    return this.createRelationshipInChurch(actor.churchId, actorPerson.id, input, {
+      requireActiveTarget: true,
+    });
+  }
+
+  async deleteMyRelationship(actor: AuthenticatedContext, relationshipId: string): Promise<void> {
+    const actorPerson = await this.resolvePersonForUser(actor.churchId, actor.userId, actor.email);
+
+    if (!actorPerson) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Cadastro de pessoa não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!actorPerson.isActive) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Seu cadastro de pessoa está inativo. Procure a liderança.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
+    return this.deleteRelationshipInChurch(actor.churchId, actorPerson.id, relationshipId);
+  }
+
+  async createPersonRelationship(
+    churchId: string,
+    personId: string,
+    input: CreatePersonRelationshipInput,
+  ): Promise<PersonRelationshipDto> {
+    return this.createRelationshipInChurch(churchId, personId, input, {
+      requireActiveTarget: false,
+    });
+  }
+
+  async deletePersonRelationship(
+    churchId: string,
+    personId: string,
+    relationshipId: string,
+  ): Promise<void> {
+    return this.deleteRelationshipInChurch(churchId, personId, relationshipId);
+  }
+
+  private async listRelationshipsForPerson(
+    churchId: string,
+    personId: string,
+  ): Promise<PersonRelationshipDto[]> {
+    const rows = await this.prisma.personRelationship.findMany({
+      where: {
+        churchId,
+        OR: [{ sourcePersonId: personId }, { targetPersonId: personId }],
+      },
+      include: {
+        sourcePerson: true,
+        targetPerson: true,
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    return rows.map((row) => this.toPersonRelationshipDto(personId, row));
+  }
+
+  private async createRelationshipInChurch(
+    churchId: string,
+    actorPersonId: string,
+    input: CreatePersonRelationshipInput,
+    options: { requireActiveTarget: boolean },
+  ): Promise<PersonRelationshipDto> {
+    if (actorPersonId === input.relatedPersonId) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Não é possível vincular uma pessoa a ela mesma.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const [actorPerson, relatedPerson, existing] = await Promise.all([
+      this.prisma.person.findFirst({
+        where: { id: actorPersonId, churchId },
+        select: { id: true },
+      }),
+      this.prisma.person.findFirst({
+        where: {
+          id: input.relatedPersonId,
+          churchId,
+          ...(options.requireActiveTarget ? { isActive: true } : {}),
+        },
+        select: { id: true },
+      }),
+      this.prisma.personRelationship.findFirst({
+        where: {
+          churchId,
+          OR: [
+            { sourcePersonId: actorPersonId, targetPersonId: input.relatedPersonId },
+            { sourcePersonId: input.relatedPersonId, targetPersonId: actorPersonId },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!actorPerson || !relatedPerson) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Pessoa não encontrada nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (existing) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Já existe um vínculo de parentesco entre estas duas pessoas.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const normalized = normalizeRelationshipPair(
+      actorPersonId,
+      input.relatedPersonId,
+      input.relation,
+    );
+
+    try {
+      const created = await this.prisma.personRelationship.create({
+        data: {
+          churchId,
+          sourcePersonId: normalized.sourcePersonId,
+          targetPersonId: normalized.targetPersonId,
+          type: PrismaPersonRelationshipType[normalized.type],
+        },
+        include: {
+          sourcePerson: true,
+          targetPerson: true,
+        },
+      });
+
+      return this.toPersonRelationshipDto(actorPersonId, created);
+    } catch (error) {
+      this.rethrowConflictIfUniqueViolation(error);
+      throw error;
+    }
+  }
+
+  private async deleteRelationshipInChurch(
+    churchId: string,
+    personId: string,
+    relationshipId: string,
+  ): Promise<void> {
+    const existing = await this.prisma.personRelationship.findFirst({
+      where: {
+        id: relationshipId,
+        churchId,
+        OR: [{ sourcePersonId: personId }, { targetPersonId: personId }],
+      },
+      select: { id: true },
+    });
+
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Vínculo de parentesco não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.prisma.personRelationship.delete({
+      where: { id: existing.id },
+    });
+  }
+
+  private toPersonRelationshipDto(
+    viewerPersonId: string,
+    row: PersonRelationship & { sourcePerson: Person; targetPerson: Person },
+  ): PersonRelationshipDto {
+    const otherPerson = row.sourcePersonId === viewerPersonId ? row.targetPerson : row.sourcePerson;
+    return {
+      id: row.id,
+      churchId: row.churchId,
+      relatedPerson: {
+        id: otherPerson.id,
+        fullName: otherPerson.fullName,
+        displayName: otherPerson.displayName,
+        gender: this.toSharedGender(otherPerson.gender),
+        isActive: otherPerson.isActive,
+      },
+      relation: resolveRelationshipPerspective(viewerPersonId, {
+        sourcePersonId: row.sourcePersonId,
+        targetPersonId: row.targetPersonId,
+        type: row.type,
+      }),
+      createdAt: row.createdAt.toISOString(),
+      updatedAt: row.updatedAt.toISOString(),
     };
   }
 
@@ -1439,6 +1751,7 @@ export class PeopleService {
     family: FamilyDto | null;
     guardians: PersonGuardianDto[];
     dependents: PersonGuardianDto[];
+    relationships: PersonRelationshipDto[];
   }> {
     const [person, familyDetail] = await Promise.all([
       this.getById(churchId, personId),
@@ -1450,6 +1763,7 @@ export class PeopleService {
       family: familyDetail.family,
       guardians: familyDetail.guardians,
       dependents: familyDetail.dependents,
+      relationships: familyDetail.relationships,
     };
   }
 

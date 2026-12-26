@@ -276,6 +276,22 @@ describe('PeoplePage (/people)', () => {
       },
       guardians: [],
       dependents: [],
+      relationships: [
+        {
+          id: '550e8400-e29b-41d4-a716-446655440088',
+          churchId: CHURCH_ID,
+          relatedPerson: {
+            id: '550e8400-e29b-41d4-a716-446655440089',
+            fullName: 'Helena Silva',
+            displayName: 'Vó Helena',
+            gender: PersonGender.FEMALE,
+            isActive: true,
+          },
+          relation: 'PARENT',
+          createdAt: '2026-12-26T10:00:00.000Z',
+          updatedAt: '2026-12-26T10:00:00.000Z',
+        },
+      ],
       ministries: person.ministries,
     };
 
@@ -286,7 +302,12 @@ describe('PeoplePage (/people)', () => {
       if (path.startsWith('/members-overview/people')) return makePaginated([person]) as never;
       if (path.startsWith('/people/linkable-users')) return { data: [] } as never;
       if (path === `/people/${PERSON_1_ID}/family`) {
-        return { family: detail360.family, guardians: [], dependents: [] } as never;
+        return {
+          family: detail360.family,
+          guardians: [],
+          dependents: [],
+          relationships: detail360.relationships,
+        } as never;
       }
       if (path.startsWith('/people/families')) {
         return {
@@ -318,6 +339,8 @@ describe('PeoplePage (/people)', () => {
     expect(within(dialog).getByText(/Av\. Paulista, nº 1000/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Emergência: Maria Silva/)).toBeInTheDocument();
     expect(within(dialog).getByText('Família Silva')).toBeInTheDocument();
+    expect(within(dialog).getByText('Helena Silva')).toBeInTheDocument();
+    expect(within(dialog).getByText('Mãe')).toBeInTheDocument();
     expect(within(dialog).getByText('Violão')).toBeInTheDocument();
 
     // Shortcut to Editar
@@ -645,7 +668,12 @@ describe('PeoplePage (/people)', () => {
       if (path === '/auth/me') return sessionDto as never;
       if (path.startsWith('/members-overview/summary')) return makeSummary() as never;
       if (path === `/people/${child.id}/family`) {
-        return { family: null, guardians: currentLinks, dependents: [] } as never;
+        return {
+          family: null,
+          guardians: currentLinks,
+          dependents: [],
+          relationships: [],
+        } as never;
       }
       if (path.startsWith('/people/families')) {
         return {

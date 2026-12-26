@@ -7,6 +7,7 @@ import {
   CreateMyDependentSchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
+  CreatePersonRelationshipSchema,
   CreatePersonSchema,
   FamilyDtoSchema,
   FamilyMemberRole,
@@ -24,7 +25,10 @@ import {
   PersonGuardianSummarySchema,
   PersonMaritalStatus,
   PersonMembershipStatus,
+  PersonRelationshipPerspective,
+  PersonRelationshipType,
   PersonSummarySchema,
+  RelationshipCandidatesQuerySchema,
   UpdateFamilyMemberSchema,
   UpdateFamilySchema,
   UpdateMyDependentSchema,
@@ -36,9 +40,12 @@ import {
   calculateAgeInYears,
   extractBirthMonth,
   formatBrazilianZipCode,
+  formatPersonRelationshipLabel,
   isBirthDateNotInFuture,
   isLikelySamePersonName,
   normalizePersonNameForMatch,
+  normalizeRelationshipPair,
+  resolveRelationshipPerspective,
 } from './index';
 
 describe('UuidParamSchema', () => {
@@ -626,5 +633,126 @@ describe('people-members (V3) helpers and schemas', () => {
         birthdaysThisMonth: 4,
       }).birthdaysThisMonth,
     ).toBe(4);
+  });
+
+  it('normalizes kinship pairs, resolves inverse perspectives, and formats gendered labels', () => {
+    const SON = '550e8400-e29b-41d4-a716-446655440011';
+    const MOM = '550e8400-e29b-41d4-a716-446655440022';
+
+    const parentPair = normalizeRelationshipPair(SON, MOM, PersonRelationshipPerspective.PARENT);
+    expect(parentPair).toEqual({
+      sourcePersonId: MOM,
+      targetPersonId: SON,
+      type: PersonRelationshipType.PARENT,
+    });
+    expect(resolveRelationshipPerspective(SON, parentPair)).toBe(
+      PersonRelationshipPerspective.PARENT,
+    );
+    expect(resolveRelationshipPerspective(MOM, parentPair)).toBe(
+      PersonRelationshipPerspective.CHILD,
+    );
+
+    const childPair = normalizeRelationshipPair(MOM, SON, PersonRelationshipPerspective.CHILD);
+    expect(childPair).toEqual(parentPair);
+
+    const grandPair = normalizeRelationshipPair(
+      SON,
+      MOM,
+      PersonRelationshipPerspective.GRANDPARENT,
+    );
+    expect(resolveRelationshipPerspective(MOM, grandPair)).toBe(
+      PersonRelationshipPerspective.GRANDCHILD,
+    );
+    expect(normalizeRelationshipPair(MOM, SON, PersonRelationshipPerspective.GRANDCHILD)).toEqual(
+      grandPair,
+    );
+
+    const inLawPair = normalizeRelationshipPair(
+      SON,
+      MOM,
+      PersonRelationshipPerspective.PARENT_IN_LAW,
+    );
+    expect(resolveRelationshipPerspective(MOM, inLawPair)).toBe(
+      PersonRelationshipPerspective.CHILD_IN_LAW,
+    );
+    expect(normalizeRelationshipPair(MOM, SON, PersonRelationshipPerspective.CHILD_IN_LAW)).toEqual(
+      inLawPair,
+    );
+
+    const siblingAB = normalizeRelationshipPair(SON, MOM, PersonRelationshipPerspective.SIBLING);
+    const siblingBA = normalizeRelationshipPair(MOM, SON, PersonRelationshipPerspective.SIBLING);
+    expect(siblingAB).toEqual(siblingBA);
+    expect(resolveRelationshipPerspective(SON, siblingAB)).toBe(
+      PersonRelationshipPerspective.SIBLING,
+    );
+
+    const otherAB = normalizeRelationshipPair(
+      SON,
+      MOM,
+      PersonRelationshipPerspective.OTHER_RELATIVE,
+    );
+    const otherBA = normalizeRelationshipPair(
+      MOM,
+      SON,
+      PersonRelationshipPerspective.OTHER_RELATIVE,
+    );
+    expect(otherAB).toEqual(otherBA);
+    expect(resolveRelationshipPerspective(MOM, otherAB)).toBe(
+      PersonRelationshipPerspective.OTHER_RELATIVE,
+    );
+
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.PARENT, PersonGender.FEMALE),
+    ).toBe('Mãe');
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.PARENT, PersonGender.MALE),
+    ).toBe('Pai');
+    expect(formatPersonRelationshipLabel(PersonRelationshipPerspective.PARENT, null)).toBe(
+      'Pai / Mãe',
+    );
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.CHILD, PersonGender.FEMALE),
+    ).toBe('Filha');
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.CHILD, PersonGender.MALE),
+    ).toBe('Filho');
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.SIBLING, PersonGender.FEMALE),
+    ).toBe('Irmã');
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.GRANDPARENT, PersonGender.FEMALE),
+    ).toBe('Avó');
+    expect(
+      formatPersonRelationshipLabel(PersonRelationshipPerspective.GRANDCHILD, PersonGender.MALE),
+    ).toBe('Neto');
+    expect(
+      formatPersonRelationshipLabel(
+        PersonRelationshipPerspective.PARENT_IN_LAW,
+        PersonGender.FEMALE,
+      ),
+    ).toBe('Sogra');
+    expect(
+      formatPersonRelationshipLabel(
+        PersonRelationshipPerspective.CHILD_IN_LAW,
+        PersonGender.FEMALE,
+      ),
+    ).toBe('Nora');
+    expect(
+      formatPersonRelationshipLabel(
+        PersonRelationshipPerspective.OTHER_RELATIVE,
+        PersonGender.MALE,
+      ),
+    ).toBe('Outro parente');
+
+    expect(RelationshipCandidatesQuerySchema.safeParse({ search: 'ab' }).success).toBe(false);
+    expect(RelationshipCandidatesQuerySchema.parse({ search: '  mar  ' })).toEqual({
+      search: 'mar',
+    });
+    expect(
+      CreatePersonRelationshipSchema.safeParse({
+        relatedPersonId: MOM,
+        relation: PersonRelationshipPerspective.PARENT,
+      }).success,
+    ).toBe(true);
   });
 });

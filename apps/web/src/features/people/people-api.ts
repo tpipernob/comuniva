@@ -11,12 +11,16 @@ import {
   PersonFamilyDetailResponseSchema,
   PersonGuardianDtoSchema,
   PersonGuardiansResponseSchema,
+  PersonRelationshipDtoSchema,
+  PersonRelationshipsResponseSchema,
+  RelationshipCandidatesResponseSchema,
   type AddFamilyMemberInput,
   type CreateFamilyInput,
   type CreateMyDependentInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
+  type CreatePersonRelationshipInput,
   type FamilyDto,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
@@ -32,6 +36,9 @@ import {
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type PersonRelationshipDto,
+  type PersonRelationshipsResponseDto,
+  type RelationshipCandidatesResponseDto,
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
@@ -266,4 +273,46 @@ export function removeFamilyMember(
   personId: string,
 ): Promise<void> {
   return apiClient.delete(`/people/families/${familyId}/members/${personId}`);
+}
+
+export function listMyRelationships(apiClient: ApiClient): Promise<PersonRelationshipsResponseDto> {
+  return apiClient.get('/people/me/relationships', PersonRelationshipsResponseSchema);
+}
+
+export function searchMyRelationshipCandidates(
+  apiClient: ApiClient,
+  search: string,
+): Promise<RelationshipCandidatesResponseDto> {
+  const params = new URLSearchParams({ search: search.trim() });
+  return apiClient.get(
+    `/people/me/relationship-candidates?${params.toString()}`,
+    RelationshipCandidatesResponseSchema,
+  );
+}
+
+export function createMyRelationship(
+  apiClient: ApiClient,
+  input: CreatePersonRelationshipInput,
+): Promise<PersonRelationshipDto> {
+  return apiClient.post('/people/me/relationships', input, PersonRelationshipDtoSchema);
+}
+
+export function deleteMyRelationship(apiClient: ApiClient, relationshipId: string): Promise<void> {
+  return apiClient.delete(`/people/me/relationships/${relationshipId}`);
+}
+
+export function createPersonRelationship(
+  apiClient: ApiClient,
+  personId: string,
+  input: CreatePersonRelationshipInput,
+): Promise<PersonRelationshipDto> {
+  return apiClient.post(`/people/${personId}/relationships`, input, PersonRelationshipDtoSchema);
+}
+
+export function deletePersonRelationship(
+  apiClient: ApiClient,
+  personId: string,
+  relationshipId: string,
+): Promise<void> {
+  return apiClient.delete(`/people/${personId}/relationships/${relationshipId}`);
 }

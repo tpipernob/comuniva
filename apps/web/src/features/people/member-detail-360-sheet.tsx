@@ -27,6 +27,7 @@ import {
   formatGenderLabel,
   formatMaritalStatusLabel,
   formatMembershipStatusLabel,
+  formatPersonRelationshipLabel,
   formatRelationshipLabel,
   getPeopleErrorMessage,
 } from './people-helpers';
@@ -303,6 +304,24 @@ export function MemberDetail360Sheet({
                     {detail.dependents.map((link) => (
                       <li key={link.id} className="text-ink">
                         {link.dependent.fullName} · {formatRelationshipLabel(link.relationship)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {detail.relationships.length > 0 ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted">
+                    Parentescos (mesma casa ou outros lares)
+                  </p>
+                  <ul className="space-y-1 text-sm">
+                    {detail.relationships.map((rel) => (
+                      <li key={rel.id} className="flex flex-wrap items-center gap-2 text-ink">
+                        <span>{rel.relatedPerson.fullName}</span>
+                        <Badge variant="outline">
+                          {formatPersonRelationshipLabel(rel.relation, rel.relatedPerson.gender)}
+                        </Badge>
                       </li>
                     ))}
                   </ul>

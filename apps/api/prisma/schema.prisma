@@ -67,6 +67,16 @@ enum FamilyMemberRole {
   @@map("family_member_role")
 }
 
+enum PersonRelationshipType {
+  PARENT
+  SIBLING
+  GRANDPARENT
+  PARENT_IN_LAW
+  OTHER_RELATIVE
+
+  @@map("person_relationship_type")
+}
+
 model Church {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(120)
@@ -79,6 +89,7 @@ model Church {
   personGuardians                  PersonGuardian[]
   families                         Family[]
   familyMembers                    FamilyMember[]
+  personRelationships              PersonRelationship[]
   worshipFunctions                 WorshipFunction[]
   worshipTeamMembers               WorshipTeamMember[]
   worshipMemberSkills              WorshipMemberSkill[]
@@ -184,9 +195,11 @@ model Person {
   church             Church              @relation(fields: [churchId], references: [id], onDelete: Restrict)
   user               User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
   worshipTeamMembers WorshipTeamMember[]
-  guardianLinks      PersonGuardian[]    @relation("DependentGuardianLinks")
-  dependentLinks     PersonGuardian[]    @relation("GuardianDependentLinks")
-  familyMembership   FamilyMember?
+  guardianLinks         PersonGuardian[]     @relation("DependentGuardianLinks")
+  dependentLinks        PersonGuardian[]     @relation("GuardianDependentLinks")
+  relationshipsAsSource PersonRelationship[] @relation("RelationshipSource")
+  relationshipsAsTarget PersonRelationship[] @relation("RelationshipTarget")
+  familyMembership      FamilyMember?
   kidsTeamMembers    KidsTeamMember[]
   kidsChildProfiles  KidsChildProfile[]
   kidsCheckinsChild  KidsCheckin[]       @relation("KidsCheckinChild")
@@ -261,6 +274,27 @@ model FamilyMember {
   @@index([churchId, familyId])
   @@index([familyId])
   @@map("family_members")
+}
+
+model PersonRelationship {
+  id             String                 @id @default(uuid()) @db.Uuid
+  churchId       String                 @map("church_id") @db.Uuid
+  sourcePersonId String                 @map("source_person_id") @db.Uuid
+  targetPersonId String                 @map("target_person_id") @db.Uuid
+  type           PersonRelationshipType
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church       Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  sourcePerson Person @relation("RelationshipSource", fields: [sourcePersonId], references: [id], onDelete: Cascade)
+  targetPerson Person @relation("RelationshipTarget", fields: [targetPersonId], references: [id], onDelete: Cascade)
+
+  @@unique([churchId, sourcePersonId, targetPersonId])
+  @@index([churchId, sourcePersonId])
+  @@index([churchId, targetPersonId])
+  @@index([sourcePersonId])
+  @@index([targetPersonId])
+  @@map("person_relationships")
 }
 
 enum WorshipFunctionCategory {

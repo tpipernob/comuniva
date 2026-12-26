@@ -18,10 +18,12 @@ import {
   CreateMyDependentSchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
+  CreatePersonRelationshipSchema,
   CreatePersonSchema,
   LinkableUsersQuerySchema,
   ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
+  RelationshipCandidatesQuerySchema,
   UpdateFamilyMemberSchema,
   UpdateFamilySchema,
   UpdateMyDependentSchema,
@@ -35,6 +37,7 @@ import {
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
+  type CreatePersonRelationshipInput,
   type FamilyDto,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
@@ -49,6 +52,10 @@ import {
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type PersonRelationshipDto,
+  type PersonRelationshipsResponseDto,
+  type RelationshipCandidatesQuery,
+  type RelationshipCandidatesResponseDto,
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
@@ -153,6 +160,61 @@ export class PeopleController {
     @Body(new ZodValidationPipe(UpdateMyDependentSchema)) input: UpdateMyDependentInput,
   ): Promise<MyDependentDto> {
     return this.peopleService.updateMyDependent(actor, dependentId, input);
+  }
+
+  @Get('me/relationships')
+  @ApiOperation({ summary: 'Lista os parentescos do próprio usuário (com inverso automático)' })
+  @ApiResponse({ status: 200, description: 'Parentescos listados com sucesso' })
+  @ApiResponse({ status: 403, description: 'Cadastro de pessoa inativo' })
+  async listMyRelationships(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<PersonRelationshipsResponseDto> {
+    return this.peopleService.listMyRelationships(actor);
+  }
+
+  @Get('me/relationship-candidates')
+  @ApiOperation({
+    summary: 'Busca mínima de pessoas ativas da igreja para vincular parentesco (mín. 3 letras)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista mínima (apenas id, fullName e displayName)',
+  })
+  @ApiResponse({ status: 403, description: 'Cadastro de pessoa inativo' })
+  @ApiResponse({ status: 422, description: 'Termo de busca com menos de 3 caracteres' })
+  async searchMyRelationshipCandidates(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Query(new ZodValidationPipe(RelationshipCandidatesQuerySchema))
+    query: RelationshipCandidatesQuery,
+  ): Promise<RelationshipCandidatesResponseDto> {
+    return this.peopleService.searchMyRelationshipCandidates(actor, query);
+  }
+
+  @Post('me/relationships')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Cria vínculo de parentesco imediato para o próprio usuário' })
+  @ApiResponse({ status: 201, description: 'Parentesco adicionado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Pessoa não encontrada nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Vínculo já existente entre estas pessoas' })
+  @ApiResponse({ status: 422, description: 'Auto-vínculo ou dados inválidos' })
+  async createMyRelationship(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreatePersonRelationshipSchema))
+    input: CreatePersonRelationshipInput,
+  ): Promise<PersonRelationshipDto> {
+    return this.peopleService.createMyRelationship(actor, input);
+  }
+
+  @Delete('me/relationships/:relationshipId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove vínculo de parentesco em que o ator é uma das pontas' })
+  @ApiResponse({ status: 204, description: 'Parentesco removido com sucesso' })
+  @ApiResponse({ status: 404, description: 'Vínculo não encontrado' })
+  async deleteMyRelationship(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('relationshipId', new ZodValidationPipe(UuidParamSchema)) relationshipId: string,
+  ): Promise<void> {
+    return this.peopleService.deleteMyRelationship(actor, relationshipId);
   }
 
   @Get('linkable-users')
@@ -402,6 +464,41 @@ export class PeopleController {
     @Param('linkId', new ZodValidationPipe(UuidParamSchema)) linkId: string,
   ): Promise<void> {
     return this.peopleService.unlinkGuardian(churchId, id, linkId);
+  }
+
+  @Post(':id/relationships')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Cria vínculo de parentesco para uma pessoa da igreja (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 201, description: 'Parentesco criado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Pessoa não encontrada nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Vínculo já existente entre estas pessoas' })
+  @ApiResponse({ status: 422, description: 'Auto-vínculo ou dados inválidos' })
+  async createPersonRelationship(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Body(new ZodValidationPipe(CreatePersonRelationshipSchema))
+    input: CreatePersonRelationshipInput,
+  ): Promise<PersonRelationshipDto> {
+    return this.peopleService.createPersonRelationship(churchId, id, input);
+  }
+
+  @Delete(':id/relationships/:relationshipId')
+  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove vínculo de parentesco de uma pessoa da igreja (ADMIN ou LEADER)',
+  })
+  @ApiResponse({ status: 204, description: 'Parentesco removido com sucesso' })
+  @ApiResponse({ status: 404, description: 'Vínculo não encontrado nesta igreja' })
+  async deletePersonRelationship(
+    @ChurchId() churchId: string,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Param('relationshipId', new ZodValidationPipe(UuidParamSchema)) relationshipId: string,
+  ): Promise<void> {
+    return this.peopleService.deletePersonRelationship(churchId, id, relationshipId);
   }
 
   @Get(':id')

@@ -159,6 +159,12 @@ function createPrismaMock() {
       update: jest.fn(),
       deleteMany: jest.fn(),
     },
+    personRelationship: {
+      findMany: jest.fn(),
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      delete: jest.fn(),
+    },
     family: {
       findMany: jest.fn(),
       count: jest.fn(),
@@ -1251,11 +1257,13 @@ describe('PeopleService', () => {
         members: [{ ...makeFamilyMember({ personId: p1.id }), person: p1 }],
       });
       prisma.personGuardian.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      prisma.personRelationship.findMany.mockResolvedValueOnce([]);
 
       const detail = await service.getPersonFamily(CHURCH_ID, p1.id);
       expect(detail.family?.name).toBe('Família Silva');
       expect(detail.guardians).toEqual([]);
       expect(detail.dependents).toEqual([]);
+      expect(detail.relationships).toEqual([]);
 
       // Empty personIds short-circuit on listPeopleForOverview
       const emptyOverview = await service.listPeopleForOverview(CHURCH_ID, {

@@ -48,6 +48,7 @@ describe('MembersOverviewController', () => {
       family: null,
       guardians: [],
       dependents: [],
+      relationships: [],
       ministries: [],
     });
 

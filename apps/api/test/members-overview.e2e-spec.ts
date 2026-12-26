@@ -549,6 +549,10 @@ class InMemoryOverviewPrismaService {
     findMany: async () => [],
   };
 
+  personRelationship = {
+    findMany: async () => [],
+  };
+
   worshipTeamMember = {
     findMany: async ({
       where,
