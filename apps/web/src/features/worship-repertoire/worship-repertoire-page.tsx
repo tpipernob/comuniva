@@ -82,6 +82,9 @@ export function WorshipRepertoirePage() {
   const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [catalogTagId, setCatalogTagId] = useState('');
   const [catalogActiveFilter, setCatalogActiveFilter] = useState<'true' | 'false' | 'all'>('true');
+  const [catalogChartFilter, setCatalogChartFilter] = useState<
+    'all' | 'with-chart' | 'without-chart'
+  >('all');
 
   // Modals / Sheets
   const [songEditorOpen, setSongEditorOpen] = useState(false);
@@ -283,6 +286,13 @@ export function WorshipRepertoirePage() {
   const tags = tagsQuery.data?.data ?? [];
   const activeSongs = activeSongsQuery.data?.data ?? [];
   const catalogSongs = catalogSongsQuery.data?.data ?? [];
+  const migratedCount = catalogSongs.filter((song) => song.hasChordChart).length;
+  const filteredCatalogSongs =
+    catalogChartFilter === 'with-chart'
+      ? catalogSongs.filter((song) => song.hasChordChart)
+      : catalogChartFilter === 'without-chart'
+        ? catalogSongs.filter((song) => !song.hasChordChart)
+        : catalogSongs;
   const detail = serviceDetailQuery.data ?? null;
 
   return (
@@ -450,6 +460,13 @@ export function WorshipRepertoirePage() {
                         </div>
 
                         <div className="flex flex-wrap gap-2">
+                          <Link
+                            to={`/worship/repertoire/services/${detail.serviceId}/charts`}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-muted"
+                          >
+                            <Music className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                            <span>Cifras / Palco</span>
+                          </Link>
                           <Button
                             variant="outline"
                             size="sm"
@@ -523,6 +540,17 @@ export function WorshipRepertoirePage() {
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-1">
+                                  <Link
+                                    to={`/worship/repertoire/songs/${item.songId}/chart${
+                                      item.musicalKey
+                                        ? `?key=${encodeURIComponent(item.musicalKey)}`
+                                        : ''
+                                    }`}
+                                    className="inline-flex h-8 items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2.5 text-xs font-medium text-primary hover:bg-primary/10"
+                                  >
+                                    <Music className="h-3 w-3" aria-hidden="true" />
+                                    <span>{item.hasChordChart ? 'Ver cifra' : 'Criar cifra'}</span>
+                                  </Link>
                                   {item.chordChartUrl ? (
                                     <a
                                       href={item.chordChartUrl}
@@ -715,15 +743,41 @@ export function WorshipRepertoirePage() {
                   </div>
                 ) : null}
 
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        ['all', 'Qualquer cifra'],
+                        ['with-chart', 'Com cifra própria'],
+                        ['without-chart', 'Sem cifra própria'],
+                      ] as const
+                    ).map(([value, label]) => (
+                      <Button
+                        key={value}
+                        size="sm"
+                        variant={catalogChartFilter === value ? 'secondary' : 'outline'}
+                        onClick={() => setCatalogChartFilter(value)}
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                  {catalogSongs.length > 0 ? (
+                    <Badge variant="outline">
+                      {migratedCount} de {catalogSongs.length} com cifra própria
+                    </Badge>
+                  ) : null}
+                </div>
+
                 {catalogSongsQuery.isLoading ? (
                   <p className="py-6 text-center text-sm text-muted">Carregando músicas...</p>
-                ) : catalogSongs.length === 0 ? (
+                ) : filteredCatalogSongs.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted">
                     Nenhuma música encontrada com os filtros atuais.
                   </p>
                 ) : (
                   <div className="flex flex-col gap-3">
-                    {catalogSongs.map((song) => {
+                    {filteredCatalogSongs.map((song) => {
                       const canEditSong = canAuthorCatalog && (canManage || song.isActive);
                       return (
                         <div
@@ -769,6 +823,13 @@ export function WorshipRepertoirePage() {
                                   <ExternalLink className="h-3 w-3" aria-hidden="true" />
                                 </a>
                               ) : null}
+                              <Link
+                                to={`/worship/repertoire/songs/${song.id}/chart`}
+                                className="inline-flex h-8 items-center gap-1 rounded-md border border-primary/30 bg-primary/5 px-2.5 text-xs font-medium text-primary hover:bg-primary/10"
+                              >
+                                <Music className="h-3 w-3" aria-hidden="true" />
+                                <span>{song.hasChordChart ? 'Ver cifra' : 'Criar cifra'}</span>
+                              </Link>
                               <Button
                                 variant="outline"
                                 size="sm"

@@ -1,0 +1,121 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ServiceChartsPage } from './service-charts-page';
+
+const mockApi = vi.hoisted(() => ({
+  getServiceCharts: vi.fn(),
+}));
+
+vi.mock('./worship-chord-editor-api', () => ({
+  worshipChordEditorApi: mockApi,
+  createWorshipChordEditorApi: () => mockApi,
+}));
+
+function renderPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={['/worship/repertoire/services/svc-1/charts']}>
+        <Routes>
+          <Route
+            path="/worship/repertoire/services/:serviceId/charts"
+            element={<ServiceChartsPage />}
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('ServiceChartsPage', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage?.clear();
+  });
+
+  it('auto-transposes songs to service keys and navigates in Stage Mode', async () => {
+    const user = userEvent.setup();
+    mockApi.getServiceCharts.mockResolvedValueOnce({
+      serviceId: 'svc-1',
+      title: 'Culto Domingo Noite',
+      serviceDate: '2026-12-27',
+      startTime: '19:00',
+      scheduleStatus: 'PUBLISHED',
+      ministers: [{ teamMemberId: 'tm-1', personId: 'p-1', memberName: 'Ana Paula' }],
+      items: [
+        {
+          itemId: 'i-1',
+          songId: 's-1',
+          position: 1,
+          title: 'A Casa É Sua',
+          artist: 'Casa Worship',
+          musicalKey: 'A',
+          notes: 'Começar suave',
+          chart: {
+            id: 'c-1',
+            churchId: 'ch-1',
+            songId: 's-1',
+            contentChordPro: '[G]Essa casa é sua',
+            originalKey: 'G',
+            bpm: 72,
+            timeSignature: '4/4',
+            capo: 0,
+            sourceUrl: null,
+            version: 1,
+            updatedByUserId: 'u-1',
+            updatedByName: 'Membro',
+            createdAt: '2026-12-26T12:00:00.000Z',
+            updatedAt: '2026-12-26T12:00:00.000Z',
+          },
+        },
+        {
+          itemId: 'i-2',
+          songId: 's-2',
+          position: 2,
+          title: 'Santo Pra Sempre',
+          artist: null,
+          musicalKey: 'C',
+          notes: null,
+          chart: {
+            id: 'c-2',
+            churchId: 'ch-1',
+            songId: 's-2',
+            contentChordPro: '[C]Santo é o Senhor',
+            originalKey: 'C',
+            bpm: 70,
+            timeSignature: '4/4',
+            capo: 0,
+            sourceUrl: null,
+            version: 1,
+            updatedByUserId: 'u-1',
+            updatedByName: 'Membro',
+            createdAt: '2026-12-26T12:00:00.000Z',
+            updatedAt: '2026-12-26T12:00:00.000Z',
+          },
+        },
+      ],
+    });
+
+    renderPage();
+
+    expect(await screen.findByText('Culto Domingo Noite')).toBeInTheDocument();
+    // Auto-transposed chord from G to A for item 1
+    expect(screen.getAllByText('A').length).toBeGreaterThan(0);
+
+    // Enter Stage Mode
+    await user.click(screen.getByRole('button', { name: 'Modo Palco' }));
+    expect(screen.getByRole('dialog', { name: 'Modo Palco' })).toBeInTheDocument();
+    expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    // Navigate to next song
+    await user.click(screen.getByRole('button', { name: 'Próxima' }));
+    const stageDialog = screen.getByRole('dialog', { name: 'Modo Palco' });
+    expect(within(stageDialog).getByText('2 / 2')).toBeInTheDocument();
+    expect(within(stageDialog).getByText('2. Santo Pra Sempre')).toBeInTheDocument();
+  });
+});

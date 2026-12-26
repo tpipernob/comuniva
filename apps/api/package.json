@@ -26,6 +26,7 @@
     "@nestjs/platform-express": "^11.0.12",
     "@nestjs/swagger": "^11.1.0",
     "@prisma/client": "^6.6.0",
+    "cheerio": "^1.2.0",
     "compression": "^1.8.2",
     "helmet": "^8.1.0",
     "jose": "^5.10.0",

@@ -34,6 +34,16 @@ const WorshipRepertoirePage = lazy(() =>
     default: m.WorshipRepertoirePage,
   })),
 );
+const SongChartPage = lazy(() =>
+  import('@/features/worship-chord-editor/song-chart-page').then((m) => ({
+    default: m.SongChartPage,
+  })),
+);
+const ServiceChartsPage = lazy(() =>
+  import('@/features/worship-chord-editor/service-charts-page').then((m) => ({
+    default: m.ServiceChartsPage,
+  })),
+);
 const KidsPage = lazy(() =>
   import('@/features/kids/kids-page').then((m) => ({ default: m.KidsPage })),
 );
@@ -71,6 +81,11 @@ export function AppRoutes() {
           <Route path="/me" element={<Navigate to="/worship/team" replace />} />
           <Route path="/worship/schedules" element={<WorshipSchedulingPage />} />
           <Route path="/worship/repertoire" element={<WorshipRepertoirePage />} />
+          <Route path="/worship/repertoire/songs/:songId/chart" element={<SongChartPage />} />
+          <Route
+            path="/worship/repertoire/services/:serviceId/charts"
+            element={<ServiceChartsPage />}
+          />
           <Route path="/kids" element={<KidsPage />} />
           <Route path="/kids/alerts" element={<KidsAlertsPage />} />
           <Route path="/users" element={<UsersPage />} />

@@ -5,6 +5,8 @@ export * from './kids-checkin';
 export * from './members-overview';
 export * from './pagination';
 export * from './people';
+export * from './worship-chord-editor';
+export * from './worship-chord-engine';
 export * from './worship-repertoire';
 export * from './worship-scheduling';
 export * from './worship-team';

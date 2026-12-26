@@ -1,0 +1,254 @@
+import { ArrowLeft, Download, Maximize2, Music2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { cn } from '@/lib/cn';
+import { ChartViewer } from './chart-viewer';
+import { exportServiceChartsPdf } from './pdf-exporter';
+import {
+  loadChartPreferences,
+  saveChartPreferences,
+  type ChartReadingPreferences,
+} from './preferences';
+import { StageModeView } from './stage-mode-view';
+import { useServiceChartsQuery } from './worship-chord-editor-hooks';
+
+export function ServiceChartsPage() {
+  const { serviceId } = useParams<{ serviceId: string }>();
+  const serviceQuery = useServiceChartsQuery(serviceId);
+  const [prefs, setPrefs] = useState<ChartReadingPreferences>(() => loadChartPreferences());
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [stageModeOpen, setStageModeOpen] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+
+  useEffect(() => {
+    saveChartPreferences(prefs);
+  }, [prefs]);
+
+  const updatePref = <K extends keyof ChartReadingPreferences>(
+    key: K,
+    value: ChartReadingPreferences[K],
+  ) => {
+    setPrefs((prev) => ({ ...prev, [key]: value }));
+  };
+
+  if (serviceQuery.isLoading) {
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-5xl items-center justify-center p-6 text-sm text-muted">
+        Carregando cifras do culto...
+      </div>
+    );
+  }
+
+  if (serviceQuery.isError || !serviceQuery.data) {
+    return (
+      <div className="mx-auto flex min-h-dvh max-w-3xl flex-col gap-4 p-6">
+        <Link
+          to="/worship/repertoire"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <span>Voltar ao Repertório</span>
+        </Link>
+        <Alert variant="danger">
+          {serviceQuery.error instanceof Error
+            ? serviceQuery.error.message
+            : 'Não foi possível carregar as cifras deste culto.'}
+        </Alert>
+      </div>
+    );
+  }
+
+  const service = serviceQuery.data;
+  const activeItem = service.items[activeIndex] ?? service.items[0] ?? null;
+  const stageItems = service.items
+    .filter((item) => item.chart !== null)
+    .map((item) => ({
+      id: item.songId,
+      title: `${item.position}. ${item.title}`,
+      artist: item.artist,
+      contentChordPro: item.chart!.contentChordPro,
+      originalKey: item.chart!.originalKey,
+      targetKey: item.musicalKey ?? item.chart!.originalKey,
+      capo: item.chart!.capo,
+    }));
+
+  const stageInitialIndex = activeItem
+    ? Math.max(
+        0,
+        stageItems.findIndex((s) => s.id === activeItem.songId),
+      )
+    : 0;
+
+  async function handleExportBooklet() {
+    setIsExportingPdf(true);
+    try {
+      await exportServiceChartsPdf({
+        service,
+        viewMode: prefs.viewMode,
+        columns: prefs.columns,
+        accidental: prefs.accidental,
+        showTabs: prefs.showTabs,
+      });
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }
+
+  return (
+    <div className="min-h-dvh bg-bg pb-12">
+      <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              to="/worship/repertoire"
+              aria-label="Voltar ao Repertório"
+              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-border bg-bg text-ink hover:bg-surface-muted"
+            >
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            </Link>
+            <div className="min-w-0">
+              <h1 className="truncate text-base font-semibold text-ink">{service.title}</h1>
+              <p className="text-xs text-muted">
+                {service.serviceDate} · {service.startTime}
+                {service.ministers.length > 0
+                  ? ` · ${service.ministers.map((m) => m.memberName).join(', ')}`
+                  : ''}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isExportingPdf || service.items.length === 0}
+              onClick={() => {
+                void handleExportBooklet();
+              }}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF do culto'}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={stageItems.length === 0}
+              onClick={() => setStageModeOpen(true)}
+            >
+              <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Modo Palco</span>
+            </Button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto flex max-w-6xl flex-col gap-4 px-4 pt-5">
+        {service.items.length === 0 ? (
+          <Alert>Nenhuma música adicionada ao repertório deste culto ainda.</Alert>
+        ) : (
+          <>
+            {/* Clickable Setlist Index */}
+            <nav
+              aria-label="Ordem das músicas do culto"
+              className="flex gap-2 overflow-x-auto pb-1"
+            >
+              {service.items.map((item, idx) => {
+                const isActive = idx === activeIndex;
+                return (
+                  <button
+                    key={item.itemId}
+                    type="button"
+                    onClick={() => setActiveIndex(idx)}
+                    className={cn(
+                      'flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition-colors',
+                      isActive
+                        ? 'border-primary bg-primary text-primary-fg'
+                        : 'border-border bg-surface text-ink hover:border-primary',
+                    )}
+                  >
+                    <span className="font-semibold">
+                      {item.position}. {item.title}
+                    </span>
+                    <Badge
+                      variant={isActive ? 'secondary' : 'outline'}
+                      className={isActive ? 'bg-primary-fg/20 text-primary-fg' : undefined}
+                    >
+                      {item.musicalKey ?? item.chart?.originalKey ?? '—'}
+                    </Badge>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {activeItem ? (
+              activeItem.chart ? (
+                <div className="flex flex-col gap-3">
+                  {activeItem.notes ? (
+                    <Alert>
+                      <span className="text-xs">
+                        <strong>Obs. do culto:</strong> {activeItem.notes}
+                      </span>
+                    </Alert>
+                  ) : null}
+                  <ChartViewer
+                    contentChordPro={activeItem.chart.contentChordPro}
+                    originalKey={activeItem.chart.originalKey}
+                    targetKey={activeItem.musicalKey ?? activeItem.chart.originalKey}
+                    capo={activeItem.chart.capo}
+                    viewMode={prefs.viewMode}
+                    onViewModeChange={(mode) => updatePref('viewMode', mode)}
+                    columns={prefs.columns}
+                    onColumnsChange={(cols) => updatePref('columns', cols)}
+                    fontSize={prefs.fontSize}
+                    onFontSizeChange={(size) => updatePref('fontSize', size)}
+                    accidental={prefs.accidental}
+                    onAccidentalChange={(pref) => updatePref('accidental', pref)}
+                    showTabs={prefs.showTabs}
+                    onShowTabsChange={(show) => updatePref('showTabs', show)}
+                  />
+                </div>
+              ) : (
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-border bg-surface p-10 text-center">
+                  <Music2 className="h-8 w-8 text-muted" aria-hidden="true" />
+                  <p className="text-sm font-medium text-ink">
+                    “{activeItem.title}” ainda não possui cifra cadastrada.
+                  </p>
+                  <Link
+                    to={`/worship/repertoire/songs/${activeItem.songId}/chart${
+                      activeItem.musicalKey
+                        ? `?key=${encodeURIComponent(activeItem.musicalKey)}`
+                        : ''
+                    }`}
+                    className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-fg hover:opacity-90"
+                  >
+                    Criar cifra desta música
+                  </Link>
+                </div>
+              )
+            ) : null}
+          </>
+        )}
+      </main>
+
+      {stageModeOpen && stageItems.length > 0 ? (
+        <StageModeView
+          items={stageItems}
+          initialIndex={stageInitialIndex}
+          viewMode={prefs.viewMode}
+          columns={prefs.columns}
+          fontSize={Math.max(16, prefs.fontSize)}
+          accidental={prefs.accidental}
+          showTabs={prefs.showTabs}
+          autoScrollSpeed={prefs.autoScrollSpeed}
+          onFontSizeChange={(size) => updatePref('fontSize', size)}
+          onAutoScrollSpeedChange={(speed) => updatePref('autoScrollSpeed', speed)}
+          onClose={() => setStageModeOpen(false)}
+        />
+      ) : null}
+    </div>
+  );
+}

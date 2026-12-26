@@ -1,6 +1,6 @@
 # Capability Map: Comuniva — V1 (Louvor), V2 (Infantil + Holyrics) & V3 (Membros e Famílias)
 
-Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20) · V3 Aprovada (2026-12-25)  
+Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20) · V3 Aprovada (2026-12-25) · V4 Aprovada (2026-12-26)  
 Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Pager V1](../docs/ideas/comuniva-v1-louvor.md) · [Intenção V2](../docs/intent/comuniva-v2-kids-holyrics.md) · [Intenção V3](../docs/intent/comuniva-v3-members.md)
 
 ## Módulos da V1 (Ministério de Louvor — Concluída)
@@ -29,12 +29,19 @@ Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Page
 | `people-members` _(delta em `people`)_ | Evolução aditiva de `people`: situação na igreja (`VISITOR`/`ATTENDEE`/`MEMBER`, sincronizada com `affiliation`), estado civil, batismo (`isBaptized`/`baptismDate`), data de entrada, endereço estruturado (com ViaCEP), contato de emergência, núcleo familiar completo (`families` + `family_members` com cônjuge e agrupamento familiar integrado a `person_guardians`), edição híbrida em `/profile` e `/people`, e filtros combináveis (incluindo aniversariantes do mês) _(concluído)_ | `people`                                                   | [SPEC-people-members.md](./SPEC-people-members.md)     |
 | `members-overview`                     | Camada transversal de leitura 360º e relatórios operacionais acima dos ministérios (sem ciclo em `people`): ficha consolidada do membro (dados pessoais + família + participação em `worship-team` e `kids-checkin`), resumo numérico da membresia, filtro por ministério (incluindo "sem ministério") e exportação simples (CSV filtrado + cópia de aniversariantes/listas para WhatsApp) _(concluído)_                                                                                      | `people`, `people-members`, `worship-team`, `kids-checkin` | [SPEC-members-overview.md](./SPEC-members-overview.md) |
 
+## Módulo V4 (Criador e Editor de Cifras — Implementado)
+
+| Module id              | Responsabilidade                                                                                                                                                                                                                                                                                      | Depende de           | Especificação                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------- |
+| `worship-chord-editor` | Criador e editor próprio de cifras em ChordPro (`chord-symbol` MIT), edição híbrida (Cifra Club ↔ ChordPro), importação (URL com SSRF guard + Colar Inteligente + arquivo), 4 modos de leitura (incl. Modo Palco), histórico de 10 revisões com trava otimista e exportação PDF lazy-loaded (`jspdf`) | `worship-repertoire` | [SPEC-worship-chord-editor.md](./SPEC-worship-chord-editor.md) |
+
 ## Ordem de Construção
 
 ```text
 V1: identity → people → worship-team → worship-scheduling → worship-repertoire
 V2: people → people-family (delta) → kids-checkin → holyrics-bridge
 V3: people → people-members (delta) → members-overview (consome também fachadas read-only de worship-team e kids-checkin)
+V4: worship-repertoire → worship-chord-editor
 ```
 
 ## Regras de Fronteira
@@ -49,6 +56,5 @@ V3: people → people-members (delta) → members-overview (consome também fach
 - `finance` — Gestão financeira da igreja (dízimos, ofertas, despesas, auditoria e prestação de contas), em módulo independente.
 - `small-groups-discipleship` — Gestão de grupos caseiros/células e trilho de discipulado (quando virar necessidade operacional).
 - `other-ministries` — Generalização do motor de escalas para outros ministérios além do louvor (incluindo escala de voluntários do infantil).
-- `chord-editor` — Editor/transpositor próprio de cifras caso links externos deixem de atender.
 - `mobile-app` — Aplicativos nativos iOS/Android em `apps/mobile` consumindo `/api/v1`.
 - `multi-tenant-saas` — Onboarding de múltiplas igrejas, seletor de igreja na UI e cobrança.

@@ -10,6 +10,8 @@ export default defineConfig({
     'src/worship-team.ts',
     'src/worship-scheduling.ts',
     'src/worship-repertoire.ts',
+    'src/worship-chord-editor.ts',
+    'src/worship-chord-engine.ts',
     'src/kids-checkin.ts',
     'src/holyrics-bridge.ts',
     'src/members-overview.ts',

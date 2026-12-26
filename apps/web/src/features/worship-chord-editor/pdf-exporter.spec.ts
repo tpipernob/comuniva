@@ -1,0 +1,101 @@
+import { describe, expect, it, vi } from 'vitest';
+import { exportServiceChartsPdf, exportSongChartPdf } from './pdf-exporter';
+
+const mockSave = vi.fn();
+const mockAddPage = vi.fn();
+const mockText = vi.fn();
+const mockLine = vi.fn();
+
+vi.mock('jspdf', () => ({
+  jsPDF: class MockJsPdf {
+    internal = {
+      pageSize: {
+        getWidth: () => 210,
+        getHeight: () => 297,
+      },
+    };
+    setFont = vi.fn();
+    setFontSize = vi.fn();
+    setTextColor = vi.fn();
+    setDrawColor = vi.fn();
+    splitTextToSize = (text: string) => text.split('\n');
+    text = mockText;
+    line = mockLine;
+    addPage = mockAddPage;
+    save = mockSave;
+  },
+}));
+
+describe('pdf-exporter', () => {
+  it('exports a single song PDF with sanitized filename', async () => {
+    mockSave.mockClear();
+    const filename = await exportSongChartPdf({
+      title: 'A Casa É Sua',
+      artist: 'Casa Worship',
+      contentChordPro: '[Refrão]\n[G]Essa casa é [D/F#]sua casa',
+      originalKey: 'G',
+      targetKey: 'A',
+      capo: 2,
+      bpm: 72,
+      timeSignature: '4/4',
+      viewMode: 'full',
+      columns: 2,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    expect(filename).toBe('a-casa-e-sua-a.pdf');
+    expect(mockSave).toHaveBeenCalledWith('a-casa-e-sua-a.pdf');
+  });
+
+  it('exports a service booklet PDF with index page and 1 page per song', async () => {
+    mockSave.mockClear();
+    mockAddPage.mockClear();
+
+    const filename = await exportServiceChartsPdf({
+      service: {
+        serviceId: 'svc-1',
+        title: 'Culto Domingo',
+        serviceDate: '2026-12-27',
+        startTime: '19:00',
+        scheduleStatus: 'PUBLISHED',
+        ministers: [{ teamMemberId: 'tm-1', personId: 'p-1', memberName: 'Ana Paula' }],
+        items: [
+          {
+            itemId: 'i-1',
+            songId: 's-1',
+            position: 1,
+            title: 'Música 1',
+            artist: null,
+            musicalKey: 'A',
+            notes: null,
+            chart: {
+              id: 'c-1',
+              churchId: 'ch-1',
+              songId: 's-1',
+              contentChordPro: '[G]Teste',
+              originalKey: 'G',
+              bpm: null,
+              timeSignature: null,
+              capo: 0,
+              sourceUrl: null,
+              version: 1,
+              updatedByUserId: null,
+              updatedByName: null,
+              createdAt: '2026-12-26T12:00:00.000Z',
+              updatedAt: '2026-12-26T12:00:00.000Z',
+            },
+          },
+        ],
+      },
+      viewMode: 'compact',
+      columns: 1,
+      accidental: 'sharp',
+      showTabs: false,
+    });
+
+    expect(filename).toBe('repertorio-2026-12-27-culto-domingo.pdf');
+    expect(mockAddPage).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledWith('repertorio-2026-12-27-culto-domingo.pdf');
+  });
+});

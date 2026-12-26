@@ -11,6 +11,7 @@ import { IdentityModule } from './modules/identity/identity.module';
 import { KidsCheckinModule } from './modules/kids-checkin/kids-checkin.module';
 import { MembersOverviewModule } from './modules/members-overview/members-overview.module';
 import { PeopleModule } from './modules/people/people.module';
+import { WorshipChordEditorModule } from './modules/worship-chord-editor/worship-chord-editor.module';
 import { WorshipRepertoireModule } from './modules/worship-repertoire/worship-repertoire.module';
 import { WorshipSchedulingModule } from './modules/worship-scheduling/worship-scheduling.module';
 import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
@@ -29,6 +30,7 @@ import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
     WorshipTeamModule,
     WorshipSchedulingModule,
     WorshipRepertoireModule,
+    WorshipChordEditorModule,
     MembersOverviewModule,
   ],
   providers: [

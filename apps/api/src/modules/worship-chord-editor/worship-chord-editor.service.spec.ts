@@ -1,0 +1,331 @@
+import { HttpStatus } from '@nestjs/common';
+import { ChurchRole, WorshipScheduleStatus, WorshipTeamRole } from '@comuniva/shared';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import type { PrismaService } from '../../common/database/prisma.service';
+import type { WorshipSchedulingService } from '../worship-scheduling/worship-scheduling.service';
+import type { WorshipTeamService } from '../worship-team/worship-team.service';
+import type { UrlImporterService } from './url-importer.service';
+import { WorshipChordEditorService } from './worship-chord-editor.service';
+
+const CHURCH_ID = '11111111-1111-4111-8111-111111111111';
+const SONG_ID = '22222222-2222-4222-8222-222222222222';
+const CHART_ID = '33333333-3333-4333-8333-333333333333';
+const REVISION_ID = '44444444-4444-4444-8444-444444444444';
+const SERVICE_ID = '55555555-5555-4555-8555-555555555555';
+const USER_ID = '66666666-6666-4666-8666-666666666666';
+
+const MEMBER_ACTOR: AuthenticatedContext = {
+  userId: USER_ID,
+  authUserId: 'auth-1',
+  email: 'member@example.com',
+  churchId: CHURCH_ID,
+  role: ChurchRole.MEMBER,
+  userProfile: { name: 'Membro Louvor', avatarUrl: null },
+};
+
+function createMocks() {
+  const tx = {
+    worshipSong: {
+      findFirst: jest.fn(),
+      update: jest.fn(),
+    },
+    worshipSongChart: {
+      upsert: jest.fn(),
+      update: jest.fn(),
+    },
+    worshipSongChartRevision: {
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      deleteMany: jest.fn(),
+    },
+  };
+
+  const prisma = {
+    worshipSong: {
+      findFirst: jest.fn(),
+    },
+    worshipSongChartRevision: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    worshipServiceRepertoireItem: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    $transaction: jest.fn(async (cb: (client: typeof tx) => Promise<unknown>) => cb(tx)),
+  };
+
+  const worshipTeamService = {
+    resolveActorAccess: jest.fn().mockResolvedValue({
+      personId: 'p1',
+      teamMemberId: 'tm1',
+      teamRole: WorshipTeamRole.MEMBER,
+      isTeamMemberActive: true,
+      canManageWorshipTeam: false,
+      canViewWorshipTeam: true,
+    }),
+  };
+
+  const worshipSchedulingService = {
+    findServiceForRepertoire: jest.fn(),
+  };
+
+  const urlImporterService = {
+    importFromUrl: jest.fn(),
+  };
+
+  const service = new WorshipChordEditorService(
+    prisma as unknown as PrismaService,
+    worshipTeamService as unknown as WorshipTeamService,
+    worshipSchedulingService as unknown as WorshipSchedulingService,
+    urlImporterService as unknown as UrlImporterService,
+  );
+
+  return { service, tx, prisma, worshipTeamService, worshipSchedulingService, urlImporterService };
+}
+
+describe('WorshipChordEditorService', () => {
+  it('blocks users outside worship team with 403', async () => {
+    const { service, worshipTeamService } = createMocks();
+    worshipTeamService.resolveActorAccess.mockResolvedValueOnce({
+      personId: null,
+      teamMemberId: null,
+      teamRole: null,
+      isTeamMemberActive: false,
+      canManageWorshipTeam: false,
+      canViewWorshipTeam: false,
+    });
+
+    await expect(service.getSongChart(MEMBER_ACTOR, SONG_ID)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+  });
+
+  it('creates initial chart, creates revision 1, and syncs lyrics/defaultKey when requested', async () => {
+    const { service, tx } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    tx.worshipSong.findFirst.mockResolvedValueOnce({
+      id: SONG_ID,
+      title: 'A Casa É Sua',
+      artist: 'Casa Worship',
+      defaultKey: null,
+      frequentKeys: [],
+      chordChartUrl: null,
+      referenceUrl: null,
+      lyrics: null,
+      chordChart: null,
+    });
+
+    tx.worshipSongChart.upsert.mockResolvedValueOnce({
+      id: CHART_ID,
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      contentChordPro: '[G]Essa casa é [D]sua casa',
+      originalKey: 'G',
+      bpm: 72,
+      timeSignature: '4/4',
+      capo: 0,
+      sourceUrl: null,
+      version: 1,
+      updatedByUserId: USER_ID,
+      updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.upsertSongChart(MEMBER_ACTOR, SONG_ID, {
+      contentChordPro: '[G]Essa casa é [D]sua casa',
+      originalKey: 'G',
+      bpm: 72,
+      timeSignature: '4/4',
+      syncLyrics: true,
+      syncDefaultKey: true,
+    });
+
+    expect(result.chart?.version).toBe(1);
+    expect(result.song.defaultKey).toBe('G');
+    expect(result.song.lyrics).toBe('Essa casa é sua casa');
+    expect(tx.worshipSongChartRevision.create).toHaveBeenCalledTimes(1);
+    expect(tx.worshipSong.update).toHaveBeenCalledWith({
+      where: { id: SONG_ID },
+      data: {
+        lyrics: 'Essa casa é sua casa',
+        defaultKey: 'G',
+      },
+    });
+  });
+
+  it('throws 409 CONFLICT when expectedVersion does not match current chart version', async () => {
+    const { service, tx } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    tx.worshipSong.findFirst.mockResolvedValueOnce({
+      id: SONG_ID,
+      title: 'A Casa É Sua',
+      artist: null,
+      defaultKey: 'G',
+      frequentKeys: [],
+      chordChartUrl: null,
+      referenceUrl: null,
+      lyrics: null,
+      chordChart: {
+        id: CHART_ID,
+        version: 4,
+        updatedAt: now,
+        updatedByUser: { id: 'other', name: 'Ana Paula' },
+      },
+    });
+
+    await expect(
+      service.upsertSongChart(MEMBER_ACTOR, SONG_ID, {
+        contentChordPro: '[G]Teste',
+        expectedVersion: 3,
+      }),
+    ).rejects.toMatchObject({
+      status: HttpStatus.CONFLICT,
+      code: 'CONFLICT',
+      details: {
+        currentVersion: 4,
+        updatedByName: 'Ana Paula',
+      },
+    });
+  });
+
+  it('prunes stale revisions keeping only the 10 most recent', async () => {
+    const { service, tx } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    tx.worshipSong.findFirst.mockResolvedValueOnce({
+      id: SONG_ID,
+      title: 'Teste',
+      artist: null,
+      defaultKey: 'C',
+      frequentKeys: [],
+      chordChartUrl: null,
+      referenceUrl: null,
+      lyrics: null,
+      chordChart: {
+        id: CHART_ID,
+        version: 10,
+        updatedAt: now,
+        updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      },
+    });
+
+    tx.worshipSongChart.upsert.mockResolvedValueOnce({
+      id: CHART_ID,
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      contentChordPro: '[C]Teste v11',
+      originalKey: 'C',
+      bpm: null,
+      timeSignature: null,
+      capo: 0,
+      sourceUrl: null,
+      version: 11,
+      updatedByUserId: USER_ID,
+      updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    tx.worshipSongChartRevision.findMany.mockResolvedValueOnce([{ id: 'old-rev-1' }]);
+
+    await service.upsertSongChart(MEMBER_ACTOR, SONG_ID, {
+      contentChordPro: '[C]Teste v11',
+      expectedVersion: 10,
+    });
+
+    expect(tx.worshipSongChartRevision.deleteMany).toHaveBeenCalledWith({
+      where: {
+        churchId: CHURCH_ID,
+        id: { in: ['old-rev-1'] },
+      },
+    });
+  });
+
+  it('restores a previous revision as a new incremented version', async () => {
+    const { service, tx } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    tx.worshipSong.findFirst.mockResolvedValueOnce({
+      id: SONG_ID,
+      title: 'Teste',
+      artist: null,
+      defaultKey: 'C',
+      frequentKeys: [],
+      chordChartUrl: null,
+      referenceUrl: null,
+      lyrics: null,
+      chordChart: {
+        id: CHART_ID,
+        version: 2,
+        updatedAt: now,
+        updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      },
+    });
+
+    tx.worshipSongChartRevision.findFirst.mockResolvedValueOnce({
+      id: REVISION_ID,
+      chartId: CHART_ID,
+      version: 1,
+      contentChordPro: '[C]Versão original',
+      originalKey: 'C',
+      bpm: 70,
+      timeSignature: '4/4',
+      capo: 0,
+      sourceUrl: null,
+    });
+
+    tx.worshipSongChart.update.mockResolvedValueOnce({
+      id: CHART_ID,
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      contentChordPro: '[C]Versão original',
+      originalKey: 'C',
+      bpm: 70,
+      timeSignature: '4/4',
+      capo: 0,
+      sourceUrl: null,
+      version: 3,
+      updatedByUserId: USER_ID,
+      updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.restoreSongChartRevision(MEMBER_ACTOR, SONG_ID, REVISION_ID, {
+      expectedVersion: 2,
+    });
+
+    expect(result.chart?.version).toBe(3);
+    expect(tx.worshipSongChartRevision.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          version: 3,
+          changeSummary: 'Restaurada a partir da versão 1',
+        }),
+      }),
+    );
+  });
+
+  it('blocks COLLECTING service charts for non-managers with 403', async () => {
+    const { service, worshipSchedulingService } = createMocks();
+    worshipSchedulingService.findServiceForRepertoire.mockResolvedValueOnce({
+      serviceId: SERVICE_ID,
+      scheduleId: 'sched-1',
+      year: 2026,
+      month: 12,
+      scheduleStatus: WorshipScheduleStatus.COLLECTING,
+      title: 'Culto Domingo',
+      serviceDate: '2026-12-27',
+      startTime: '19:00',
+      notes: null,
+      ministers: [],
+    });
+
+    await expect(service.getServiceCharts(MEMBER_ACTOR, SERVICE_ID)).rejects.toMatchObject({
+      status: HttpStatus.FORBIDDEN,
+    });
+  });
+});

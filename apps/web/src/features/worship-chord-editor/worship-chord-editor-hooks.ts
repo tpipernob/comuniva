@@ -1,0 +1,77 @@
+import type {
+  ImportChordChartUrlInput,
+  RestoreWorshipSongChartRevisionInput,
+  UpsertWorshipSongChartInput,
+} from '@comuniva/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { worshipRepertoireKeys } from '@/features/worship-repertoire/worship-repertoire-hooks';
+import { worshipChordEditorApi } from './worship-chord-editor-api';
+
+export const worshipChordEditorKeys = {
+  all: ['worship-charts'] as const,
+  songChart: (songId: string) => [...worshipChordEditorKeys.all, 'song', songId] as const,
+  revisions: (songId: string) => [...worshipChordEditorKeys.all, 'revisions', songId] as const,
+  serviceCharts: (serviceId: string) =>
+    [...worshipChordEditorKeys.all, 'service', serviceId] as const,
+};
+
+export function useSongChartQuery(songId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: worshipChordEditorKeys.songChart(songId ?? ''),
+    queryFn: () => worshipChordEditorApi.getSongChart(songId ?? ''),
+    enabled: Boolean(songId) && enabled,
+  });
+}
+
+export function useSongChartRevisionsQuery(songId: string | undefined, enabled = false) {
+  return useQuery({
+    queryKey: worshipChordEditorKeys.revisions(songId ?? ''),
+    queryFn: () => worshipChordEditorApi.listSongChartRevisions(songId ?? ''),
+    enabled: Boolean(songId) && enabled,
+  });
+}
+
+export function useServiceChartsQuery(serviceId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: worshipChordEditorKeys.serviceCharts(serviceId ?? ''),
+    queryFn: () => worshipChordEditorApi.getServiceCharts(serviceId ?? ''),
+    enabled: Boolean(serviceId) && enabled,
+  });
+}
+
+export function useUpsertSongChartMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpsertWorshipSongChartInput) =>
+      worshipChordEditorApi.upsertSongChart(songId, input),
+    onSuccess: (data) => {
+      queryClient.setQueryData(worshipChordEditorKeys.songChart(songId), data);
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.revisions(songId) });
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.all });
+      void queryClient.invalidateQueries({ queryKey: worshipRepertoireKeys.all });
+    },
+  });
+}
+
+export function useRestoreSongChartRevisionMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      revisionId,
+      input,
+    }: {
+      revisionId: string;
+      input: RestoreWorshipSongChartRevisionInput;
+    }) => worshipChordEditorApi.restoreSongChartRevision(songId, revisionId, input),
+    onSuccess: (data) => {
+      queryClient.setQueryData(worshipChordEditorKeys.songChart(songId), data);
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.revisions(songId) });
+    },
+  });
+}
+
+export function useImportChartUrlMutation() {
+  return useMutation({
+    mutationFn: (input: ImportChordChartUrlInput) => worshipChordEditorApi.importFromUrl(input),
+  });
+}

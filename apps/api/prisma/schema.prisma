@@ -116,6 +116,8 @@ model Church {
   worshipSongTagAssignments        WorshipSongTagAssignment[]
   worshipSongMinisterKeys          WorshipSongMinisterKey[]
   worshipServiceRepertoireItems    WorshipServiceRepertoireItem[]
+  worshipSongCharts                WorshipSongChart[]
+  worshipSongChartRevisions        WorshipSongChartRevision[]
   kidsChurchSettings               KidsChurchSettings?
   kidsTeamMembers                  KidsTeamMember[]
   kidsRooms                        KidsRoom[]
@@ -145,6 +147,8 @@ model User {
   createdWorshipConstraints WorshipScheduleConstraint[]      @relation("ConstraintCreatedByUser")
   createdWorshipSongs       WorshipSong[]                    @relation("SongCreatedByUser")
   createdRepertoireItems    WorshipServiceRepertoireItem[]   @relation("RepertoireItemCreatedByUser")
+  updatedWorshipSongCharts       WorshipSongChart[]          @relation("ChartUpdatedByUser")
+  editedWorshipSongChartRevisions WorshipSongChartRevision[] @relation("ChartRevisionEditedByUser")
   openedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionOpenedByUser")
   closedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionClosedByUser")
   checkedInKids             KidsCheckin[]                    @relation("KidsCheckinCheckedInByUser")
@@ -659,6 +663,7 @@ model WorshipSong {
   tagAssignments  WorshipSongTagAssignment[]
   ministerKeys    WorshipSongMinisterKey[]
   repertoireItems WorshipServiceRepertoireItem[]
+  chordChart      WorshipSongChart?
 
   @@index([churchId, isActive, title])
   @@index([createdByUserId])
@@ -730,6 +735,57 @@ model WorshipServiceRepertoireItem {
   @@index([ministerTeamMemberId])
   @@index([createdByUserId])
   @@map("worship_service_repertoire_items")
+}
+
+model WorshipSongChart {
+  id              String   @id @default(uuid()) @db.Uuid
+  churchId        String   @map("church_id") @db.Uuid
+  songId          String   @unique @map("song_id") @db.Uuid
+  contentChordPro String   @map("content_chord_pro") @db.Text
+  originalKey     String?  @map("original_key") @db.VarChar(6)
+  bpm             Int?
+  timeSignature   String?  @map("time_signature") @db.VarChar(10)
+  capo            Int      @default(0)
+  sourceUrl       String?  @map("source_url") @db.Text
+  version         Int      @default(1)
+  updatedByUserId String?  @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church                     @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  song          WorshipSong                @relation(fields: [songId], references: [id], onDelete: Cascade)
+  updatedByUser User?                      @relation("ChartUpdatedByUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  revisions     WorshipSongChartRevision[]
+
+  @@index([churchId])
+  @@index([updatedByUserId])
+  @@map("worship_song_charts")
+}
+
+model WorshipSongChartRevision {
+  id              String   @id @default(uuid()) @db.Uuid
+  churchId        String   @map("church_id") @db.Uuid
+  chartId         String   @map("chart_id") @db.Uuid
+  version         Int
+  contentChordPro String   @map("content_chord_pro") @db.Text
+  originalKey     String?  @map("original_key") @db.VarChar(6)
+  bpm             Int?
+  timeSignature   String?  @map("time_signature") @db.VarChar(10)
+  capo            Int      @default(0)
+  sourceUrl       String?  @map("source_url") @db.Text
+  editedByUserId  String?  @map("edited_by_user_id") @db.Uuid
+  changeSummary   String?  @map("change_summary") @db.VarChar(160)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  church       Church           @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  chart        WorshipSongChart @relation(fields: [chartId], references: [id], onDelete: Cascade)
+  editedByUser User?            @relation("ChartRevisionEditedByUser", fields: [editedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([chartId, version])
+  @@index([churchId, chartId])
+  @@index([chartId, version(sort: Desc)])
+  @@index([editedByUserId])
+  @@map("worship_song_chart_revisions")
 }
 
 // --- Kids Check-in Module ---

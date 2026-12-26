@@ -74,6 +74,10 @@ const TAG_ACTIVE_COUNT_INCLUDE = {
 } as const;
 
 type SongWithDetails = WorshipSong & {
+  chordChart?: {
+    id: string;
+    originalKey: string | null;
+  } | null;
   tagAssignments: Array<{
     tag: WorshipSongTag;
   }>;
@@ -92,6 +96,10 @@ type SongWithDetails = WorshipSong & {
 
 type RepertoireItemWithDetails = WorshipServiceRepertoireItem & {
   song: WorshipSong & {
+    chordChart?: {
+      id: string;
+      originalKey: string | null;
+    } | null;
     tagAssignments: Array<{
       tag: WorshipSongTag;
     }>;
@@ -106,6 +114,12 @@ type RepertoireItemWithDetails = WorshipServiceRepertoireItem & {
 };
 
 const SONG_INCLUDE = {
+  chordChart: {
+    select: {
+      id: true,
+      originalKey: true,
+    },
+  },
   tagAssignments: {
     include: {
       tag: true,
@@ -131,6 +145,12 @@ const SONG_INCLUDE = {
 const REPERTOIRE_ITEM_INCLUDE = {
   song: {
     include: {
+      chordChart: {
+        select: {
+          id: true,
+          originalKey: true,
+        },
+      },
       tagAssignments: {
         include: {
           tag: true,
@@ -1222,6 +1242,8 @@ export class WorshipRepertoireService {
       chordChartUrl: item.song.chordChartUrl,
       referenceUrl: item.song.referenceUrl,
       hasLyrics: Boolean(item.song.lyrics && item.song.lyrics.trim().length > 0),
+      hasChordChart: Boolean(item.song.chordChart),
+      chartOriginalKey: (item.song.chordChart?.originalKey as MusicalKey | null) ?? null,
       notes: item.notes,
       ministerTeamMemberId: item.ministerTeamMemberId,
       ministerName: item.ministerTeamMember
@@ -1296,6 +1318,8 @@ export class WorshipRepertoireService {
       lyrics: row.lyrics,
       notes: row.notes,
       isActive: row.isActive,
+      hasChordChart: Boolean(row.chordChart),
+      chartOriginalKey: (row.chordChart?.originalKey as MusicalKey | null) ?? null,
       tags: this.mapTagRefs(row.tagAssignments),
       ministerKeys,
       createdAt: row.createdAt.toISOString(),

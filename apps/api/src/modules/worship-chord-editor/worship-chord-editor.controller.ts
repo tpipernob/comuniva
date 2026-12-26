@@ -1,0 +1,120 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ChartRevisionParamsSchema,
+  ChartServiceIdParamSchema,
+  ChartSongIdParamSchema,
+  ImportChordChartUrlSchema,
+  RestoreWorshipSongChartRevisionSchema,
+  UpsertWorshipSongChartSchema,
+  type ImportChordChartUrlInput,
+  type ImportChordChartUrlResponseDto,
+  type RestoreWorshipSongChartRevisionInput,
+  type UpsertWorshipSongChartInput,
+  type WorshipServiceChartsResponseDto,
+  type WorshipSongChartDetailResponseDto,
+  type WorshipSongChartRevisionsResponseDto,
+} from '@comuniva/shared';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import { WorshipChordEditorService } from './worship-chord-editor.service';
+
+@ApiTags('worship-charts')
+@ApiBearerAuth()
+@Controller('worship-charts')
+export class WorshipChordEditorController {
+  constructor(private readonly worshipChordEditorService: WorshipChordEditorService) {}
+
+  @Post('import-url')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Importa rascunho de cifra a partir de uma URL externa (Cifra Club / genérico)',
+  })
+  @ApiResponse({ status: 200, description: 'Rascunho importado com sucesso' })
+  @ApiResponse({ status: 400, description: 'URL inválida ou bloqueada por proteção SSRF' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 422, description: 'Não foi possível extrair a cifra desta URL' })
+  async importFromUrl(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(ImportChordChartUrlSchema)) input: ImportChordChartUrlInput,
+  ): Promise<ImportChordChartUrlResponseDto> {
+    return this.worshipChordEditorService.importFromUrl(actor, input);
+  }
+
+  @Get('songs/:songId')
+  @ApiOperation({ summary: 'Obtém a cifra principal de uma música e metadados resumidos' })
+  @ApiResponse({ status: 200, description: 'Dados da cifra retornados com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música não encontrada nesta igreja' })
+  async getSongChart(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+  ): Promise<WorshipSongChartDetailResponseDto> {
+    return this.worshipChordEditorService.getSongChart(actor, params.songId);
+  }
+
+  @Put('songs/:songId')
+  @ApiOperation({
+    summary: 'Cria ou atualiza a cifra principal de uma música com trava otimista e histórico',
+  })
+  @ApiResponse({ status: 200, description: 'Cifra salva com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música não encontrada nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Conflito de versão (outra pessoa salvou antes)' })
+  async upsertSongChart(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+    @Body(new ZodValidationPipe(UpsertWorshipSongChartSchema)) input: UpsertWorshipSongChartInput,
+  ): Promise<WorshipSongChartDetailResponseDto> {
+    return this.worshipChordEditorService.upsertSongChart(actor, params.songId, input);
+  }
+
+  @Get('songs/:songId/revisions')
+  @ApiOperation({ summary: 'Lista até as 10 revisões mais recentes da cifra' })
+  @ApiResponse({ status: 200, description: 'Revisões retornadas com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música não encontrada nesta igreja' })
+  async listSongChartRevisions(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+  ): Promise<WorshipSongChartRevisionsResponseDto> {
+    return this.worshipChordEditorService.listSongChartRevisions(actor, params.songId);
+  }
+
+  @Post('songs/:songId/revisions/:revisionId/restore')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Restaura uma revisão anterior criando uma nova versão' })
+  @ApiResponse({ status: 200, description: 'Revisão restaurada com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Cifra ou revisão não encontrada' })
+  @ApiResponse({ status: 409, description: 'Conflito de versão' })
+  async restoreSongChartRevision(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartRevisionParamsSchema))
+    params: { songId: string; revisionId: string },
+    @Body(new ZodValidationPipe(RestoreWorshipSongChartRevisionSchema))
+    input: RestoreWorshipSongChartRevisionInput,
+  ): Promise<WorshipSongChartDetailResponseDto> {
+    return this.worshipChordEditorService.restoreSongChartRevision(
+      actor,
+      params.songId,
+      params.revisionId,
+      input,
+    );
+  }
+
+  @Get('services/:serviceId')
+  @ApiOperation({
+    summary: 'Obtém todas as cifras do repertório de um culto em 1 único round-trip',
+  })
+  @ApiResponse({ status: 200, description: 'Cifras do culto retornadas com sucesso' })
+  @ApiResponse({ status: 403, description: 'Acesso negado ou escala ainda em COLLECTING' })
+  @ApiResponse({ status: 404, description: 'Culto não encontrado nesta igreja' })
+  async getServiceCharts(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartServiceIdParamSchema)) params: { serviceId: string },
+  ): Promise<WorshipServiceChartsResponseDto> {
+    return this.worshipChordEditorService.getServiceCharts(actor, params.serviceId);
+  }
+}
