@@ -61,7 +61,25 @@ holyrics-bridge/
 └── .env   (copiado de .env.example e preenchido)
 ```
 
-> **Dica:** Para iniciar automaticamente com o Windows, crie um atalho para `scripts\start-bridge.bat` em `shell:startup` (ou configure no Agendador de Tarefas do Windows).
+### Modo oculto recomendado (sem terminal aberto)
+
+Para evitar que alguém feche a janela do terminal sem querer durante o culto, execute **uma única vez**:
+
+```bat
+scripts\instalar-oculto.bat
+```
+
+Isso configura automaticamente (sem exigir Administrador):
+
+1. **Execução 100% em segundo plano** (com reinício automático se o processo cair e rotação de log em `logs\bridge.log`).
+2. **Início automático oculto** ao ligar o Windows (`Startup`).
+3. **Atalho na Área de Trabalho (`Comuniva - Ponte Holyrics`)**: seguro para clicar a qualquer momento — encerra qualquer instância anterior antes de iniciar em segundo plano (sem duplicar) e exibe uma confirmação rápida.
+
+Utilitários extras em `scripts\`:
+
+- `scripts\ver-log.bat` — exibe as últimas linhas de `logs\bridge.log` e `logs\bridge-error.log`.
+- `scripts\parar-ponte.bat` — encerra a ponte oculta (útil antes de atualizar `dist\index.js`).
+- `scripts\start-bridge.bat` — modo com terminal visível para testes e diagnóstico manual.
 
 ## Passo 5 — Validar antes do culto
 
