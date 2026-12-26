@@ -6,7 +6,7 @@ import {
   type WorshipTeamMemberListItemDto,
   type WorshipTeamMemberPublicDto,
 } from '@comuniva/shared';
-import { ArrowDown, ArrowUp, Music, Plus, Search, Sparkles, UserCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, Music, Plus, Search, UserCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -29,7 +29,6 @@ import {
 import {
   useMyWorshipTeamQuery,
   useReorderWorshipFunctionsMutation,
-  useSeedDefaultFunctionsMutation,
   useUpdateWorshipFunctionMutation,
   useUpdateWorshipMemberMutation,
   useWorshipFunctionsQuery,
@@ -135,7 +134,6 @@ export function WorshipTeamPage() {
     canViewTeam,
   );
 
-  const seedDefaultsMutation = useSeedDefaultFunctionsMutation();
   const updateFunctionMutation = useUpdateWorshipFunctionMutation();
   const reorderFunctionsMutation = useReorderWorshipFunctionsMutation();
   const updateMemberMutation = useUpdateWorshipMemberMutation();
@@ -144,28 +142,6 @@ export function WorshipTeamPage() {
   const members = membersQuery.data?.data ?? [];
   const nextDisplayOrder =
     functions.length === 0 ? 10 : Math.max(...functions.map((fn) => fn.displayOrder)) + 10;
-
-  async function handleSeedDefaults() {
-    setFeedbackMessage(null);
-    setActionError(null);
-    try {
-      const result = await seedDefaultsMutation.mutateAsync();
-      if (result.createdCount > 0) {
-        setFeedbackMessage(
-          `${result.createdCount} ${result.createdCount === 1 ? 'função padrão carregada' : 'funções padrão carregadas'} com sucesso.`,
-        );
-      } else {
-        setFeedbackMessage('Todas as funções padrão já estavam cadastradas.');
-      }
-    } catch (error) {
-      setActionError(
-        getWorshipTeamErrorMessage(
-          error,
-          'Não foi possível carregar as funções padrão. Tente novamente.',
-        ),
-      );
-    }
-  }
 
   async function handleToggleFunctionActive(fn: WorshipFunctionDto) {
     setFeedbackMessage(null);
@@ -317,33 +293,16 @@ export function WorshipTeamPage() {
                       <span>Adicionar membro</span>
                     </Button>
                   ) : (
-                    <>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={seedDefaultsMutation.isPending}
-                        onClick={() => {
-                          void handleSeedDefaults();
-                        }}
-                      >
-                        <Sparkles className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          {seedDefaultsMutation.isPending
-                            ? 'Carregando...'
-                            : 'Carregar funções padrão'}
-                        </span>
-                      </Button>
-                      <Button
-                        type="button"
-                        onClick={() => {
-                          setEditingFunction(null);
-                          setIsFunctionSheetOpen(true);
-                        }}
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Nova função</span>
-                      </Button>
-                    </>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setEditingFunction(null);
+                        setIsFunctionSheetOpen(true);
+                      }}
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>Nova função</span>
+                    </Button>
                   )}
                 </div>
               ) : null}
@@ -624,9 +583,9 @@ export function WorshipTeamPage() {
                 <Card>
                   <CardContent className="flex flex-col gap-3 pt-5 text-sm text-muted">
                     <p>
-                      Nenhuma função cadastrada ainda. Use{' '}
-                      <strong className="font-medium text-ink">Carregar funções padrão</strong> para
-                      começar rapidamente com as 8 funções recomendadas.
+                      Nenhuma função cadastrada ainda. Clique em{' '}
+                      <strong className="font-medium text-ink">Nova função</strong> para cadastrar
+                      os instrumentos e funções da equipe.
                     </p>
                   </CardContent>
                 </Card>

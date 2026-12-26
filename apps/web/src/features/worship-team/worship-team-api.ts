@@ -1,7 +1,6 @@
 import {
   EligibleWorshipPeopleResponseSchema,
   MyWorshipTeamResponseSchema,
-  SeedDefaultWorshipFunctionsResponseSchema,
   WorshipFunctionDtoSchema,
   WorshipFunctionsResponseSchema,
   WorshipTeamMemberDtoSchema,
@@ -14,7 +13,6 @@ import {
   type ListWorshipFunctionsQuery,
   type ListWorshipTeamMembersQuery,
   type MyWorshipTeamResponseDto,
-  type SeedDefaultWorshipFunctionsResponseDto,
   type UpdateMyWorshipSkillsInput,
   type UpdateWorshipFunctionInput,
   type UpdateWorshipTeamMemberInput,
@@ -78,16 +76,6 @@ export function listWorshipFunctions(
   query: Partial<ListWorshipFunctionsQuery> = {},
 ): Promise<WorshipFunctionsResponseDto> {
   return apiClient.get(buildWorshipFunctionsPath(query), WorshipFunctionsResponseSchema);
-}
-
-export function seedDefaultWorshipFunctions(
-  apiClient: ApiClient,
-): Promise<SeedDefaultWorshipFunctionsResponseDto> {
-  return apiClient.post(
-    '/worship-team/functions/seed-defaults',
-    {},
-    SeedDefaultWorshipFunctionsResponseSchema,
-  );
 }
 
 export function createWorshipFunction(

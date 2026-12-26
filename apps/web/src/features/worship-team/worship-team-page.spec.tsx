@@ -277,7 +277,7 @@ describe('WorshipTeamPage (/worship/team)', () => {
     );
   });
 
-  it('supports manager workflow: seed defaults, create function, add member with suggested combo, filter, and deactivate', async () => {
+  it('supports manager workflow: reorder functions, create function, add member with suggested combo, filter, and deactivate', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
@@ -305,7 +305,7 @@ describe('WorshipTeamPage (/worship/team)', () => {
       gender: PersonGender.FEMALE,
     };
 
-    let currentFunctions: WorshipFunctionDto[] = [];
+    let currentFunctions: WorshipFunctionDto[] = [fnMinister, fnViolao];
     let currentMembers: WorshipTeamMemberDto[] = [makeManagerMember()];
 
     const getMock = vi.fn(async (path: string) => {
@@ -326,10 +326,6 @@ describe('WorshipTeamPage (/worship/team)', () => {
     });
 
     const postMock = vi.fn(async (path: string, body: unknown) => {
-      if (path === '/worship-team/functions/seed-defaults') {
-        currentFunctions = [fnMinister, fnViolao];
-        return { createdCount: 2, data: currentFunctions } as never;
-      }
       if (path === '/worship-team/functions') {
         currentFunctions = [...currentFunctions, fnCajon];
         return fnCajon as never;
@@ -408,12 +404,13 @@ describe('WorshipTeamPage (/worship/team)', () => {
     expect(await screen.findByText('João Pedro Silva')).toBeInTheDocument();
     expect(screen.getByText('Disponível aos domingos à noite')).toBeInTheDocument();
 
-    // Switch to Functions tab and seed default functions
+    // Switch to Functions tab and verify seed-defaults button is removed
     await user.click(screen.getByRole('tab', { name: 'Funções e Instrumentos' }));
-    await user.click(screen.getByRole('button', { name: 'Carregar funções padrão' }));
+    expect(
+      screen.queryByRole('button', { name: 'Carregar funções padrão' }),
+    ).not.toBeInTheDocument();
 
-    expect(await screen.findByText('2 funções padrão carregadas com sucesso.')).toBeInTheDocument();
-    expect(screen.getByText('Ministro de Louvor')).toBeInTheDocument();
+    expect(await screen.findByText('Ministro de Louvor')).toBeInTheDocument();
     expect(screen.getByText('Violão')).toBeInTheDocument();
     expect(screen.queryByText('Ordem 10')).not.toBeInTheDocument();
     expect(

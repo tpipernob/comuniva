@@ -342,8 +342,7 @@ function InnerMemberForm({
 
         {selectableFunctions.length === 0 ? (
           <p className="text-xs text-muted">
-            Nenhuma função cadastrada ainda. Carregue as funções padrão na aba Funções e
-            Instrumentos.
+            Nenhuma função cadastrada ainda. Cadastre as funções na aba Funções e Instrumentos.
           </p>
         ) : (
           <div className="flex flex-col gap-2">

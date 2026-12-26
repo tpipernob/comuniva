@@ -17,7 +17,6 @@ import {
   listEligibleWorshipPeople,
   listWorshipFunctions,
   listWorshipTeamMembers,
-  seedDefaultWorshipFunctions,
   updateMyWorshipSkills,
   updateWorshipFunction,
   updateWorshipTeamMember,
@@ -76,18 +75,6 @@ export function useEligibleWorshipPeopleQuery(
     queryKey: worshipTeamKeys.eligiblePeople(query),
     queryFn: () => listEligibleWorshipPeople(apiClient, query),
     enabled,
-  });
-}
-
-export function useSeedDefaultFunctionsMutation() {
-  const { apiClient } = useAuth();
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: () => seedDefaultWorshipFunctions(apiClient),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: worshipTeamKeys.all });
-    },
   });
 }
 
