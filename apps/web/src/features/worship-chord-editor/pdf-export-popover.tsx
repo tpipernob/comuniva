@@ -1,5 +1,6 @@
-import { Download } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Download, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 
@@ -15,6 +16,9 @@ export interface PdfExportPopoverProps {
   onExport: () => Promise<void> | void;
 }
 
+const POPOVER_WIDTH = 256;
+const VIEWPORT_PADDING = 12;
+
 export function PdfExportPopover({
   buttonLabel,
   disabled = false,
@@ -27,15 +31,39 @@ export function PdfExportPopover({
   onExport,
 }: PdfExportPopoverProps) {
   const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isMobile, setIsMobile] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number }>({
+    top: VIEWPORT_PADDING,
+    left: VIEWPORT_PADDING,
+  });
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+
+  const updateLayout = useCallback(() => {
+    const mobile = window.innerWidth < 640;
+    setIsMobile(mobile);
+    if (mobile || !triggerRef.current) return;
+
+    const rect = triggerRef.current.getBoundingClientRect();
+    const top = Math.min(rect.bottom + 8, Math.max(VIEWPORT_PADDING, window.innerHeight - 220));
+    const left = Math.max(
+      VIEWPORT_PADDING,
+      Math.min(rect.right - POPOVER_WIDTH, window.innerWidth - POPOVER_WIDTH - VIEWPORT_PADDING),
+    );
+    setCoords({ top, left });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
 
+    updateLayout();
+
     function handleMouseDown(event: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setOpen(false);
+      const target = event.target as Node;
+      if (triggerRef.current?.contains(target) || panelRef.current?.contains(target)) {
+        return;
       }
+      setOpen(false);
     }
 
     function handleKeyDown(event: KeyboardEvent) {
@@ -44,13 +72,17 @@ export function PdfExportPopover({
       }
     }
 
+    window.addEventListener('resize', updateLayout);
+    window.addEventListener('scroll', updateLayout, true);
     document.addEventListener('mousedown', handleMouseDown);
     document.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.removeEventListener('resize', updateLayout);
+      window.removeEventListener('scroll', updateLayout, true);
       document.removeEventListener('mousedown', handleMouseDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open]);
+  }, [open, updateLayout]);
 
   async function handleConfirmExport() {
     await onExport();
@@ -58,7 +90,7 @@ export function PdfExportPopover({
   }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={triggerRef} className="relative">
       <Button
         type="button"
         variant="outline"
@@ -72,61 +104,96 @@ export function PdfExportPopover({
         <span>{isExporting ? 'Gerando...' : buttonLabel}</span>
       </Button>
 
-      {open ? (
-        <div
-          role="dialog"
-          aria-label="Opções de exportação PDF"
-          className="absolute right-0 top-full z-30 mt-2 flex w-64 flex-col gap-3 rounded-lg border border-border bg-surface p-3 shadow-lg"
-        >
-          <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-muted">Colunas no PDF</span>
-            <div
-              role="group"
-              aria-label="Colunas no PDF"
-              className="grid grid-cols-2 rounded-md border border-border bg-surface-muted p-0.5"
-            >
-              {([1, 2] as const).map((col) => (
-                <button
-                  key={col}
+      {open && typeof document !== 'undefined'
+        ? createPortal(
+            <>
+              {isMobile ? (
+                <div
+                  aria-hidden="true"
+                  className="fixed inset-0 z-40 bg-black/40"
+                  onClick={() => setOpen(false)}
+                />
+              ) : null}
+              <div
+                ref={panelRef}
+                role="dialog"
+                aria-label="Opções de exportação PDF"
+                style={isMobile ? undefined : { top: coords.top, left: coords.left }}
+                className={cn(
+                  'z-50 flex flex-col gap-3 border border-border bg-surface shadow-xl',
+                  isMobile
+                    ? 'fixed inset-x-4 bottom-4 mx-auto max-w-sm rounded-xl p-4'
+                    : 'fixed w-64 rounded-lg p-3',
+                )}
+              >
+                {isMobile ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-sm font-semibold text-ink">Exportar PDF</span>
+                    <button
+                      type="button"
+                      aria-label="Fechar opções de PDF"
+                      onClick={() => setOpen(false)}
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-surface-muted hover:text-ink"
+                    >
+                      <X className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
+
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-xs font-medium text-muted">Colunas no PDF</span>
+                  <div
+                    role="group"
+                    aria-label="Colunas no PDF"
+                    className="grid grid-cols-2 rounded-md border border-border bg-surface-muted p-0.5"
+                  >
+                    {([1, 2] as const).map((col) => (
+                      <button
+                        key={col}
+                        type="button"
+                        aria-pressed={pdfColumns === col}
+                        onClick={() => onPdfColumnsChange(col)}
+                        className={cn(
+                          'rounded px-2 py-1.5 text-xs font-medium transition-colors',
+                          pdfColumns === col
+                            ? 'bg-primary text-primary-fg'
+                            : 'text-ink hover:bg-surface',
+                        )}
+                      >
+                        {col === 1 ? '1 coluna' : '2 colunas'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {showCustomizationToggle ? (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                    <input
+                      type="checkbox"
+                      checked={includeCustomizations}
+                      onChange={(e) => onIncludeCustomizationsChange(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-primary"
+                    />
+                    <span>Incluir minhas personalizações no PDF</span>
+                  </label>
+                ) : null}
+
+                <Button
                   type="button"
-                  aria-pressed={pdfColumns === col}
-                  onClick={() => onPdfColumnsChange(col)}
-                  className={cn(
-                    'rounded px-2 py-1.5 text-xs font-medium transition-colors',
-                    pdfColumns === col ? 'bg-primary text-primary-fg' : 'text-ink hover:bg-surface',
-                  )}
+                  size="sm"
+                  disabled={isExporting}
+                  onClick={() => {
+                    void handleConfirmExport();
+                  }}
                 >
-                  {col === 1 ? '1 coluna' : '2 colunas'}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {showCustomizationToggle ? (
-            <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
-              <input
-                type="checkbox"
-                checked={includeCustomizations}
-                onChange={(e) => onIncludeCustomizationsChange(e.target.checked)}
-                className="h-3.5 w-3.5 accent-primary"
-              />
-              <span>Incluir minhas personalizações no PDF</span>
-            </label>
-          ) : null}
-
-          <Button
-            type="button"
-            size="sm"
-            disabled={isExporting}
-            onClick={() => {
-              void handleConfirmExport();
-            }}
-          >
-            <Download className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{isExporting ? 'Gerando...' : 'Gerar PDF'}</span>
-          </Button>
-        </div>
-      ) : null}
+                  <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{isExporting ? 'Gerando...' : 'Gerar PDF'}</span>
+                </Button>
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
     </div>
   );
 }
