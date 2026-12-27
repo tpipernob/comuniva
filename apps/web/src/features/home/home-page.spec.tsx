@@ -493,7 +493,22 @@ describe('HomePage (/)', () => {
 
   it('hides the top kids status card when parent has dependents but only recent checkouts', async () => {
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('mae@igreja.com'));
-    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const sessionDto = createMockAuthSessionDto({
+      role: ChurchRole.MEMBER,
+      access: {
+        canManagePeople: false,
+        canManageUsers: false,
+        worship: { canView: false, canManage: false, role: null },
+        kids: {
+          canManage: false,
+          canOperate: false,
+          canViewAlerts: false,
+          canEditAlertSettings: false,
+          hasKidsDependents: true,
+          role: null,
+        },
+      },
+    });
 
     const apiClient: ApiClient = {
       get: vi.fn(async (path: string) => {
@@ -573,7 +588,7 @@ describe('HomePage (/)', () => {
 
     renderAuthApp({ initialEntries: ['/'], authClient: fakeAuth.authClient, apiClient });
 
-    expect(await screen.findByText('Pronto para o próximo culto')).toBeInTheDocument();
+    expect(await screen.findByText('Acompanhe seus filhos')).toBeInTheDocument();
     expect(await screen.findByText('Meus filhos e dependentes')).toBeInTheDocument();
     expect(
       screen.queryByRole('region', { name: 'Status dos seus filhos no Ministério Infantil' }),
@@ -583,24 +598,11 @@ describe('HomePage (/)', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('hides Kids entries and avoids kids session/check-in queries for MEMBER without kids relation', async () => {
+  it('hides Worship/Kids entries and avoids schedule/kids queries for MEMBER without ministries or dependents', async () => {
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
     const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
     const getMock = vi.fn(async (path: string) => {
       if (path === '/auth/me') return sessionDto as never;
-      if (path.startsWith('/worship-scheduling/schedules')) {
-        return { data: [], initialDetail: null } as never;
-      }
-      if (path === '/kids/me/access') {
-        return {
-          canManageKids: false,
-          canOperateKids: false,
-          canViewAlerts: false,
-          canEditAlertSettings: false,
-          hasKidsDependents: false,
-          role: null,
-        } as never;
-      }
       if (path === '/people/me/dependents') {
         return { data: [] } as never;
       }
@@ -617,12 +619,14 @@ describe('HomePage (/)', () => {
 
     renderAuthApp({ initialEntries: ['/'], authClient: fakeAuth.authClient, apiClient });
 
-    expect(await screen.findByText('Pronto para o próximo culto')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo(a) ao Comuniva')).toBeInTheDocument();
     expect(screen.queryByText('Ministério Infantil')).not.toBeInTheDocument();
+    expect(screen.queryByText('Escalas de Louvor')).not.toBeInTheDocument();
     expect(screen.queryByText('Check-in')).not.toBeInTheDocument();
     expect(screen.queryByText('Avisos')).not.toBeInTheDocument();
 
-    const paths = getMock.mock.calls.map(([path]) => path);
+    const paths = getMock.mock.calls.map(([path]) => String(path));
+    expect(paths.some((p) => p.startsWith('/worship-scheduling/schedules'))).toBe(false);
     expect(paths).not.toContain('/kids/sessions');
     expect(paths).not.toContain('/kids/me/checkins');
   });

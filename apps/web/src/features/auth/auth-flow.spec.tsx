@@ -28,7 +28,7 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
         slug: 'batista-vida',
         timezone: 'America/Sao_Paulo',
       },
-      role: ChurchRole.LEADER,
+      role: ChurchRole.ADMIN,
     });
     const fakeApi = createFakeApiClient(async (path) => {
       if (path === '/auth/me') {
@@ -51,7 +51,7 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Olá, João Louvor' })).toBeInTheDocument();
     expect(screen.getAllByText('Igreja Batista Vida').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('Líder')).toBeInTheDocument();
+    expect(screen.getByText('Administrador')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Sair' }));
 

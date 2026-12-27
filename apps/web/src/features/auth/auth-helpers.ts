@@ -3,7 +3,6 @@ import { ApiClientError } from '@/lib/api-client';
 
 export const CHURCH_ROLE_LABELS: Record<ChurchRole, string> = {
   [ChurchRole.ADMIN]: 'Administrador',
-  [ChurchRole.LEADER]: 'Líder',
   [ChurchRole.MEMBER]: 'Membro',
 };
 

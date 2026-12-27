@@ -290,15 +290,6 @@ describe('KidsCheckinService', () => {
         role: null,
       });
 
-      expect(await service.resolveActorAccess(makeActor({ role: ChurchRole.LEADER }))).toEqual({
-        canManageKids: true,
-        canOperateKids: true,
-        canViewAlerts: true,
-        canEditAlertSettings: false,
-        hasKidsDependents: false,
-        role: null,
-      });
-
       prisma.kidsTeamMember.findUnique.mockResolvedValueOnce({
         id: TEAM_ID,
         role: PrismaKidsTeamRole.LEADER,
@@ -513,7 +504,7 @@ describe('KidsCheckinService', () => {
       expect(defaults.alertDefaultDurationSeconds).toBe(20);
 
       await expect(
-        service.updateSettings(makeActor({ role: ChurchRole.LEADER }), {
+        service.updateSettings(makeActor({ role: ChurchRole.MEMBER }), {
           alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
         }),
       ).rejects.toMatchObject({ code: ErrorCode.FORBIDDEN, status: HttpStatus.FORBIDDEN });

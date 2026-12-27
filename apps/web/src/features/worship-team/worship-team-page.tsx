@@ -86,7 +86,7 @@ export function WorshipTeamPage() {
   const { role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
 
-  const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const isGlobalManager = role === ChurchRole.ADMIN;
   const canManage = isGlobalManager || (myTeamQuery.data?.canManage ?? false);
   const membership = myTeamQuery.data?.membership ?? null;
   const canViewTeam = canManage || membership !== null;
@@ -534,28 +534,34 @@ export function WorshipTeamPage() {
 
                         {canManage ? (
                           <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setEditingMember(member);
-                                setIsMemberSheetOpen(true);
-                              }}
-                            >
-                              Editar
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={updateMemberMutation.isPending}
-                              onClick={() => {
-                                void handleToggleMemberActive(member);
-                              }}
-                            >
-                              {member.isActive ? 'Desativar' : 'Reativar'}
-                            </Button>
+                            {isGlobalManager || member.role !== WorshipTeamRole.LEADER ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setEditingMember(member);
+                                    setIsMemberSheetOpen(true);
+                                  }}
+                                >
+                                  Editar
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={updateMemberMutation.isPending}
+                                  onClick={() => {
+                                    void handleToggleMemberActive(member);
+                                  }}
+                                >
+                                  {member.isActive ? 'Desativar' : 'Reativar'}
+                                </Button>
+                              </>
+                            ) : (
+                              <span className="text-xs text-muted">Gerido por Admin</span>
+                            )}
                           </div>
                         ) : null}
                       </CardContent>

@@ -4,13 +4,17 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useKidsAccessQuery } from './kids-access-hook';
 
 export function KidsSubNav() {
-  const { role } = useAuth();
-  const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
-  const kidsAccessQuery = useKidsAccessQuery(role === ChurchRole.MEMBER);
+  const { role, access } = useAuth();
+  const isAdmin = role === ChurchRole.ADMIN;
+  const kidsAccessQuery = useKidsAccessQuery(role === ChurchRole.MEMBER && !access);
 
-  const canOperateKids = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canOperateKids);
-  const canViewAlerts = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canViewAlerts);
-  const hasKidsDependents = Boolean(kidsAccessQuery.data?.hasKidsDependents);
+  const canOperateKids =
+    isAdmin || Boolean(access?.kids.canOperate ?? kidsAccessQuery.data?.canOperateKids);
+  const canViewAlerts =
+    isAdmin || Boolean(access?.kids.canViewAlerts ?? kidsAccessQuery.data?.canViewAlerts);
+  const hasKidsDependents = Boolean(
+    access?.kids.hasKidsDependents ?? kidsAccessQuery.data?.hasKidsDependents,
+  );
   const canViewKidsHome = canOperateKids || hasKidsDependents;
 
   if (!canViewKidsHome || !canViewAlerts) {

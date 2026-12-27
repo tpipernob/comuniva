@@ -141,7 +141,7 @@ class InMemoryOverviewPrismaService {
     });
 
     this.addUser('sub-admin', 'admin@igreja.com', 'Admin', PrismaChurchRole.ADMIN, CHURCH_A_ID);
-    this.addUser('sub-leader', 'lider@igreja.com', 'Líder', PrismaChurchRole.LEADER, CHURCH_A_ID);
+    this.addUser('sub-leader', 'lider@igreja.com', 'Líder', PrismaChurchRole.ADMIN, CHURCH_A_ID);
     this.addUser('sub-member', 'membro@igreja.com', 'Membro', PrismaChurchRole.MEMBER, CHURCH_A_ID);
 
     this.people.set(PERSON_DUAL_ID, {

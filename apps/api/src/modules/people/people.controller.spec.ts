@@ -123,7 +123,7 @@ describe('PeopleController', () => {
     expect(getRoles('createMyDependent')).toBeUndefined();
     expect(getRoles('updateMyDependent')).toBeUndefined();
 
-    const leadershipRoles = [ChurchRole.ADMIN, ChurchRole.LEADER];
+    const leadershipRoles = [ChurchRole.ADMIN];
     expect(getRoles('listLinkableUsers')).toEqual(leadershipRoles);
     expect(getRoles('list')).toEqual(leadershipRoles);
     expect(getRoles('create')).toEqual(leadershipRoles);

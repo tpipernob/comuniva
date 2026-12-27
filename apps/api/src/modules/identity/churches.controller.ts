@@ -26,11 +26,11 @@ export class ChurchesController {
   }
 
   @Patch('current')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
-  @ApiOperation({ summary: 'Atualiza nome ou fuso horário da igreja atual (ADMIN ou LEADER)' })
+  @Roles(ChurchRole.ADMIN)
+  @ApiOperation({ summary: 'Atualiza nome ou fuso horário da igreja atual (apenas ADMIN)' })
   @ApiResponse({ status: 200, description: 'Igreja atualizada com sucesso' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
-  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN ou LEADER)' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN)' })
   @ApiResponse({ status: 422, description: 'Dados de atualização inválidos' })
   async updateCurrent(
     @ChurchId() churchId: string,

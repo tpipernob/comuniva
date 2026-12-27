@@ -127,7 +127,12 @@ export function useCreateWorshipMemberMutation() {
   return useMutation({
     mutationFn: (input: CreateWorshipTeamMemberInput) => createWorshipTeamMember(apiClient, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: worshipTeamKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: worshipTeamKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['members-overview'] }),
+      ]);
     },
   });
 }
@@ -140,7 +145,12 @@ export function useUpdateWorshipMemberMutation() {
     mutationFn: ({ id, input }: { id: string; input: UpdateWorshipTeamMemberInput }) =>
       updateWorshipTeamMember(apiClient, id, input),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: worshipTeamKeys.all });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: worshipTeamKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['members-overview'] }),
+      ]);
     },
   });
 }

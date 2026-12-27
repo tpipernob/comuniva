@@ -470,7 +470,7 @@ describe('PeopleService', () => {
 
       prisma.churchMembership.findMany.mockResolvedValue([
         { userId: 'u1', role: PrismaChurchRole.MEMBER, user: linkedUser },
-        { userId: 'u2', role: PrismaChurchRole.LEADER, user: freeUser },
+        { userId: 'u2', role: PrismaChurchRole.ADMIN, user: freeUser },
       ]);
       prisma.person.findMany.mockResolvedValue([{ userId: 'u1' }]);
 
@@ -481,7 +481,7 @@ describe('PeopleService', () => {
           email: 'u2@igreja.com',
           name: 'Bruno',
           avatarUrl: null,
-          role: ChurchRole.LEADER,
+          role: ChurchRole.ADMIN,
         },
       ]);
 

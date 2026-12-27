@@ -154,7 +154,7 @@ describe('PeoplePage (/people)', () => {
   it('lists summary bar, directory cards, filters by status/gender/account/ministry/search, and paginates', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
-    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.LEADER });
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
 
     const person1 = makePerson({
       ministries: [{ ministry: MinistryCode.WORSHIP, role: 'MINISTER', skills: ['Voz'] }],
@@ -367,7 +367,7 @@ describe('PeoplePage (/people)', () => {
       accountAccess: {
         userId: '550e8400-e29b-41d4-a716-446655440077',
         email: 'pendente@igreja.com',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.MEMBER,
         isActive: true,
         hasLoggedIn: false,
       },
@@ -502,7 +502,7 @@ describe('PeoplePage (/people)', () => {
   it('creates a person via PersonFormSheet and displays 409 conflict feedback on duplicate email', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
-    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.LEADER });
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
 
     const linkableUser: LinkableUserDto = {
       id: USER_2_ID,
@@ -666,7 +666,7 @@ describe('PeoplePage (/people)', () => {
   it('filters by affiliation (CHURCH default → VISITOR → all), displays Visitante badge/age, and manages guardians sheet', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
-    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.LEADER });
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
 
     const LINK_ID = '550e8400-e29b-41d4-a716-446655440070';
     const child = makePerson({

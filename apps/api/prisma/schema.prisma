@@ -11,7 +11,6 @@ datasource db {
 
 enum ChurchRole {
   ADMIN
-  LEADER
   MEMBER
 
   @@map("church_role")
@@ -23,6 +22,9 @@ enum ChurchAccessAuditAction {
   DEACTIVATED
   REACTIVATED
   PRE_REGISTRATION_CANCELLED
+  MINISTRY_ASSIGNED
+  MINISTRY_ROLE_CHANGED
+  MINISTRY_REMOVED
 
   @@map("church_access_audit_action")
 }
@@ -181,27 +183,33 @@ model ChurchMembership {
 }
 
 model ChurchAccessAuditLog {
-  id           String                  @id @default(uuid()) @db.Uuid
-  churchId     String                  @map("church_id") @db.Uuid
-  actorUserId  String?                 @map("actor_user_id") @db.Uuid
-  actorName    String                  @map("actor_name") @db.VarChar(120)
-  actorEmail   String                  @map("actor_email") @db.VarChar(255)
-  targetUserId String?                 @map("target_user_id") @db.Uuid
-  targetName   String                  @map("target_name") @db.VarChar(120)
-  targetEmail  String                  @map("target_email") @db.VarChar(255)
-  action       ChurchAccessAuditAction
-  previousRole ChurchRole?             @map("previous_role")
-  newRole      ChurchRole?             @map("new_role")
-  createdAt    DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                   String                  @id @default(uuid()) @db.Uuid
+  churchId             String                  @map("church_id") @db.Uuid
+  actorUserId          String?                 @map("actor_user_id") @db.Uuid
+  actorName            String                  @map("actor_name") @db.VarChar(120)
+  actorEmail           String                  @map("actor_email") @db.VarChar(255)
+  targetUserId         String?                 @map("target_user_id") @db.Uuid
+  targetPersonId       String?                 @map("target_person_id") @db.Uuid
+  targetName           String                  @map("target_name") @db.VarChar(120)
+  targetEmail          String?                 @map("target_email") @db.VarChar(255)
+  action               ChurchAccessAuditAction
+  previousRole         ChurchRole?             @map("previous_role")
+  newRole              ChurchRole?             @map("new_role")
+  ministry             String?                 @db.VarChar(24)
+  previousMinistryRole String?                 @map("previous_ministry_role") @db.VarChar(32)
+  newMinistryRole      String?                 @map("new_ministry_role") @db.VarChar(32)
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  church     Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
-  actorUser  User?  @relation("AccessAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
-  targetUser User?  @relation("AccessAuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  church       Church  @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  actorUser    User?   @relation("AccessAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetUser   User?   @relation("AccessAuditTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  targetPerson Person? @relation("AccessAuditTargetPerson", fields: [targetPersonId], references: [id], onDelete: SetNull)
 
   @@index([churchId, createdAt(sort: Desc)])
   @@index([churchId, targetUserId, createdAt(sort: Desc)])
   @@index([actorUserId])
   @@index([targetUserId])
+  @@index([targetPersonId])
   @@map("church_access_audit_logs")
 }
 
@@ -247,8 +255,9 @@ model Person {
   kidsTeamMembers    KidsTeamMember[]
   kidsChildProfiles  KidsChildProfile[]
   kidsCheckinsChild  KidsCheckin[]       @relation("KidsCheckinChild")
-  kidsCheckinsDrop   KidsCheckin[]       @relation("KidsCheckinDroppedOffBy")
-  kidsCheckinsPickup KidsCheckin[]       @relation("KidsCheckinCheckedOutBy")
+  kidsCheckinsDrop      KidsCheckin[]          @relation("KidsCheckinDroppedOffBy")
+  kidsCheckinsPickup    KidsCheckin[]          @relation("KidsCheckinCheckedOutBy")
+  receivedMinistryAudits ChurchAccessAuditLog[] @relation("AccessAuditTargetPerson")
 
   @@unique([churchId, userId])
   @@unique([churchId, email])

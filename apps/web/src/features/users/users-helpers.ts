@@ -2,7 +2,12 @@ import {
   ChurchAccessAuditAction,
   ChurchRole,
   ChurchUserAccessStatus,
+  MINISTRY_CODE_LABELS,
+  MinistryCode,
+  UserMinistryFilter,
+  formatMinistryRoleLabel,
   type ChurchAccessAuditLogDto,
+  type UserMinistrySummaryDto,
 } from '@comuniva/shared';
 import { ApiClientError } from '@/lib/api-client';
 
@@ -15,27 +20,31 @@ export const CHURCH_ROLE_OPTIONS: ReadonlyArray<{
     value: ChurchRole.MEMBER,
     label: 'Membro',
     description:
-      'Autoatendimento (/profile, filhos e parentescos) e acesso apenas aos ministérios em que servir.',
-  },
-  {
-    value: ChurchRole.LEADER,
-    label: 'Líder',
-    description:
-      'Gerencia pessoas, famílias, dados da igreja e tem gestão em todos os ministérios.',
+      'Acesso ao Meu Perfil e aos menus dos ministérios em que participa ou lidera (Louvor / Infantil).',
   },
   {
     value: ChurchRole.ADMIN,
     label: 'Administrador',
     description:
-      'Controle total, incluindo acessos de usuários, privacidade do telão Infantil e pontes Holyrics.',
+      'Controle total da igreja: Pessoas, Acessos, nomeação de líderes de ministério, privacidade do telão e Holyrics.',
   },
 ];
 
-export const CHURCH_ROLE_BADGE_VARIANT: Record<ChurchRole, 'primary' | 'warning' | 'secondary'> = {
+export const CHURCH_ROLE_BADGE_VARIANT: Record<ChurchRole, 'primary' | 'secondary'> = {
   [ChurchRole.ADMIN]: 'primary',
-  [ChurchRole.LEADER]: 'warning',
   [ChurchRole.MEMBER]: 'secondary',
 };
+
+export const MINISTRY_FILTER_OPTIONS: ReadonlyArray<{
+  value: UserMinistryFilter;
+  label: string;
+}> = [
+  { value: UserMinistryFilter.WORSHIP, label: 'Louvor' },
+  { value: UserMinistryFilter.KIDS, label: 'Infantil' },
+  { value: UserMinistryFilter.MINISTRY_LEADER, label: 'Líderes de ministério' },
+  { value: UserMinistryFilter.ANY, label: 'Participa de algum' },
+  { value: UserMinistryFilter.NONE, label: 'Sem ministério' },
+];
 
 export const CHURCH_USER_STATUS_LABELS: Record<ChurchUserAccessStatus, string> = {
   [ChurchUserAccessStatus.ACTIVE]: 'Ativo',
@@ -54,10 +63,13 @@ export const CHURCH_USER_STATUS_BADGE_VARIANT: Record<
 
 export const AUDIT_ACTION_LABELS: Record<ChurchAccessAuditAction, string> = {
   [ChurchAccessAuditAction.PRE_REGISTERED]: 'Pré-cadastro criado',
-  [ChurchAccessAuditAction.ROLE_CHANGED]: 'Papel alterado',
+  [ChurchAccessAuditAction.ROLE_CHANGED]: 'Papel global alterado',
   [ChurchAccessAuditAction.DEACTIVATED]: 'Conta desativada',
   [ChurchAccessAuditAction.REACTIVATED]: 'Conta reativada',
   [ChurchAccessAuditAction.PRE_REGISTRATION_CANCELLED]: 'Pré-cadastro cancelado',
+  [ChurchAccessAuditAction.MINISTRY_ASSIGNED]: 'Vínculo em ministério',
+  [ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED]: 'Papel no ministério alterado',
+  [ChurchAccessAuditAction.MINISTRY_REMOVED]: 'Removido do ministério',
 };
 
 export const AUDIT_ACTION_BADGE_VARIANT: Record<
@@ -69,6 +81,9 @@ export const AUDIT_ACTION_BADGE_VARIANT: Record<
   [ChurchAccessAuditAction.DEACTIVATED]: 'danger',
   [ChurchAccessAuditAction.REACTIVATED]: 'success',
   [ChurchAccessAuditAction.PRE_REGISTRATION_CANCELLED]: 'secondary',
+  [ChurchAccessAuditAction.MINISTRY_ASSIGNED]: 'success',
+  [ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED]: 'warning',
+  [ChurchAccessAuditAction.MINISTRY_REMOVED]: 'danger',
 };
 
 const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {
@@ -84,7 +99,29 @@ export function formatAuditDateTime(iso: string): string {
   return dateTimeFormatter.format(date);
 }
 
+export function isMinistryLeaderRole(role: string): boolean {
+  return role === 'LEADER';
+}
+
+export function formatUserMinistryBadgeLabel(membership: UserMinistrySummaryDto): string {
+  return `${MINISTRY_CODE_LABELS[membership.ministry]} · ${formatMinistryRoleLabel(membership.ministry, membership.role)}`;
+}
+
 export function formatRoleTransition(log: ChurchAccessAuditLogDto): string | null {
+  if (log.ministry) {
+    const ministryLabel = MINISTRY_CODE_LABELS[log.ministry] ?? log.ministry;
+    if (log.previousMinistryRole && log.newMinistryRole) {
+      return `${ministryLabel}: ${formatMinistryRoleLabel(log.ministry, log.previousMinistryRole)} → ${formatMinistryRoleLabel(log.ministry, log.newMinistryRole)}`;
+    }
+    if (!log.previousMinistryRole && log.newMinistryRole) {
+      return `${ministryLabel}: ${formatMinistryRoleLabel(log.ministry, log.newMinistryRole)}`;
+    }
+    if (log.previousMinistryRole && !log.newMinistryRole) {
+      return `${ministryLabel}: era ${formatMinistryRoleLabel(log.ministry, log.previousMinistryRole)}`;
+    }
+    return ministryLabel;
+  }
+
   if (log.previousRole && log.newRole) {
     return `${formatShortRole(log.previousRole)} → ${formatShortRole(log.newRole)}`;
   }
@@ -101,8 +138,6 @@ function formatShortRole(role: ChurchRole): string {
   switch (role) {
     case ChurchRole.ADMIN:
       return 'Administrador';
-    case ChurchRole.LEADER:
-      return 'Líder';
     case ChurchRole.MEMBER:
       return 'Membro';
   }
@@ -116,4 +151,11 @@ export function getUsersErrorMessage(error: unknown, fallback: string): string {
     return error.message;
   }
   return fallback;
+}
+
+export function findMinistryRole(
+  ministries: ReadonlyArray<{ ministry: MinistryCode; role: string }>,
+  ministry: MinistryCode,
+): string | null {
+  return ministries.find((item) => item.ministry === ministry)?.role ?? null;
 }

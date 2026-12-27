@@ -218,7 +218,7 @@ export class PeopleController {
   }
 
   @Get('linkable-users')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({
     summary: 'Lista contas ativas da igreja disponíveis para vínculo manual (ADMIN ou LEADER)',
   })
@@ -234,7 +234,7 @@ export class PeopleController {
   }
 
   @Get('families')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Lista paginada de núcleos familiares da igreja (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Famílias listadas com sucesso' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
@@ -247,7 +247,7 @@ export class PeopleController {
   }
 
   @Post('families')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Cria um novo núcleo familiar na igreja (ADMIN ou LEADER)' })
   @ApiResponse({ status: 201, description: 'Família criada com sucesso' })
@@ -262,7 +262,7 @@ export class PeopleController {
   }
 
   @Get('families/:familyId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Retorna detalhes de um núcleo familiar (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Família encontrada' })
   @ApiResponse({ status: 404, description: 'Família não encontrada nesta igreja' })
@@ -274,7 +274,7 @@ export class PeopleController {
   }
 
   @Patch('families/:familyId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Atualiza nome ou observações de uma família (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Família atualizada com sucesso' })
   @ApiResponse({ status: 404, description: 'Família não encontrada nesta igreja' })
@@ -287,7 +287,7 @@ export class PeopleController {
   }
 
   @Delete('families/:familyId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remove um agrupamento familiar sem apagar pessoas (ADMIN ou LEADER)',
@@ -302,7 +302,7 @@ export class PeopleController {
   }
 
   @Post('families/:familyId/members')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Adiciona integrante a uma família (ADMIN ou LEADER)' })
   @ApiResponse({ status: 201, description: 'Integrante adicionado com sucesso' })
@@ -317,7 +317,7 @@ export class PeopleController {
   }
 
   @Patch('families/:familyId/members/:personId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Atualiza o papel de um integrante na família (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Papel atualizado com sucesso' })
   @ApiResponse({ status: 404, description: 'Família ou integrante não encontrado' })
@@ -332,7 +332,7 @@ export class PeopleController {
   }
 
   @Delete('families/:familyId/members/:personId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Remove integrante da família sem apagar pessoa (ADMIN ou LEADER)' })
   @ApiResponse({ status: 204, description: 'Integrante removido com sucesso' })
@@ -346,7 +346,7 @@ export class PeopleController {
   }
 
   @Get()
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Lista paginada de pessoas da igreja atual (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Lista paginada retornada com sucesso' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
@@ -360,7 +360,7 @@ export class PeopleController {
   }
 
   @Post()
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({ summary: 'Cadastra nova pessoa na igreja atual (ADMIN ou LEADER)' })
   @ApiResponse({ status: 201, description: 'Pessoa cadastrada com sucesso' })
@@ -377,7 +377,7 @@ export class PeopleController {
   }
 
   @Get(':id/family')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({
     summary:
       'Retorna núcleo familiar, responsáveis e dependentes de uma pessoa em uma chamada (ADMIN ou LEADER)',
@@ -392,7 +392,7 @@ export class PeopleController {
   }
 
   @Get(':id/guardians')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({
     summary: 'Lista responsáveis e dependentes vinculados a uma pessoa (ADMIN ou LEADER)',
   })
@@ -409,7 +409,7 @@ export class PeopleController {
   }
 
   @Post(':id/guardians')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Vincula um responsável existente a uma pessoa dependente (ADMIN ou LEADER)',
@@ -429,7 +429,7 @@ export class PeopleController {
   }
 
   @Patch(':id/guardians/:linkId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({
     summary: 'Atualiza atributos de um vínculo familiar (ADMIN ou LEADER)',
   })
@@ -448,7 +448,7 @@ export class PeopleController {
   }
 
   @Delete(':id/guardians/:linkId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remove um vínculo familiar sem apagar as pessoas (ADMIN ou LEADER)',
@@ -467,7 +467,7 @@ export class PeopleController {
   }
 
   @Post(':id/relationships')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     summary: 'Cria vínculo de parentesco para uma pessoa da igreja (ADMIN ou LEADER)',
@@ -486,7 +486,7 @@ export class PeopleController {
   }
 
   @Delete(':id/relationships/:relationshipId')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({
     summary: 'Remove vínculo de parentesco de uma pessoa da igreja (ADMIN ou LEADER)',
@@ -502,7 +502,7 @@ export class PeopleController {
   }
 
   @Get(':id')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Retorna detalhes de uma pessoa da igreja atual (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Pessoa encontrada' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })
@@ -517,7 +517,7 @@ export class PeopleController {
   }
 
   @Patch(':id')
-  @Roles(ChurchRole.ADMIN, ChurchRole.LEADER)
+  @Roles(ChurchRole.ADMIN)
   @ApiOperation({ summary: 'Atualiza cadastro de uma pessoa da igreja atual (ADMIN ou LEADER)' })
   @ApiResponse({ status: 200, description: 'Pessoa atualizada com sucesso' })
   @ApiResponse({ status: 401, description: 'Token ausente ou inválido' })

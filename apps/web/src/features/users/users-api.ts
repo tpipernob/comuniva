@@ -10,6 +10,7 @@ import {
   type PreRegisterChurchUserInput,
   type UpdateChurchUserRoleInput,
   type UpdateChurchUserStatusInput,
+  type UpdateMinistriesAssignmentInput,
 } from '@comuniva/shared';
 import type { ApiClient } from '@/lib/api-client';
 
@@ -20,6 +21,7 @@ function buildUsersPath(query: Partial<ListChurchUsersQuery>): string {
   if (query.search && query.search.trim().length > 0) params.set('search', query.search.trim());
   if (query.role !== undefined) params.set('role', query.role);
   if (query.status !== undefined) params.set('status', query.status);
+  if (query.ministry !== undefined) params.set('ministry', query.ministry);
   const qs = params.toString();
   return qs.length > 0 ? `/users?${qs}` : '/users';
 }
@@ -62,6 +64,14 @@ export function updateChurchUserStatus(
   input: UpdateChurchUserStatusInput,
 ): Promise<ChurchUserDto> {
   return apiClient.patch(`/users/${userId}/status`, input, ChurchUserDtoSchema);
+}
+
+export function updateChurchUserMinistries(
+  apiClient: ApiClient,
+  userId: string,
+  input: UpdateMinistriesAssignmentInput,
+): Promise<ChurchUserDto> {
+  return apiClient.put(`/users/${userId}/ministries`, input, ChurchUserDtoSchema);
 }
 
 export function cancelPreRegisteredChurchUser(apiClient: ApiClient, userId: string): Promise<void> {

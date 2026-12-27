@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import { MemberAccountAccessSummarySchema } from './identity';
+import {
+  MINISTRY_CODE_LABELS,
+  MemberAccountAccessSummarySchema,
+  MinistryCode,
+  MinistryCodeSchema,
+} from './identity';
 import { createPaginatedResponseSchema } from './pagination';
 import {
   FamilyDtoSchema,
@@ -13,14 +18,7 @@ import {
   PersonRelationshipDtoSchema,
 } from './people';
 
-export const MinistryCode = {
-  WORSHIP: 'WORSHIP',
-  KIDS: 'KIDS',
-} as const;
-
-export type MinistryCode = (typeof MinistryCode)[keyof typeof MinistryCode];
-
-export const MinistryCodeSchema = z.enum([MinistryCode.WORSHIP, MinistryCode.KIDS]);
+export { MINISTRY_CODE_LABELS, MinistryCode, MinistryCodeSchema };
 
 export const MinistryFilter = {
   WORSHIP: 'WORSHIP',
@@ -129,15 +127,10 @@ export type MembersExportQuery = z.infer<typeof MembersExportQuerySchema>;
 
 // --- Labels & formatting helpers ---
 
-export const MINISTRY_CODE_LABELS: Record<MinistryCode, string> = {
-  [MinistryCode.WORSHIP]: 'Louvor',
-  [MinistryCode.KIDS]: 'Infantil',
-};
-
 const WORSHIP_ROLE_LABELS: Record<string, string> = {
   LEADER: 'Líder',
   MINISTER: 'Ministro',
-  MEMBER: 'Integrante',
+  MEMBER: 'Participante',
 };
 
 const KIDS_ROLE_LABELS: Record<string, string> = {

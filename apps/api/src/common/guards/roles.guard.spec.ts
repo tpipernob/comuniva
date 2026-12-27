@@ -34,27 +34,21 @@ describe('RolesGuard', () => {
   });
 
   it('allows access when user role matches one of the required roles', () => {
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
-      ChurchRole.ADMIN,
-      ChurchRole.LEADER,
-    ]);
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([ChurchRole.ADMIN]);
 
-    const leaderContext = createRolesContext({
+    const adminContext = createRolesContext({
       userId: 'u1',
       authUserId: 'sub1',
-      email: 'leader@gmail.com',
+      email: 'admin@gmail.com',
       churchId: 'c1',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.ADMIN,
     });
 
-    expect(guard.canActivate(leaderContext)).toBe(true);
+    expect(guard.canActivate(adminContext)).toBe(true);
   });
 
-  it('rejects MEMBER with 403 FORBIDDEN when ADMIN or LEADER is required', () => {
-    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([
-      ChurchRole.ADMIN,
-      ChurchRole.LEADER,
-    ]);
+  it('rejects MEMBER with 403 FORBIDDEN when ADMIN is required', () => {
+    (reflector.getAllAndOverride as jest.Mock).mockReturnValue([ChurchRole.ADMIN]);
 
     const memberContext = createRolesContext({
       userId: 'u2',

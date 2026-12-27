@@ -12,6 +12,7 @@ import {
   KidsCheckinStatus,
   KidsSessionStatus,
   KidsTeamRole,
+  MinistryCode,
   PersonAffiliation,
   calculateAgeInYears,
   extractChildFirstName,
@@ -69,6 +70,7 @@ import {
   type UpsertMyChildCareInput,
 } from '@comuniva/shared';
 import {
+  ChurchAccessAuditAction as PrismaChurchAccessAuditAction,
   KidsAlertDisplayMode as PrismaKidsAlertDisplayMode,
   KidsAlertReason as PrismaKidsAlertReason,
   KidsAlertStatus as PrismaKidsAlertStatus,
@@ -151,21 +153,7 @@ export class KidsCheckinService {
         canViewAlerts: true,
         canEditAlertSettings: true,
         hasKidsDependents,
-        role: member ? KidsTeamRole[member.role] : null,
-      };
-    }
-
-    if (actor.role === ChurchRole.LEADER) {
-      const { member, hasKidsDependents } = includeTeamRole
-        ? await this.resolveActorTeamAndDependents(actor)
-        : { member: null, hasKidsDependents: false };
-      return {
-        canManageKids: true,
-        canOperateKids: true,
-        canViewAlerts: true,
-        canEditAlertSettings: false,
-        hasKidsDependents,
-        role: member ? KidsTeamRole[member.role] : null,
+        role: member && member.isActive ? KidsTeamRole[member.role] : null,
       };
     }
 
@@ -583,6 +571,11 @@ export class KidsCheckinService {
   ): Promise<KidsTeamMemberDto> {
     await this.requireManageKids(actor);
 
+    const nextRole = input.role ? PrismaKidsTeamRole[input.role] : PrismaKidsTeamRole.VOLUNTEER;
+    if (nextRole === PrismaKidsTeamRole.LEADER && actor.role !== ChurchRole.ADMIN) {
+      this.throwForbidden('Somente administradores podem definir líderes do Ministério Infantil.');
+    }
+
     const person = await this.peopleService.findSummaryByIdInChurch(actor.churchId, input.personId);
     if (!person || !person.isActive) {
       throw new AppException(
@@ -597,11 +590,19 @@ export class KidsCheckinService {
         data: {
           churchId: actor.churchId,
           personId: input.personId,
-          role: input.role ? PrismaKidsTeamRole[input.role] : PrismaKidsTeamRole.VOLUNTEER,
+          role: nextRole,
           notes: input.notes ?? null,
           isActive: true,
         },
       });
+      await this.recordKidsMinistryAudit(
+        actor,
+        person.id,
+        person.fullName,
+        PrismaChurchAccessAuditAction.MINISTRY_ASSIGNED,
+        null,
+        created.role,
+      );
       return this.toTeamMemberDto(created, person);
     } catch (error) {
       if (this.isUniqueConstraintError(error)) {
@@ -633,6 +634,17 @@ export class KidsCheckinService {
       );
     }
 
+    if (actor.role !== ChurchRole.ADMIN) {
+      const isPromotingToLeader =
+        input.role === KidsTeamRole.LEADER && existing.role !== PrismaKidsTeamRole.LEADER;
+      const isTouchingLeader = existing.role === PrismaKidsTeamRole.LEADER;
+      if (isPromotingToLeader || isTouchingLeader) {
+        this.throwForbidden(
+          'Somente administradores podem promover, alterar ou desativar líderes do Ministério Infantil.',
+        );
+      }
+    }
+
     const updated = await this.prisma.kidsTeamMember.update({
       where: { id: existing.id },
       data: {
@@ -650,7 +662,79 @@ export class KidsCheckinService {
       throw new AppException(ErrorCode.NOT_FOUND, 'Pessoa não encontrada.', HttpStatus.NOT_FOUND);
     }
 
+    if (!existing.isActive && updated.isActive) {
+      await this.recordKidsMinistryAudit(
+        actor,
+        person.id,
+        person.fullName,
+        PrismaChurchAccessAuditAction.MINISTRY_ASSIGNED,
+        null,
+        updated.role,
+      );
+    } else if (existing.isActive && !updated.isActive) {
+      await this.recordKidsMinistryAudit(
+        actor,
+        person.id,
+        person.fullName,
+        PrismaChurchAccessAuditAction.MINISTRY_REMOVED,
+        existing.role,
+        null,
+      );
+    } else if (existing.isActive && updated.isActive && existing.role !== updated.role) {
+      await this.recordKidsMinistryAudit(
+        actor,
+        person.id,
+        person.fullName,
+        PrismaChurchAccessAuditAction.MINISTRY_ROLE_CHANGED,
+        existing.role,
+        updated.role,
+      );
+    }
+
     return this.toTeamMemberDto(updated, person);
+  }
+
+  private async recordKidsMinistryAudit(
+    actor: AuthenticatedContext,
+    personId: string,
+    personName: string,
+    action: PrismaChurchAccessAuditAction,
+    previousMinistryRole: PrismaKidsTeamRole | null,
+    newMinistryRole: PrismaKidsTeamRole | null,
+  ): Promise<void> {
+    if (typeof this.prisma.churchAccessAuditLog?.create !== 'function') {
+      return;
+    }
+
+    let targetUserId: string | null = null;
+    let targetEmail: string | null = null;
+    if (typeof this.prisma.person?.findFirst === 'function') {
+      const personMeta = await this.prisma.person.findFirst({
+        where: { id: personId, churchId: actor.churchId },
+        select: { userId: true, email: true },
+      });
+      targetUserId = personMeta?.userId ?? null;
+      targetEmail = personMeta?.email ?? null;
+    }
+
+    await this.prisma.churchAccessAuditLog.create({
+      data: {
+        churchId: actor.churchId,
+        actorUserId: actor.userId,
+        actorName: actor.userProfile?.name?.trim() || actor.email,
+        actorEmail: actor.email,
+        targetUserId,
+        targetPersonId: personId,
+        targetName: personName,
+        targetEmail,
+        action,
+        previousRole: null,
+        newRole: null,
+        ministry: MinistryCode.KIDS,
+        previousMinistryRole,
+        newMinistryRole,
+      },
+    });
   }
 
   // --- Rooms ---

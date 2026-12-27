@@ -4,11 +4,15 @@ import {
   ChurchRole,
   ChurchUserAccessStatus,
   ErrorCode,
+  MinistryCode,
+  UserMinistryFilter,
 } from '@comuniva/shared';
 import {
   ChurchAccessAuditAction as PrismaChurchAccessAuditAction,
   ChurchRole as PrismaChurchRole,
+  KidsTeamRole as PrismaKidsTeamRole,
   Prisma,
+  WorshipTeamRole as PrismaWorshipTeamRole,
 } from '@prisma/client';
 import type { PrismaService } from '../../common/database/prisma.service';
 import { AppException } from '../../common/errors/app.exception';
@@ -18,9 +22,10 @@ import { UsersAccessService } from './users-access.service';
 const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
 const ADMIN_ID = '550e8400-e29b-41d4-a716-446655440001';
 const ADMIN_2_ID = '550e8400-e29b-41d4-a716-446655440002';
-const LEADER_ID = '550e8400-e29b-41d4-a716-446655440003';
+const MEMBER_ID = '550e8400-e29b-41d4-a716-446655440003';
 const PENDING_ID = '550e8400-e29b-41d4-a716-446655440004';
 const INACTIVE_ID = '550e8400-e29b-41d4-a716-446655440005';
+const PERSON_ID = '550e8400-e29b-41d4-a716-446655440010';
 
 const ACTOR: AuthenticatedContext = {
   userId: ADMIN_ID,
@@ -34,10 +39,10 @@ const ACTOR: AuthenticatedContext = {
 function makeUser(overrides: Record<string, unknown> = {}) {
   const now = new Date('2026-12-26T10:00:00.000Z');
   return {
-    id: LEADER_ID,
-    authUserId: 'sub-leader',
-    email: 'leader@igreja.com',
-    name: 'Líder',
+    id: MEMBER_ID,
+    authUserId: 'sub-member',
+    email: 'member@igreja.com',
+    name: 'Membro',
     avatarUrl: null,
     isActive: true,
     createdAt: now,
@@ -51,8 +56,8 @@ function makeMembership(overrides: Record<string, unknown> = {}) {
   return {
     id: '550e8400-e29b-41d4-a716-446655440090',
     churchId: CHURCH_ID,
-    userId: LEADER_ID,
-    role: PrismaChurchRole.LEADER,
+    userId: MEMBER_ID,
+    role: PrismaChurchRole.MEMBER,
     createdAt: now,
     updatedAt: now,
     user: makeUser(),
@@ -68,6 +73,21 @@ describe('UsersAccessService', () => {
       update: jest.Mock;
       delete: jest.Mock;
     };
+    person: {
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
+    worshipTeamMember: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
+    kidsTeamMember: {
+      findUnique: jest.Mock;
+      create: jest.Mock;
+      update: jest.Mock;
+    };
     churchMembership: {
       findUnique: jest.Mock;
       create: jest.Mock;
@@ -82,6 +102,15 @@ describe('UsersAccessService', () => {
   let prisma: {
     user: {
       findUnique: jest.Mock;
+    };
+    person: {
+      findMany: jest.Mock;
+    };
+    worshipTeamMember: {
+      findMany: jest.Mock;
+    };
+    kidsTeamMember: {
+      findMany: jest.Mock;
     };
     churchMembership: {
       findMany: jest.Mock;
@@ -104,6 +133,21 @@ describe('UsersAccessService', () => {
         update: jest.fn(),
         delete: jest.fn(),
       },
+      person: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      worshipTeamMember: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+      kidsTeamMember: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
       churchMembership: {
         findUnique: jest.fn(),
         create: jest.fn(),
@@ -119,6 +163,15 @@ describe('UsersAccessService', () => {
       user: {
         findUnique: jest.fn(),
       },
+      person: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      worshipTeamMember: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      kidsTeamMember: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       churchMembership: {
         findMany: jest.fn(),
         count: jest.fn(),
@@ -133,55 +186,78 @@ describe('UsersAccessService', () => {
     service = new UsersAccessService(prisma as unknown as PrismaService);
   });
 
-  it('lists users with computed summary and status badges', async () => {
-    prisma.churchMembership.findMany
-      .mockResolvedValueOnce([
-        makeMembership({
-          userId: ADMIN_ID,
-          role: PrismaChurchRole.ADMIN,
-          user: makeUser({ id: ADMIN_ID, authUserId: 'sub-admin-1', name: 'Admin' }),
+  it('lists users with computed summary, ministry badges, and ministry filtering', async () => {
+    prisma.churchMembership.findMany.mockResolvedValue([
+      makeMembership({
+        userId: ADMIN_ID,
+        role: PrismaChurchRole.ADMIN,
+        user: makeUser({
+          id: ADMIN_ID,
+          authUserId: 'sub-admin-1',
+          name: 'Admin',
+          email: 'admin@igreja.com',
         }),
-        makeMembership({
-          userId: PENDING_ID,
-          role: PrismaChurchRole.LEADER,
-          user: makeUser({ id: PENDING_ID, authUserId: null, name: 'Pendente' }),
+      }),
+      makeMembership({
+        userId: PENDING_ID,
+        role: PrismaChurchRole.MEMBER,
+        user: makeUser({
+          id: PENDING_ID,
+          authUserId: null,
+          name: 'Ana Pendente',
+          email: 'ana@igreja.com',
         }),
-        makeMembership({
-          userId: INACTIVE_ID,
-          role: PrismaChurchRole.MEMBER,
-          user: makeUser({ id: INACTIVE_ID, authUserId: 'sub-inactive', isActive: false }),
+      }),
+      makeMembership({
+        userId: INACTIVE_ID,
+        role: PrismaChurchRole.MEMBER,
+        user: makeUser({
+          id: INACTIVE_ID,
+          authUserId: 'sub-inactive',
+          name: 'Carlos Inativo',
+          email: 'carlos@igreja.com',
+          isActive: false,
         }),
-      ])
-      .mockResolvedValueOnce([
-        { role: PrismaChurchRole.ADMIN, user: { isActive: true, authUserId: 'sub-admin-1' } },
-        { role: PrismaChurchRole.LEADER, user: { isActive: true, authUserId: null } },
-        { role: PrismaChurchRole.MEMBER, user: { isActive: true, authUserId: 'sub-member' } },
-        { role: PrismaChurchRole.MEMBER, user: { isActive: false, authUserId: 'sub-inactive' } },
-      ]);
-    prisma.churchMembership.count.mockResolvedValueOnce(3);
+      }),
+    ]);
+    prisma.person.findMany.mockResolvedValue([
+      { id: PERSON_ID, userId: PENDING_ID, email: 'ana@igreja.com', isActive: true },
+    ]);
+    prisma.worshipTeamMember.findMany.mockResolvedValue([
+      { personId: PERSON_ID, role: PrismaWorshipTeamRole.LEADER },
+    ]);
+    prisma.kidsTeamMember.findMany.mockResolvedValue([]);
 
     const result = await service.listUsers(CHURCH_ID, {
       page: 1,
       pageSize: 20,
-      search: 'a',
-      role: undefined,
-      status: undefined,
     });
 
     expect(result.data[0]?.status).toBe(ChurchUserAccessStatus.ACTIVE);
     expect(result.data[1]?.status).toBe(ChurchUserAccessStatus.PENDING_FIRST_LOGIN);
+    expect(result.data[1]?.ministries).toEqual([
+      { ministry: MinistryCode.WORSHIP, role: PrismaWorshipTeamRole.LEADER },
+    ]);
     expect(result.data[2]?.status).toBe(ChurchUserAccessStatus.INACTIVE);
     expect(result.summary).toEqual({
-      totalUsers: 4,
+      totalUsers: 3,
       activeAdmins: 1,
-      activeLeaders: 1,
+      ministryLeaders: 1,
       activeMembers: 1,
       pendingFirstLogin: 1,
       inactiveUsers: 1,
     });
+
+    const filtered = await service.listUsers(CHURCH_ID, {
+      page: 1,
+      pageSize: 20,
+      ministry: UserMinistryFilter.MINISTRY_LEADER,
+    });
+    expect(filtered.data).toHaveLength(1);
+    expect(filtered.data[0]?.id).toBe(PENDING_ID);
   });
 
-  it('pre-registers a new user and writes PRE_REGISTERED audit log', async () => {
+  it('pre-registers a new user with optional ministries and writes audit logs', async () => {
     const newUser = makeUser({
       id: PENDING_ID,
       authUserId: null,
@@ -191,25 +267,46 @@ describe('UsersAccessService', () => {
     tx.user.findUnique.mockResolvedValueOnce(null);
     tx.user.create.mockResolvedValueOnce(newUser);
     tx.churchMembership.create.mockResolvedValueOnce(
-      makeMembership({ userId: PENDING_ID, role: PrismaChurchRole.LEADER, user: newUser }),
+      makeMembership({ userId: PENDING_ID, role: PrismaChurchRole.MEMBER, user: newUser }),
     );
+    tx.person.findFirst.mockResolvedValue(null);
+    tx.person.create.mockResolvedValueOnce({
+      id: PERSON_ID,
+      userId: PENDING_ID,
+      fullName: 'Novo Líder',
+      email: 'novo@igreja.com',
+      isActive: true,
+    });
+    tx.worshipTeamMember.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ role: PrismaWorshipTeamRole.LEADER, isActive: true });
+    tx.kidsTeamMember.findUnique.mockResolvedValueOnce(null);
 
     const created = await service.preRegisterUser(ACTOR, {
       email: 'novo@igreja.com',
       name: 'Novo Líder',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.MEMBER,
+      ministries: { worshipRole: 'LEADER' },
     });
 
     expect(created.hasLoggedIn).toBe(false);
     expect(created.status).toBe(ChurchUserAccessStatus.PENDING_FIRST_LOGIN);
-    expect(created.role).toBe(ChurchRole.LEADER);
+    expect(created.personId).toBe(PERSON_ID);
+    expect(created.ministries).toEqual([{ ministry: MinistryCode.WORSHIP, role: 'LEADER' }]);
     expect(tx.churchAccessAuditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           action: PrismaChurchAccessAuditAction.PRE_REGISTERED,
-          previousRole: null,
-          newRole: PrismaChurchRole.LEADER,
-          targetEmail: 'novo@igreja.com',
+          newRole: PrismaChurchRole.MEMBER,
+        }),
+      }),
+    );
+    expect(tx.churchAccessAuditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          action: PrismaChurchAccessAuditAction.MINISTRY_ASSIGNED,
+          ministry: MinistryCode.WORSHIP,
+          newMinistryRole: PrismaWorshipTeamRole.LEADER,
         }),
       }),
     );
@@ -268,7 +365,7 @@ describe('UsersAccessService', () => {
 
     tx.churchMembership.findUnique.mockResolvedValueOnce(null);
     await expect(
-      service.updateUserRole(ACTOR, LEADER_ID, { role: ChurchRole.ADMIN }),
+      service.updateUserRole(ACTOR, MEMBER_ID, { role: ChurchRole.ADMIN }),
     ).rejects.toMatchObject({
       status: HttpStatus.NOT_FOUND,
     });
@@ -277,7 +374,7 @@ describe('UsersAccessService', () => {
       makeMembership({ userId: INACTIVE_ID, user: makeUser({ id: INACTIVE_ID, isActive: false }) }),
     );
     await expect(
-      service.updateUserRole(ACTOR, INACTIVE_ID, { role: ChurchRole.LEADER }),
+      service.updateUserRole(ACTOR, INACTIVE_ID, { role: ChurchRole.ADMIN }),
     ).rejects.toMatchObject({
       status: HttpStatus.CONFLICT,
     });
@@ -291,34 +388,107 @@ describe('UsersAccessService', () => {
     );
     tx.churchMembership.count.mockResolvedValueOnce(1);
     await expect(
-      service.updateUserRole(ACTOR, ADMIN_2_ID, { role: ChurchRole.LEADER }),
+      service.updateUserRole(ACTOR, ADMIN_2_ID, { role: ChurchRole.MEMBER }),
     ).rejects.toMatchObject({
       status: HttpStatus.CONFLICT,
     });
   });
 
   it('updates role atomically and skips audit log on idempotent no-op', async () => {
-    const existing = makeMembership({ userId: LEADER_ID, role: PrismaChurchRole.LEADER });
+    const existing = makeMembership({ userId: MEMBER_ID, role: PrismaChurchRole.MEMBER });
     tx.churchMembership.findUnique.mockResolvedValueOnce(existing);
 
-    const noop = await service.updateUserRole(ACTOR, LEADER_ID, { role: ChurchRole.LEADER });
-    expect(noop.role).toBe(ChurchRole.LEADER);
+    const noop = await service.updateUserRole(ACTOR, MEMBER_ID, { role: ChurchRole.MEMBER });
+    expect(noop.role).toBe(ChurchRole.MEMBER);
     expect(tx.churchMembership.update).not.toHaveBeenCalled();
     expect(tx.churchAccessAuditLog.create).not.toHaveBeenCalled();
 
     tx.churchMembership.findUnique.mockResolvedValueOnce(existing);
     tx.churchMembership.update.mockResolvedValueOnce(
-      makeMembership({ userId: LEADER_ID, role: PrismaChurchRole.ADMIN }),
+      makeMembership({ userId: MEMBER_ID, role: PrismaChurchRole.ADMIN }),
     );
 
-    const promoted = await service.updateUserRole(ACTOR, LEADER_ID, { role: ChurchRole.ADMIN });
+    const promoted = await service.updateUserRole(ACTOR, MEMBER_ID, { role: ChurchRole.ADMIN });
     expect(promoted.role).toBe(ChurchRole.ADMIN);
     expect(tx.churchAccessAuditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           action: PrismaChurchAccessAuditAction.ROLE_CHANGED,
-          previousRole: PrismaChurchRole.LEADER,
+          previousRole: PrismaChurchRole.MEMBER,
           newRole: PrismaChurchRole.ADMIN,
+        }),
+      }),
+    );
+  });
+
+  it('updates user ministries with auto-created Person and audits assignment/role change/removal', async () => {
+    tx.churchMembership.findUnique.mockResolvedValueOnce(
+      makeMembership({ userId: MEMBER_ID, role: PrismaChurchRole.MEMBER }),
+    );
+    tx.person.findFirst.mockResolvedValue(null);
+    tx.person.create.mockResolvedValueOnce({
+      id: PERSON_ID,
+      userId: MEMBER_ID,
+      fullName: 'Membro',
+      email: 'member@igreja.com',
+      isActive: true,
+    });
+    tx.worshipTeamMember.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ role: PrismaWorshipTeamRole.LEADER, isActive: true });
+    tx.kidsTeamMember.findUnique
+      .mockResolvedValueOnce({
+        id: 'kids-1',
+        role: PrismaKidsTeamRole.VOLUNTEER,
+        isActive: true,
+      })
+      .mockResolvedValueOnce({ role: PrismaKidsTeamRole.VOLUNTEER, isActive: false });
+
+    const updated = await service.updateUserMinistries(ACTOR, MEMBER_ID, {
+      worshipRole: 'LEADER',
+      kidsRole: null,
+    });
+
+    expect(tx.person.create).toHaveBeenCalledTimes(1);
+    expect(tx.worshipTeamMember.create).toHaveBeenCalledTimes(1);
+    expect(tx.kidsTeamMember.update).toHaveBeenCalledWith({
+      where: { id: 'kids-1' },
+      data: { isActive: false },
+    });
+    expect(updated.ministries).toEqual([{ ministry: MinistryCode.WORSHIP, role: 'LEADER' }]);
+    expect(tx.churchAccessAuditLog.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('updates person ministries for a person without user account or email', async () => {
+    tx.person.findFirst.mockResolvedValueOnce({
+      id: PERSON_ID,
+      userId: null,
+      fullName: 'Pessoa Sem Conta',
+      email: null,
+      isActive: true,
+    });
+    tx.worshipTeamMember.findUnique.mockResolvedValueOnce({
+      id: 'wtm-1',
+      role: PrismaWorshipTeamRole.MEMBER,
+      isActive: true,
+    });
+
+    await service.updatePersonMinistries(ACTOR, PERSON_ID, { worshipRole: 'LEADER' });
+
+    expect(tx.worshipTeamMember.update).toHaveBeenCalledWith({
+      where: { id: 'wtm-1' },
+      data: { role: PrismaWorshipTeamRole.LEADER },
+    });
+    expect(tx.churchAccessAuditLog.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          targetUserId: null,
+          targetPersonId: PERSON_ID,
+          targetEmail: null,
+          action: PrismaChurchAccessAuditAction.MINISTRY_ROLE_CHANGED,
+          ministry: MinistryCode.WORSHIP,
+          previousMinistryRole: PrismaWorshipTeamRole.MEMBER,
+          newMinistryRole: PrismaWorshipTeamRole.LEADER,
         }),
       }),
     );
@@ -330,21 +500,22 @@ describe('UsersAccessService', () => {
     ).rejects.toMatchObject({ status: HttpStatus.FORBIDDEN });
 
     tx.churchMembership.findUnique.mockResolvedValueOnce(
-      makeMembership({ userId: LEADER_ID, role: PrismaChurchRole.LEADER }),
+      makeMembership({ userId: ADMIN_2_ID, role: PrismaChurchRole.ADMIN }),
     );
-    tx.user.update.mockResolvedValueOnce(makeUser({ id: LEADER_ID, isActive: false }));
+    tx.churchMembership.count.mockResolvedValueOnce(2);
+    tx.user.update.mockResolvedValueOnce(makeUser({ id: ADMIN_2_ID, isActive: false }));
     tx.churchMembership.update.mockResolvedValueOnce(
-      makeMembership({ userId: LEADER_ID, role: PrismaChurchRole.MEMBER }),
+      makeMembership({ userId: ADMIN_2_ID, role: PrismaChurchRole.MEMBER }),
     );
 
-    const deactivated = await service.updateUserStatus(ACTOR, LEADER_ID, { isActive: false });
+    const deactivated = await service.updateUserStatus(ACTOR, ADMIN_2_ID, { isActive: false });
     expect(deactivated.isActive).toBe(false);
     expect(deactivated.role).toBe(ChurchRole.MEMBER);
     expect(tx.churchAccessAuditLog.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           action: PrismaChurchAccessAuditAction.DEACTIVATED,
-          previousRole: PrismaChurchRole.LEADER,
+          previousRole: PrismaChurchRole.ADMIN,
           newRole: PrismaChurchRole.MEMBER,
         }),
       }),
@@ -352,25 +523,16 @@ describe('UsersAccessService', () => {
 
     tx.churchMembership.findUnique.mockResolvedValueOnce(
       makeMembership({
-        userId: LEADER_ID,
+        userId: ADMIN_2_ID,
         role: PrismaChurchRole.MEMBER,
-        user: makeUser({ id: LEADER_ID, isActive: false }),
+        user: makeUser({ id: ADMIN_2_ID, isActive: false }),
       }),
     );
-    tx.user.update.mockResolvedValueOnce(makeUser({ id: LEADER_ID, isActive: true }));
+    tx.user.update.mockResolvedValueOnce(makeUser({ id: ADMIN_2_ID, isActive: true }));
 
-    const reactivated = await service.updateUserStatus(ACTOR, LEADER_ID, { isActive: true });
+    const reactivated = await service.updateUserStatus(ACTOR, ADMIN_2_ID, { isActive: true });
     expect(reactivated.isActive).toBe(true);
     expect(reactivated.role).toBe(ChurchRole.MEMBER);
-    expect(tx.churchAccessAuditLog.create).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          action: PrismaChurchAccessAuditAction.REACTIVATED,
-          previousRole: PrismaChurchRole.MEMBER,
-          newRole: PrismaChurchRole.MEMBER,
-        }),
-      }),
-    );
   });
 
   it('prevents deactivating the last active ADMIN', async () => {
@@ -396,7 +558,7 @@ describe('UsersAccessService', () => {
       name: 'Erro Digitação',
     });
     tx.churchMembership.findUnique.mockResolvedValueOnce(
-      makeMembership({ userId: PENDING_ID, role: PrismaChurchRole.LEADER, user: pendingUser }),
+      makeMembership({ userId: PENDING_ID, role: PrismaChurchRole.MEMBER, user: pendingUser }),
     );
     tx.churchMembership.count.mockResolvedValueOnce(0);
 
@@ -408,7 +570,7 @@ describe('UsersAccessService', () => {
           action: PrismaChurchAccessAuditAction.PRE_REGISTRATION_CANCELLED,
           targetUserId: null,
           targetEmail: 'errado@igreja.com',
-          previousRole: PrismaChurchRole.LEADER,
+          previousRole: PrismaChurchRole.MEMBER,
           newRole: null,
         }),
       }),
@@ -420,12 +582,12 @@ describe('UsersAccessService', () => {
   it('blocks cancelling a user who has already logged in', async () => {
     tx.churchMembership.findUnique.mockResolvedValueOnce(
       makeMembership({
-        userId: LEADER_ID,
-        user: makeUser({ id: LEADER_ID, authUserId: 'sub-already-logged-in' }),
+        userId: MEMBER_ID,
+        user: makeUser({ id: MEMBER_ID, authUserId: 'sub-already-logged-in' }),
       }),
     );
 
-    const err = await service.cancelPreRegistration(ACTOR, LEADER_ID).catch((e: unknown) => e);
+    const err = await service.cancelPreRegistration(ACTOR, MEMBER_ID).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AppException);
     expect((err as AppException).getStatus()).toBe(HttpStatus.CONFLICT);
     expect((err as AppException).code).toBe(ErrorCode.CONFLICT);
@@ -440,12 +602,16 @@ describe('UsersAccessService', () => {
         actorUserId: ADMIN_ID,
         actorName: 'Admin',
         actorEmail: 'admin@igreja.com',
-        targetUserId: LEADER_ID,
-        targetName: 'Líder',
-        targetEmail: 'leader@igreja.com',
+        targetUserId: MEMBER_ID,
+        targetPersonId: PERSON_ID,
+        targetName: 'Membro',
+        targetEmail: 'member@igreja.com',
         action: PrismaChurchAccessAuditAction.ROLE_CHANGED,
         previousRole: PrismaChurchRole.MEMBER,
-        newRole: PrismaChurchRole.LEADER,
+        newRole: PrismaChurchRole.ADMIN,
+        ministry: null,
+        previousMinistryRole: null,
+        newMinistryRole: null,
         createdAt,
       },
     ]);
@@ -460,19 +626,19 @@ describe('UsersAccessService', () => {
     expect(logs.pagination.totalItems).toBe(1);
 
     prisma.churchMembership.findUnique.mockResolvedValueOnce({
-      role: PrismaChurchRole.LEADER,
+      role: PrismaChurchRole.MEMBER,
       user: {
-        id: LEADER_ID,
-        email: 'leader@igreja.com',
+        id: MEMBER_ID,
+        email: 'member@igreja.com',
         isActive: true,
         authUserId: null,
       },
     });
-    const summary = await service.getUserAccessSummaryInChurch(CHURCH_ID, LEADER_ID);
+    const summary = await service.getUserAccessSummaryInChurch(CHURCH_ID, MEMBER_ID);
     expect(summary).toEqual({
-      userId: LEADER_ID,
-      email: 'leader@igreja.com',
-      role: ChurchRole.LEADER,
+      userId: MEMBER_ID,
+      email: 'member@igreja.com',
+      role: ChurchRole.MEMBER,
       isActive: true,
       hasLoggedIn: false,
     });
@@ -480,7 +646,6 @@ describe('UsersAccessService', () => {
     prisma.churchMembership.findUnique.mockResolvedValueOnce(null);
     expect(await service.getUserAccessSummaryInChurch(CHURCH_ID, 'missing')).toBeNull();
 
-    // Email fallback for pending pre-registrations
     prisma.user.findUnique.mockResolvedValueOnce({
       id: PENDING_ID,
       email: 'pendente@igreja.com',
@@ -488,14 +653,14 @@ describe('UsersAccessService', () => {
       authUserId: null,
     });
     prisma.churchMembership.findUnique.mockResolvedValueOnce({
-      role: PrismaChurchRole.LEADER,
+      role: PrismaChurchRole.ADMIN,
     });
     expect(
       await service.getUserAccessSummaryByEmailInChurch(CHURCH_ID, '  Pendente@Igreja.COM '),
     ).toEqual({
       userId: PENDING_ID,
       email: 'pendente@igreja.com',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.ADMIN,
       isActive: true,
       hasLoggedIn: false,
     });

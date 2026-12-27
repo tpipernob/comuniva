@@ -4,9 +4,12 @@ import {
   ChurchRole,
   ErrorCode,
   normalizeEmail,
+  type AuthSessionAccessDto,
   type AuthSessionDto,
   type ChurchDto,
+  type KidsMinistryRole,
   type UpdateChurchInput,
+  type WorshipMinistryRole,
 } from '@comuniva/shared';
 import { ChurchRole as PrismaChurchRole, Prisma, type User } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
@@ -147,10 +150,12 @@ export class IdentityService implements IdentityContextResolver {
   async getSession(actor: AuthenticatedContext): Promise<AuthSessionDto> {
     if (actor.userProfile) {
       const cached = this.churchByIdCache.get(actor.churchId);
-      const church =
+      const [church, access] = await Promise.all([
         cached && Date.now() < cached.expiresAt
-          ? cached.church
-          : await this.getCurrentChurch(actor.churchId);
+          ? Promise.resolve(cached.church)
+          : this.getCurrentChurch(actor.churchId),
+        this.resolveSessionAccess(actor.churchId, actor.userId, actor.email, actor.role),
+      ]);
 
       return {
         user: {
@@ -161,6 +166,7 @@ export class IdentityService implements IdentityContextResolver {
         },
         church,
         role: actor.role,
+        access,
       };
     }
 
@@ -195,6 +201,13 @@ export class IdentityService implements IdentityContextResolver {
 
     const church = this.toChurchDto(membership.church);
     this.cacheChurch(church);
+    const sharedRole = this.toSharedRole(membership.role);
+    const access = await this.resolveSessionAccess(
+      actor.churchId,
+      membership.user.id,
+      membership.user.email,
+      sharedRole,
+    );
 
     return {
       user: {
@@ -204,7 +217,83 @@ export class IdentityService implements IdentityContextResolver {
         avatarUrl: membership.user.avatarUrl,
       },
       church,
-      role: this.toSharedRole(membership.role),
+      role: sharedRole,
+      access,
+    };
+  }
+
+  private async resolveSessionAccess(
+    churchId: string,
+    userId: string,
+    email: string,
+    role: ChurchRole,
+  ): Promise<AuthSessionAccessDto> {
+    const isAdmin = role === ChurchRole.ADMIN;
+    const normalizedEmail = normalizeEmail(email);
+
+    let person: { id: string; isActive: boolean } | null = null;
+    if (typeof this.prisma.person?.findFirst === 'function') {
+      person =
+        (await this.prisma.person.findFirst({
+          where: { churchId, userId },
+          select: { id: true, isActive: true },
+        })) ??
+        (await this.prisma.person.findFirst({
+          where: { churchId, email: normalizedEmail },
+          select: { id: true, isActive: true },
+        }));
+    }
+
+    let worshipRole: WorshipMinistryRole | null = null;
+    let kidsRole: KidsMinistryRole | null = null;
+    let hasKidsDependents = false;
+
+    if (person?.isActive) {
+      const [worshipMember, kidsMember, activeDependentsCount] = await Promise.all([
+        typeof this.prisma.worshipTeamMember?.findUnique === 'function'
+          ? this.prisma.worshipTeamMember.findUnique({
+              where: { churchId_personId: { churchId, personId: person.id } },
+              select: { role: true, isActive: true },
+            })
+          : Promise.resolve(null),
+        typeof this.prisma.kidsTeamMember?.findUnique === 'function'
+          ? this.prisma.kidsTeamMember.findUnique({
+              where: { churchId_personId: { churchId, personId: person.id } },
+              select: { role: true, isActive: true },
+            })
+          : Promise.resolve(null),
+        typeof this.prisma.personGuardian?.count === 'function'
+          ? this.prisma.personGuardian.count({
+              where: {
+                churchId,
+                guardianPersonId: person.id,
+                dependentPerson: { isActive: true },
+              },
+            })
+          : Promise.resolve(0),
+      ]);
+
+      worshipRole = worshipMember?.isActive ? (worshipMember.role as WorshipMinistryRole) : null;
+      kidsRole = kidsMember?.isActive ? (kidsMember.role as KidsMinistryRole) : null;
+      hasKidsDependents = activeDependentsCount > 0;
+    }
+
+    return {
+      canManagePeople: isAdmin,
+      canManageUsers: isAdmin,
+      worship: {
+        canView: isAdmin || worshipRole !== null,
+        canManage: isAdmin || worshipRole === 'LEADER',
+        role: worshipRole,
+      },
+      kids: {
+        canManage: isAdmin || kidsRole === 'LEADER',
+        canOperate: isAdmin || kidsRole === 'LEADER' || kidsRole === 'VOLUNTEER',
+        canViewAlerts: isAdmin || kidsRole !== null,
+        canEditAlertSettings: isAdmin,
+        hasKidsDependents,
+        role: kidsRole,
+      },
     };
   }
 

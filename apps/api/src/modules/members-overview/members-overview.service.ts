@@ -13,7 +13,9 @@ import {
   type PaginatedResponse,
   type PersonDto,
   type PersonMinistryMembershipDto,
+  type UpdateMinistriesAssignmentInput,
 } from '@comuniva/shared';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
 import { UsersAccessService } from '../identity/users-access.service';
 import {
   KidsCheckinService,
@@ -114,6 +116,15 @@ export class MembersOverviewService {
       ministries: ministriesMap.get(personId) ?? [],
       accountAccess,
     };
+  }
+
+  async updatePersonMinistries(
+    actor: AuthenticatedContext,
+    personId: string,
+    input: UpdateMinistriesAssignmentInput,
+  ): Promise<MemberDetail360Dto> {
+    await this.usersAccessService.updatePersonMinistries(actor, personId, input);
+    return this.getDetail(actor.churchId, personId);
   }
 
   private async queryEnrichedPeople(

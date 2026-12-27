@@ -1,12 +1,24 @@
+import { ChurchRole } from '@comuniva/shared';
+import type { AuthenticatedContext } from '../../common/types/authenticated-context';
 import { MembersOverviewController } from './members-overview.controller';
 import type { MembersOverviewService } from './members-overview.service';
 
 const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
 const PERSON_ID = '550e8400-e29b-41d4-a716-446655440011';
+const ACTOR: AuthenticatedContext = {
+  userId: '550e8400-e29b-41d4-a716-446655440001',
+  authUserId: 'sub-admin',
+  email: 'admin@igreja.com',
+  churchId: CHURCH_ID,
+  role: ChurchRole.ADMIN,
+};
 
 describe('MembersOverviewController', () => {
   let service: jest.Mocked<
-    Pick<MembersOverviewService, 'getSummary' | 'listPeople' | 'exportPeople' | 'getDetail'>
+    Pick<
+      MembersOverviewService,
+      'getSummary' | 'listPeople' | 'exportPeople' | 'getDetail' | 'updatePersonMinistries'
+    >
   >;
   let controller: MembersOverviewController;
 
@@ -16,11 +28,12 @@ describe('MembersOverviewController', () => {
       listPeople: jest.fn(),
       exportPeople: jest.fn(),
       getDetail: jest.fn(),
+      updatePersonMinistries: jest.fn(),
     };
     controller = new MembersOverviewController(service as unknown as MembersOverviewService);
   });
 
-  it('delegates summary, people, export and detail endpoints to MembersOverviewService', async () => {
+  it('delegates summary, people, export, detail and ministries endpoints to MembersOverviewService', async () => {
     service.getSummary.mockResolvedValue({
       totalActive: 1,
       members: 1,
@@ -52,6 +65,15 @@ describe('MembersOverviewController', () => {
       ministries: [],
       accountAccess: null,
     });
+    service.updatePersonMinistries.mockResolvedValue({
+      person: {} as never,
+      family: null,
+      guardians: [],
+      dependents: [],
+      relationships: [],
+      ministries: [],
+      accountAccess: null,
+    });
 
     await controller.getSummary(CHURCH_ID, { month: 12 });
     expect(service.getSummary).toHaveBeenCalledWith(CHURCH_ID, { month: 12 });
@@ -68,5 +90,10 @@ describe('MembersOverviewController', () => {
 
     await controller.getDetail(CHURCH_ID, PERSON_ID);
     expect(service.getDetail).toHaveBeenCalledWith(CHURCH_ID, PERSON_ID);
+
+    await controller.updatePersonMinistries(ACTOR, PERSON_ID, { worshipRole: 'LEADER' });
+    expect(service.updatePersonMinistries).toHaveBeenCalledWith(ACTOR, PERSON_ID, {
+      worshipRole: 'LEADER',
+    });
   });
 });

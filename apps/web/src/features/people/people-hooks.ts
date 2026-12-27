@@ -180,6 +180,7 @@ export function useCreateMyDependentMutation() {
         queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });
@@ -198,6 +199,7 @@ export function useUpdateMyDependentMutation() {
         queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });
@@ -216,6 +218,7 @@ export function useLinkPersonGuardianMutation() {
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });
@@ -257,6 +260,7 @@ export function useUnlinkPersonGuardianMutation() {
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });

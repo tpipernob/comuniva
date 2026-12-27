@@ -1,11 +1,16 @@
-import type { MembersExportQuery, MembersOverviewQuery } from '@comuniva/shared';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import type {
+  MembersExportQuery,
+  MembersOverviewQuery,
+  UpdateMinistriesAssignmentInput,
+} from '@comuniva/shared';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
 import {
   exportMembersOverview,
   getMemberDetail360,
   getMembersSummary,
   listMembersOverview,
+  updatePersonMinistries,
 } from './members-overview-api';
 
 export const membersOverviewKeys = {
@@ -51,5 +56,30 @@ export function useExportMembersOverviewMutation() {
   const { apiClient } = useAuth();
   return useMutation({
     mutationFn: (query: Partial<MembersExportQuery>) => exportMembersOverview(apiClient, query),
+  });
+}
+
+export function useUpdatePersonMinistriesMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      personId,
+      input,
+    }: {
+      personId: string;
+      input: UpdateMinistriesAssignmentInput;
+    }) => updatePersonMinistries(apiClient, personId, input),
+    onSuccess: (updatedDetail) => {
+      queryClient.setQueryData(
+        membersOverviewKeys.detail(updatedDetail.person.id),
+        updatedDetail,
+      );
+      void queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all });
+      void queryClient.invalidateQueries({ queryKey: ['users'] });
+      void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+      void queryClient.invalidateQueries({ queryKey: ['worship-team'] });
+      void queryClient.invalidateQueries({ queryKey: ['kids'] });
+    },
   });
 }

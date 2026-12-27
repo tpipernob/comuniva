@@ -2,9 +2,14 @@ import {
   ChurchAccessAuditAction,
   ChurchRole,
   ChurchUserAccessStatus,
+  MinistryCode,
+  UserMinistryFilter,
   type ChurchUserDto,
+  type KidsMinistryRole,
+  type WorshipMinistryRole,
 } from '@comuniva/shared';
 import {
+  HandHeart,
   History,
   Plus,
   Search,
@@ -27,6 +32,7 @@ import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/features/auth/auth-context';
 import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
+import { MinistryMembershipSheet } from './ministry-membership-sheet';
 import { PreRegisterUserSheet } from './pre-register-user-sheet';
 import { UserAccessActionSheet, type UserAccessPendingAction } from './user-access-action-sheet';
 import {
@@ -35,14 +41,19 @@ import {
   CHURCH_ROLE_BADGE_VARIANT,
   CHURCH_USER_STATUS_BADGE_VARIANT,
   CHURCH_USER_STATUS_LABELS,
+  MINISTRY_FILTER_OPTIONS,
+  findMinistryRole,
   formatAuditDateTime,
   formatRoleTransition,
+  formatUserMinistryBadgeLabel,
   getUsersErrorMessage,
+  isMinistryLeaderRole,
 } from './users-helpers';
 import {
   useCancelPreRegisteredChurchUserMutation,
   useChurchAccessAuditLogsQuery,
   useChurchUsersQuery,
+  useUpdateChurchUserMinistriesMutation,
   useUpdateChurchUserRoleMutation,
   useUpdateChurchUserStatusMutation,
 } from './users-hooks';
@@ -60,6 +71,7 @@ export function UsersPage() {
   const [activeTab, setActiveTab] = useState<UsersPageTab>('accounts');
   const [searchInput, setSearchInput] = useState(() => searchParams.get('search') ?? '');
   const [roleFilter, setRoleFilter] = useState<ChurchRole | ''>('');
+  const [ministryFilter, setMinistryFilter] = useState<UserMinistryFilter | ''>('');
   const [statusFilter, setStatusFilter] = useState<ChurchUserAccessStatus | ''>('');
   const [page, setPage] = useState(1);
 
@@ -71,6 +83,8 @@ export function UsersPage() {
   const [preRegisterInitialEmail, setPreRegisterInitialEmail] = useState('');
 
   const [pendingAction, setPendingAction] = useState<UserAccessPendingAction | null>(null);
+  const [ministryTarget, setMinistryTarget] = useState<ChurchUserDto | null>(null);
+  const [ministryError, setMinistryError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
@@ -107,6 +121,7 @@ export function UsersPage() {
       search: searchInput.trim() || undefined,
       role: roleFilter || undefined,
       status: statusFilter || undefined,
+      ministry: ministryFilter || undefined,
     },
     isAdmin,
   );
@@ -122,6 +137,7 @@ export function UsersPage() {
 
   const updateRoleMutation = useUpdateChurchUserRoleMutation();
   const updateStatusMutation = useUpdateChurchUserStatusMutation();
+  const updateMinistriesMutation = useUpdateChurchUserMinistriesMutation();
   const cancelPreRegMutation = useCancelPreRegisteredChurchUserMutation();
 
   const isActionSubmitting =
@@ -134,7 +150,7 @@ export function UsersPage() {
       <AppShell>
         <PageHeader subtitle={church?.name ?? 'Igreja'} title="Acessos" />
         <Alert variant="warning" title="Área restrita a administradores">
-          Somente administradores da igreja podem visualizar contas, alterar papéis globais ou
+          Somente administradores da igreja podem visualizar contas, gerenciar ministérios ou
           consultar o histórico de auditoria.
         </Alert>
         <div>
@@ -165,7 +181,7 @@ export function UsersPage() {
           input: { role: action.nextRole },
         });
         setFeedbackMessage(
-          `Papel de ${action.user.name} atualizado para ${CHURCH_ROLE_LABELS[action.nextRole]}.`,
+          `Papel global de ${action.user.name} atualizado para ${CHURCH_ROLE_LABELS[action.nextRole]}.`,
         );
       } else if (action.type === 'deactivate') {
         await updateStatusMutation.mutateAsync({
@@ -186,6 +202,29 @@ export function UsersPage() {
       setPendingAction(null);
     } catch (error) {
       setActionError(getUsersErrorMessage(error, 'Não foi possível concluir a ação.'));
+    }
+  }
+
+  async function handleSaveMinistries(value: {
+    worshipRole: WorshipMinistryRole | null;
+    kidsRole: KidsMinistryRole | null;
+  }) {
+    if (!ministryTarget) {
+      return;
+    }
+
+    setMinistryError(null);
+    setFeedbackMessage(null);
+
+    try {
+      await updateMinistriesMutation.mutateAsync({
+        userId: ministryTarget.id,
+        input: value,
+      });
+      setFeedbackMessage(`Ministérios de ${ministryTarget.name} atualizados com sucesso.`);
+      setMinistryTarget(null);
+    } catch (error) {
+      setMinistryError(getUsersErrorMessage(error, 'Não foi possível atualizar os ministérios.'));
     }
   }
 
@@ -228,9 +267,9 @@ export function UsersPage() {
           </p>
         </Card>
         <Card className="p-4">
-          <p className="text-xs font-medium text-muted">Líderes ativos</p>
+          <p className="text-xs font-medium text-muted">Líderes de ministério</p>
           <p className="mt-1 font-display text-2xl font-semibold text-ink">
-            {summary ? summary.activeLeaders : '—'}
+            {summary ? summary.ministryLeaders : '—'}
           </p>
         </Card>
         <Card className="p-4">
@@ -260,7 +299,7 @@ export function UsersPage() {
       {activeTab === 'accounts' ? (
         <div className="space-y-4">
           <Card className="p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div className="relative">
                 <Search
                   className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
@@ -280,7 +319,7 @@ export function UsersPage() {
               </div>
 
               <select
-                aria-label="Filtrar por papel"
+                aria-label="Filtrar por papel global"
                 value={roleFilter}
                 onChange={(event) => {
                   setRoleFilter(event.target.value as ChurchRole | '');
@@ -290,8 +329,24 @@ export function UsersPage() {
               >
                 <option value="">Todos os papéis</option>
                 <option value={ChurchRole.ADMIN}>Administrador</option>
-                <option value={ChurchRole.LEADER}>Líder</option>
                 <option value={ChurchRole.MEMBER}>Membro</option>
+              </select>
+
+              <select
+                aria-label="Filtrar por ministério"
+                value={ministryFilter}
+                onChange={(event) => {
+                  setMinistryFilter(event.target.value as UserMinistryFilter | '');
+                  setPage(1);
+                }}
+                className="min-h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                <option value="">Todos os ministérios</option>
+                {MINISTRY_FILTER_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </select>
 
               <select
@@ -344,14 +399,14 @@ export function UsersPage() {
               const isSelf = account.id === currentUser?.id;
               const isProtectedLastAdmin = isLastActiveAdmin(account);
               const lockReason = isSelf
-                ? 'Você não pode alterar o próprio papel ou desativar a própria conta.'
+                ? 'Você não pode alterar o próprio papel global ou desativar a própria conta.'
                 : isProtectedLastAdmin
                   ? 'A igreja precisa manter pelo menos um administrador ativo.'
                   : null;
 
               return (
                 <Card key={account.id} className="p-4">
-                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
                     <div className="flex min-w-0 items-start gap-3">
                       {account.avatarUrl ? (
                         <img
@@ -384,6 +439,24 @@ export function UsersPage() {
                           </Badge>
                         </div>
                         <p className="mt-0.5 truncate text-xs text-muted">{account.email}</p>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {account.ministries.length > 0 ? (
+                            account.ministries.map((membership) => (
+                              <Badge
+                                key={`${membership.ministry}-${membership.role}`}
+                                variant={
+                                  isMinistryLeaderRole(membership.role) ? 'warning' : 'outline'
+                                }
+                              >
+                                {formatUserMinistryBadgeLabel(membership)}
+                              </Badge>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted">Sem ministério atribuído</span>
+                          )}
+                        </div>
+
                         {lockReason ? (
                           <p className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted">
                             <Shield className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -393,7 +466,21 @@ export function UsersPage() {
                       </div>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                    <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!account.isActive}
+                        onClick={() => {
+                          setMinistryError(null);
+                          setMinistryTarget(account);
+                        }}
+                      >
+                        <HandHeart className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Ministérios</span>
+                      </Button>
+
                       <select
                         aria-label={`Alterar papel de ${account.name}`}
                         value={account.role}
@@ -409,7 +496,6 @@ export function UsersPage() {
                         className="min-h-9 rounded-md border border-border bg-surface px-2.5 text-xs font-medium text-ink disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <option value={ChurchRole.MEMBER}>Membro</option>
-                        <option value={ChurchRole.LEADER}>Líder</option>
                         <option value={ChurchRole.ADMIN}>Administrador</option>
                       </select>
 
@@ -503,7 +589,7 @@ export function UsersPage() {
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-2 text-sm font-medium text-ink">
                 <History className="h-4 w-4 text-muted" aria-hidden="true" />
-                <span>Trilha de auditoria de acessos</span>
+                <span>Trilha de auditoria de acessos e ministérios</span>
               </div>
               <select
                 aria-label="Filtrar histórico por ação"
@@ -516,7 +602,16 @@ export function UsersPage() {
               >
                 <option value="">Todas as ações</option>
                 <option value={ChurchAccessAuditAction.PRE_REGISTERED}>Pré-cadastro criado</option>
-                <option value={ChurchAccessAuditAction.ROLE_CHANGED}>Papel alterado</option>
+                <option value={ChurchAccessAuditAction.ROLE_CHANGED}>Papel global alterado</option>
+                <option value={ChurchAccessAuditAction.MINISTRY_ASSIGNED}>
+                  Vínculo em ministério
+                </option>
+                <option value={ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED}>
+                  Papel no ministério alterado
+                </option>
+                <option value={ChurchAccessAuditAction.MINISTRY_REMOVED}>
+                  Removido do ministério
+                </option>
                 <option value={ChurchAccessAuditAction.DEACTIVATED}>Conta desativada</option>
                 <option value={ChurchAccessAuditAction.REACTIVATED}>Conta reativada</option>
                 <option value={ChurchAccessAuditAction.PRE_REGISTRATION_CANCELLED}>
@@ -549,7 +644,8 @@ export function UsersPage() {
                 Nenhuma alteração registrada ainda
               </p>
               <p className="mt-1 text-xs text-muted">
-                As promoções, desativações e pré-cadastros aparecerão aqui automaticamente.
+                As promoções, vínculos de ministério, desativações e pré-cadastros aparecerão aqui
+                automaticamente.
               </p>
             </Card>
           ) : null}
@@ -570,8 +666,13 @@ export function UsersPage() {
                         ) : null}
                       </div>
                       <p className="text-sm text-ink">
-                        <span className="font-semibold">{log.targetName}</span>{' '}
-                        <span className="text-muted">({log.targetEmail})</span>
+                        <span className="font-semibold">{log.targetName}</span>
+                        {log.targetEmail ? (
+                          <>
+                            {' '}
+                            <span className="text-muted">({log.targetEmail})</span>
+                          </>
+                        ) : null}
                       </p>
                       <p className="text-xs text-muted">
                         Feito por <span className="font-medium text-ink">{log.actorName}</span> (
@@ -630,6 +731,37 @@ export function UsersPage() {
           setFeedbackMessage(
             `Acesso liberado para ${createdEmail}. Aguardando o primeiro login do usuário.`,
           );
+        }}
+      />
+
+      <MinistryMembershipSheet
+        open={ministryTarget !== null}
+        subjectName={ministryTarget?.name ?? ''}
+        subjectSubtitle={ministryTarget?.email ?? null}
+        initialWorshipRole={
+          ministryTarget
+            ? (findMinistryRole(
+                ministryTarget.ministries,
+                MinistryCode.WORSHIP,
+              ) as WorshipMinistryRole | null)
+            : null
+        }
+        initialKidsRole={
+          ministryTarget
+            ? (findMinistryRole(
+                ministryTarget.ministries,
+                MinistryCode.KIDS,
+              ) as KidsMinistryRole | null)
+            : null
+        }
+        isSubmitting={updateMinistriesMutation.isPending}
+        errorMessage={ministryError}
+        onClose={() => {
+          setMinistryTarget(null);
+          setMinistryError(null);
+        }}
+        onSave={(value) => {
+          void handleSaveMinistries(value);
         }}
       />
 

@@ -1,4 +1,5 @@
 import {
+  ChurchRole,
   CreateWorshipTeamMemberSchema,
   UpdateMyWorshipSkillsSchema,
   UpdateWorshipTeamMemberSchema,
@@ -16,6 +17,7 @@ import { Link } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { useAuth } from '@/features/auth/auth-context';
 import { formatGenderLabel } from '@/features/people/people-helpers';
 import {
   WORSHIP_CATEGORY_LABELS,
@@ -62,6 +64,9 @@ function InnerMemberForm({
 }: InnerMemberFormProps) {
   const isSelfMode = mode === 'self';
   const isEditing = member !== null;
+  const { role: globalRole } = useAuth();
+  const isAdmin = globalRole === ChurchRole.ADMIN;
+  const isLeaderLocked = !isAdmin && isEditing && member.role === WorshipTeamRole.LEADER;
   const createMutation = useCreateWorshipMemberMutation();
   const updateMutation = useUpdateWorshipMemberMutation();
   const updateMySkillsMutation = useUpdateMyWorshipSkillsMutation();
@@ -323,15 +328,27 @@ function InnerMemberForm({
             id="worship-member-role"
             value={role}
             onChange={(event) => setRole(event.target.value as WorshipTeamRole)}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isLeaderLocked}
             className="flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {Object.values(WorshipTeamRole).map((roleOption) => (
-              <option key={roleOption} value={roleOption}>
-                {WORSHIP_ROLE_LABELS[roleOption]}
-              </option>
-            ))}
+            {Object.values(WorshipTeamRole)
+              .filter(
+                (roleOption) =>
+                  isAdmin ||
+                  isLeaderLocked ||
+                  roleOption !== WorshipTeamRole.LEADER,
+              )
+              .map((roleOption) => (
+                <option key={roleOption} value={roleOption}>
+                  {WORSHIP_ROLE_LABELS[roleOption]}
+                </option>
+              ))}
           </select>
+          {!isAdmin ? (
+            <p className="text-xs text-muted">
+              Somente administradores podem promover, alterar ou remover líderes do ministério.
+            </p>
+          ) : null}
         </div>
       ) : null}
 
@@ -467,7 +484,7 @@ function InnerMemberForm({
                 type="checkbox"
                 checked={isActive}
                 onChange={(event) => setIsActive(event.target.checked)}
-                disabled={isSubmitting}
+                disabled={isSubmitting || isLeaderLocked}
                 className="h-4 w-4 rounded border-border accent-primary"
               />
               <span>Ativo na equipe de louvor</span>

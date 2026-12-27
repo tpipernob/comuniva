@@ -19,39 +19,37 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
 import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
-import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
 import { cn } from '@/lib/cn';
 
 export interface AppShellProps {
   children: ReactNode;
 }
 
-const ROLE_BADGE_VARIANT: Record<ChurchRole, 'primary' | 'warning' | 'secondary'> = {
+const ROLE_BADGE_VARIANT: Record<ChurchRole, 'primary' | 'secondary'> = {
   [ChurchRole.ADMIN]: 'primary',
-  [ChurchRole.LEADER]: 'warning',
   [ChurchRole.MEMBER]: 'secondary',
 };
 
 export function AppShell({ children }: AppShellProps) {
-  const { user, church, role, signOut } = useAuth();
+  const { user, church, role, access, signOut } = useAuth();
   const location = useLocation();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isMoreOpen, setIsMoreOpen] = useState(false);
   const closeMoreButtonRef = useRef<HTMLButtonElement>(null);
 
-  const canManagePeople = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
-  const canManageUsers = role === ChurchRole.ADMIN;
-  const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
-  const isMember = Boolean(user && role === ChurchRole.MEMBER);
-  const kidsAccessQuery = useKidsAccessQuery(isMember);
-  const canOperateKids = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canOperateKids);
-  const canViewKidsAlerts = isGlobalKidsManager || Boolean(kidsAccessQuery.data?.canViewAlerts);
-  const hasKidsDependents = Boolean(kidsAccessQuery.data?.hasKidsDependents);
+  const isAdmin = role === ChurchRole.ADMIN;
+  const canManagePeople = access?.canManagePeople ?? isAdmin;
+  const canManageUsers = access?.canManageUsers ?? isAdmin;
+  const canViewWorship = access?.worship.canView ?? isAdmin;
+  const canOperateKids = access?.kids.canOperate ?? isAdmin;
+  const canViewKidsAlerts = access?.kids.canViewAlerts ?? isAdmin;
+  const hasKidsDependents = access?.kids.hasKidsDependents ?? false;
   const hasKidsRelation = canOperateKids || canViewKidsAlerts || hasKidsDependents;
   const kidsTabTarget =
     !canOperateKids && !hasKidsDependents && canViewKidsAlerts ? '/kids/alerts' : '/kids';
   const isWorshipActive = location.pathname.startsWith('/worship');
   const isKidsActive = location.pathname.startsWith('/kids');
+  const isProfileActive = location.pathname.startsWith('/profile');
   const isMoreRouteActive =
     location.pathname.startsWith('/people') ||
     location.pathname.startsWith('/users') ||
@@ -104,14 +102,18 @@ export function AppShell({ children }: AppShellProps) {
           : [];
 
   const sidebarGroups = [
-    {
-      label: 'Louvor',
-      items: [
-        { to: '/worship/schedules', label: 'Escalas', icon: Calendar },
-        { to: '/worship/repertoire', label: 'Repertório', icon: ListMusic },
-        { to: '/worship/team', label: 'Equipe', icon: Music },
-      ],
-    },
+    ...(canViewWorship
+      ? [
+          {
+            label: 'Louvor',
+            items: [
+              { to: '/worship/schedules', label: 'Escalas', icon: Calendar },
+              { to: '/worship/repertoire', label: 'Repertório', icon: ListMusic },
+              { to: '/worship/team', label: 'Equipe', icon: Music },
+            ],
+          },
+        ]
+      : []),
     ...(kidsNavItems.length > 0
       ? [
           {
@@ -430,24 +432,28 @@ export function AppShell({ children }: AppShellProps) {
             )}
           </NavLink>
 
-          <NavLink
-            to="/worship/schedules"
-            aria-current={isWorshipActive ? 'page' : undefined}
-            className={cn(
-              'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-              isWorshipActive ? 'font-bold text-primary' : 'font-medium text-muted hover:text-ink',
-            )}
-          >
-            <span
-              aria-hidden="true"
+          {canViewWorship ? (
+            <NavLink
+              to="/worship/schedules"
+              aria-current={isWorshipActive ? 'page' : undefined}
               className={cn(
-                'absolute -top-1 h-[3px] w-7 rounded-full',
-                isWorshipActive ? 'bg-primary' : 'bg-transparent',
+                'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                isWorshipActive
+                  ? 'font-bold text-primary'
+                  : 'font-medium text-muted hover:text-ink',
               )}
-            />
-            <Music className="h-5 w-5" aria-hidden="true" />
-            <span>Louvor</span>
-          </NavLink>
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute -top-1 h-[3px] w-7 rounded-full',
+                  isWorshipActive ? 'bg-primary' : 'bg-transparent',
+                )}
+              />
+              <Music className="h-5 w-5" aria-hidden="true" />
+              <span>Louvor</span>
+            </NavLink>
+          ) : null}
 
           {hasKidsRelation ? (
             <NavLink
@@ -467,6 +473,29 @@ export function AppShell({ children }: AppShellProps) {
               />
               <Baby className="h-5 w-5" aria-hidden="true" />
               <span>Infantil</span>
+            </NavLink>
+          ) : null}
+
+          {!canViewWorship && !hasKidsRelation ? (
+            <NavLink
+              to="/profile"
+              aria-current={isProfileActive ? 'page' : undefined}
+              className={cn(
+                'relative flex min-h-12 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                isProfileActive
+                  ? 'font-bold text-primary'
+                  : 'font-medium text-muted hover:text-ink',
+              )}
+            >
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'absolute -top-1 h-[3px] w-7 rounded-full',
+                  isProfileActive ? 'bg-primary' : 'bg-transparent',
+                )}
+              />
+              <UserCircle className="h-5 w-5" aria-hidden="true" />
+              <span>Perfil</span>
             </NavLink>
           ) : null}
 

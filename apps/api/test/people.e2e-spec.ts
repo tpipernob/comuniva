@@ -106,7 +106,7 @@ class InMemoryPeoplePrismaService {
       id: randomUUID(),
       churchId: CHURCH_A_ID,
       userId: leaderA.id,
-      role: PrismaChurchRole.LEADER,
+      role: PrismaChurchRole.ADMIN,
     });
 
     const freeUserA: StoredUser = {

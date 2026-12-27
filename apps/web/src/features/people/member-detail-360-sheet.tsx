@@ -1,8 +1,11 @@
 import {
   ChurchRole,
+  MinistryCode,
   PersonMembershipStatus,
   formatMinistryMembershipLabel,
+  type KidsMinistryRole,
   type PersonDto,
+  type WorshipMinistryRole,
 } from '@comuniva/shared';
 import {
   Cake,
@@ -18,13 +21,23 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
 import { CHURCH_ROLE_LABELS } from '@/features/auth/auth-helpers';
-import { useMemberDetail360Query } from './members-overview-hooks';
+import { MinistryMembershipSheet } from '@/features/users/ministry-membership-sheet';
+import {
+  findMinistryRole,
+  getUsersErrorMessage,
+  isMinistryLeaderRole,
+} from '@/features/users/users-helpers';
+import {
+  useMemberDetail360Query,
+  useUpdatePersonMinistriesMutation,
+} from './members-overview-hooks';
 import {
   formatAgeLabel,
   formatBirthDatePtBr,
@@ -73,6 +86,10 @@ export function MemberDetail360Sheet({
   const navigate = useNavigate();
   const isAdmin = role === ChurchRole.ADMIN;
   const detailQuery = useMemberDetail360Query(personId, personId !== null);
+  const updateMinistriesMutation = useUpdatePersonMinistriesMutation();
+  const [isMinistrySheetOpen, setIsMinistrySheetOpen] = useState(false);
+  const [ministryError, setMinistryError] = useState<string | null>(null);
+  const [ministrySuccess, setMinistrySuccess] = useState<string | null>(null);
 
   if (!personId) {
     return null;
@@ -256,9 +273,7 @@ export function MemberDetail360Sheet({
                           variant={
                             detail.accountAccess.role === ChurchRole.ADMIN
                               ? 'primary'
-                              : detail.accountAccess.role === ChurchRole.LEADER
-                                ? 'warning'
-                                : 'secondary'
+                              : 'secondary'
                           }
                         >
                           {CHURCH_ROLE_LABELS[detail.accountAccess.role]}
@@ -386,10 +401,28 @@ export function MemberDetail360Sheet({
             </section>
 
             <section className="space-y-3 rounded-lg border border-border p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-                <HandHeart className="h-4 w-4 text-success" aria-hidden="true" />
-                <span>Ministérios em que serve</span>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <HandHeart className="h-4 w-4 text-success" aria-hidden="true" />
+                  <span>Ministérios em que serve</span>
+                </div>
+                {isAdmin && person.isActive ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setMinistryError(null);
+                      setMinistrySuccess(null);
+                      setIsMinistrySheetOpen(true);
+                    }}
+                  >
+                    Gerenciar ministérios
+                  </Button>
+                ) : null}
               </div>
+
+              {ministrySuccess ? <Alert variant="success">{ministrySuccess}</Alert> : null}
 
               {detail.ministries.length === 0 ? (
                 <p className="text-xs text-muted">Não serve em nenhum ministério ativo.</p>
@@ -400,7 +433,11 @@ export function MemberDetail360Sheet({
                       key={`${membership.ministry}-${membership.role}`}
                       className="rounded-md border border-border p-3"
                     >
-                      <Badge variant="success">{formatMinistryMembershipLabel(membership)}</Badge>
+                      <Badge
+                        variant={isMinistryLeaderRole(membership.role) ? 'warning' : 'success'}
+                      >
+                        {formatMinistryMembershipLabel(membership)}
+                      </Badge>
                       {membership.skills.length > 0 ? (
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {membership.skills.map((skill) => (
@@ -418,6 +455,41 @@ export function MemberDetail360Sheet({
           </div>
         ) : null}
       </div>
+
+      {detail && person ? (
+        <MinistryMembershipSheet
+          open={isMinistrySheetOpen}
+          subjectName={person.fullName}
+          subjectSubtitle={accessEmail ?? 'Sem conta vinculada'}
+          initialWorshipRole={
+            findMinistryRole(detail.ministries, MinistryCode.WORSHIP) as WorshipMinistryRole | null
+          }
+          initialKidsRole={
+            findMinistryRole(detail.ministries, MinistryCode.KIDS) as KidsMinistryRole | null
+          }
+          isSubmitting={updateMinistriesMutation.isPending}
+          errorMessage={ministryError}
+          onClose={() => {
+            setIsMinistrySheetOpen(false);
+            setMinistryError(null);
+          }}
+          onSave={(value) => {
+            setMinistryError(null);
+            setMinistrySuccess(null);
+            void updateMinistriesMutation
+              .mutateAsync({ personId: person.id, input: value })
+              .then(() => {
+                setIsMinistrySheetOpen(false);
+                setMinistrySuccess('Participação em ministérios atualizada.');
+              })
+              .catch((error) => {
+                setMinistryError(
+                  getUsersErrorMessage(error, 'Não foi possível atualizar os ministérios.'),
+                );
+              });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -24,6 +24,7 @@ describe('UsersController', () => {
       | 'preRegisterUser'
       | 'updateUserRole'
       | 'updateUserStatus'
+      | 'updateUserMinistries'
       | 'cancelPreRegistration'
     >
   >;
@@ -36,6 +37,7 @@ describe('UsersController', () => {
       preRegisterUser: jest.fn(),
       updateUserRole: jest.fn(),
       updateUserStatus: jest.fn(),
+      updateUserMinistries: jest.fn(),
       cancelPreRegistration: jest.fn(),
     };
     controller = new UsersController(service as unknown as UsersAccessService);
@@ -59,12 +61,12 @@ describe('UsersController', () => {
     await controller.preRegisterUser(ACTOR, {
       email: 'novo@igreja.com',
       name: 'Novo',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.MEMBER,
     });
     expect(service.preRegisterUser).toHaveBeenCalledWith(ACTOR, {
       email: 'novo@igreja.com',
       name: 'Novo',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.MEMBER,
     });
 
     await controller.updateUserRole(ACTOR, TARGET_ID, { role: ChurchRole.ADMIN });
@@ -74,6 +76,15 @@ describe('UsersController', () => {
 
     await controller.updateUserStatus(ACTOR, TARGET_ID, { isActive: false });
     expect(service.updateUserStatus).toHaveBeenCalledWith(ACTOR, TARGET_ID, { isActive: false });
+
+    await controller.updateUserMinistries(ACTOR, TARGET_ID, {
+      worshipRole: 'LEADER',
+      kidsRole: 'VOLUNTEER',
+    });
+    expect(service.updateUserMinistries).toHaveBeenCalledWith(ACTOR, TARGET_ID, {
+      worshipRole: 'LEADER',
+      kidsRole: 'VOLUNTEER',
+    });
 
     await controller.cancelPreRegistration(ACTOR, TARGET_ID);
     expect(service.cancelPreRegistration).toHaveBeenCalledWith(ACTOR, TARGET_ID);

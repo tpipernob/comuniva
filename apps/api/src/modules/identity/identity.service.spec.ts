@@ -54,17 +54,17 @@ describe('IdentityService', () => {
       const existingUser = {
         id: '550e8400-e29b-41d4-a716-446655440001',
         authUserId: 'sub-1',
-        email: 'leader@gmail.com',
+        email: 'admin@gmail.com',
         name: 'Maria',
         avatarUrl: null,
         isActive: true,
-        memberships: [{ role: PrismaChurchRole.LEADER }],
+        memberships: [{ role: PrismaChurchRole.ADMIN }],
       };
       prisma.user.findUnique.mockResolvedValue(existingUser);
 
       const context = await service.resolveFromVerifiedToken({
         subject: 'sub-1',
-        email: 'leader@gmail.com',
+        email: 'admin@gmail.com',
         emailVerified: true,
         name: 'Maria',
       });
@@ -72,9 +72,9 @@ describe('IdentityService', () => {
       expect(context).toEqual({
         userId: existingUser.id,
         authUserId: 'sub-1',
-        email: 'leader@gmail.com',
+        email: 'admin@gmail.com',
         churchId: CHURCH.id,
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
         userProfile: {
           name: 'Maria',
           avatarUrl: null,
@@ -360,11 +360,11 @@ describe('IdentityService', () => {
       const { prisma, service } = createMockDependencies();
       const userId = '550e8400-e29b-41d4-a716-446655440010';
       prisma.churchMembership.findUnique.mockResolvedValueOnce({
-        role: PrismaChurchRole.LEADER,
+        role: PrismaChurchRole.ADMIN,
         user: {
           id: userId,
-          email: 'leader@gmail.com',
-          name: 'Líder',
+          email: 'admin@gmail.com',
+          name: 'Admin',
           avatarUrl: 'https://example.com/avatar.png',
           isActive: true,
         },
@@ -374,20 +374,33 @@ describe('IdentityService', () => {
       const session = await service.getSession({
         userId,
         authUserId: 'sub-1',
-        email: 'leader@gmail.com',
+        email: 'admin@gmail.com',
         churchId: CHURCH.id,
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
       });
 
       expect(session).toEqual({
         user: {
           id: userId,
-          email: 'leader@gmail.com',
-          name: 'Líder',
+          email: 'admin@gmail.com',
+          name: 'Admin',
           avatarUrl: 'https://example.com/avatar.png',
         },
         church: CHURCH,
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
+        access: {
+          canManagePeople: true,
+          canManageUsers: true,
+          worship: { canView: true, canManage: true, role: null },
+          kids: {
+            canManage: true,
+            canOperate: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            hasKidsDependents: false,
+            role: null,
+          },
+        },
       });
     });
 
@@ -420,6 +433,19 @@ describe('IdentityService', () => {
         },
         church: CHURCH,
         role: ChurchRole.ADMIN,
+        access: {
+          canManagePeople: true,
+          canManageUsers: true,
+          worship: { canView: true, canManage: true, role: null },
+          kids: {
+            canManage: true,
+            canOperate: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            hasKidsDependents: false,
+            role: null,
+          },
+        },
       });
       expect(prisma.churchMembership.findUnique).not.toHaveBeenCalled();
       expect(prisma.church.findUnique).toHaveBeenCalledTimes(1);

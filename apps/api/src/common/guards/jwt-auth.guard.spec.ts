@@ -99,7 +99,7 @@ describe('JwtAuthGuard', () => {
       authUserId: 'sub-1',
       email: 'leader@gmail.com',
       churchId: '550e8400-e29b-41d4-a716-446655440000',
-      role: ChurchRole.LEADER,
+      role: ChurchRole.ADMIN,
     };
 
     tokenVerifier.verify.mockResolvedValue(verified);

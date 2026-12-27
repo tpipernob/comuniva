@@ -209,7 +209,7 @@ describe('WorshipTeamService', () => {
   });
 
   describe('resolveActorAccess & getMyTeamStatus', () => {
-    it('grants manage/view to global ADMIN/LEADER even without worship team membership and skips DB lookups on internal fast-path', async () => {
+    it('grants manage/view to global ADMIN even without worship team membership and skips DB lookups on internal fast-path', async () => {
       peopleService.resolvePersonForUser.mockResolvedValue(null);
 
       const access = await service.resolveActorAccess(makeActor({ role: ChurchRole.ADMIN }));
@@ -223,7 +223,7 @@ describe('WorshipTeamService', () => {
       });
 
       peopleService.resolvePersonForUser.mockClear();
-      const fastAccess = await service.resolveActorAccess(makeActor({ role: ChurchRole.LEADER }), {
+      const fastAccess = await service.resolveActorAccess(makeActor({ role: ChurchRole.ADMIN }), {
         includeTeamMember: false,
       });
       expect(fastAccess).toEqual({
@@ -236,7 +236,7 @@ describe('WorshipTeamService', () => {
       });
       expect(peopleService.resolvePersonForUser).not.toHaveBeenCalled();
 
-      const myStatus = await service.getMyTeamStatus(makeActor({ role: ChurchRole.LEADER }));
+      const myStatus = await service.getMyTeamStatus(makeActor({ role: ChurchRole.ADMIN }));
       expect(myStatus).toEqual({ membership: null, canManage: true });
     });
 
@@ -422,7 +422,7 @@ describe('WorshipTeamService', () => {
       ]);
       prisma.worshipTeamMember.findMany.mockResolvedValue([{ personId: PERSON_ID }]);
 
-      const result = await service.listEligiblePeople(makeActor({ role: ChurchRole.LEADER }), {});
+      const result = await service.listEligiblePeople(makeActor({ role: ChurchRole.ADMIN }), {});
 
       expect(result.data).toEqual([
         {

@@ -119,7 +119,7 @@ class InMemoryKidsPrisma {
       'sub-leader',
       'leader@igreja.com',
       'Líder',
-      PrismaChurchRole.LEADER,
+      PrismaChurchRole.MEMBER,
     );
     addUser(
       '550e8400-e29b-41d4-a716-446655440012',
@@ -152,6 +152,32 @@ class InMemoryKidsPrisma {
     );
 
     const now = new Date();
+    this.people.set('550e8400-e29b-41d4-a716-446655440021', {
+      id: '550e8400-e29b-41d4-a716-446655440021',
+      churchId: CHURCH_A_ID,
+      userId: '550e8400-e29b-41d4-a716-446655440011',
+      fullName: 'Líder Infantil',
+      displayName: 'Líder',
+      gender: PrismaPersonGender.FEMALE,
+      birthDate: null,
+      affiliation: PrismaPersonAffiliation.CHURCH,
+      email: 'leader@igreja.com',
+      phone: null,
+      notes: null,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    this.kidsTeam.set('550e8400-e29b-41d4-a716-446655440081', {
+      id: '550e8400-e29b-41d4-a716-446655440081',
+      churchId: CHURCH_A_ID,
+      personId: '550e8400-e29b-41d4-a716-446655440021',
+      role: PrismaKidsTeamRole.LEADER,
+      isActive: true,
+      notes: null,
+      createdAt: now,
+      updatedAt: now,
+    });
     this.people.set('550e8400-e29b-41d4-a716-446655440022', {
       id: '550e8400-e29b-41d4-a716-446655440022',
       churchId: CHURCH_A_ID,

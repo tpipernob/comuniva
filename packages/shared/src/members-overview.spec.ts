@@ -123,7 +123,7 @@ describe('members-overview shared contracts and helpers', () => {
   it('formats ministry roles and membership labels', () => {
     expect(formatMinistryRoleLabel(MinistryCode.WORSHIP, 'LEADER')).toBe('Líder');
     expect(formatMinistryRoleLabel(MinistryCode.WORSHIP, 'MINISTER')).toBe('Ministro');
-    expect(formatMinistryRoleLabel(MinistryCode.WORSHIP, 'MEMBER')).toBe('Integrante');
+    expect(formatMinistryRoleLabel(MinistryCode.WORSHIP, 'MEMBER')).toBe('Participante');
     expect(formatMinistryRoleLabel(MinistryCode.KIDS, 'VOLUNTEER')).toBe('Voluntário');
     expect(formatMinistryRoleLabel(MinistryCode.KIDS, 'MEDIA')).toBe('Mídia');
     expect(formatMinistryRoleLabel(MinistryCode.KIDS, 'CUSTOM')).toBe('CUSTOM');
@@ -228,11 +228,11 @@ describe('members-overview shared contracts and helpers', () => {
       accountAccess: {
         userId: '550e8400-e29b-41d4-a716-446655440099',
         email: 'maria@igreja.com',
-        role: 'LEADER',
+        role: 'ADMIN',
         isActive: true,
         hasLoggedIn: true,
       },
     });
-    expect(withAccess.accountAccess?.role).toBe('LEADER');
+    expect(withAccess.accountAccess?.role).toBe('ADMIN');
   });
 });

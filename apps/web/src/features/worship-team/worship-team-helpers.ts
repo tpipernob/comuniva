@@ -12,7 +12,7 @@ import { ApiClientError } from '@/lib/api-client';
 export const WORSHIP_ROLE_LABELS: Record<WorshipTeamRole, string> = {
   [WorshipTeamRole.LEADER]: 'Líder',
   [WorshipTeamRole.MINISTER]: 'Ministro',
-  [WorshipTeamRole.MEMBER]: 'Membro',
+  [WorshipTeamRole.MEMBER]: 'Participante',
 };
 
 export const WORSHIP_CATEGORY_LABELS: Record<WorshipFunctionCategory, string> = {

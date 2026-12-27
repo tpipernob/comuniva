@@ -96,12 +96,12 @@ export function KidsPage() {
   const [draftPrefix, setDraftPrefix] = useState<string | null>(null);
   const [draftDuration, setDraftDuration] = useState<string | null>(null);
 
-  const isGlobalKidsManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
-  const canOperate = isGlobalKidsManager || Boolean(access?.canOperateKids);
-  const canManage = isGlobalKidsManager || Boolean(access?.canManageKids);
-  const canViewAlerts = isGlobalKidsManager || Boolean(access?.canViewAlerts);
+  const isAdmin = role === ChurchRole.ADMIN;
+  const canOperate = isAdmin || Boolean(access?.canOperateKids);
+  const canManage = isAdmin || Boolean(access?.canManageKids);
+  const canViewAlerts = isAdmin || Boolean(access?.canViewAlerts);
   const hasKidsDependents = Boolean(access?.hasKidsDependents);
-  const canEditSettings = role === ChurchRole.ADMIN || Boolean(access?.canEditAlertSettings);
+  const canEditSettings = isAdmin || Boolean(access?.canEditAlertSettings);
   const effectiveTab: Tab = tab === 'my-kids' && !hasKidsDependents ? 'session' : tab;
 
   const sessionsQuery = useKidsSessionsQuery(canOperate, { includeActiveDetail: true });
@@ -867,11 +867,13 @@ export function KidsPage() {
                       onChange={(e) => setNewMemberRole(e.target.value as KidsTeamRole)}
                       className="h-9 rounded-md border border-border bg-surface px-3 text-sm text-ink"
                     >
-                      {Object.entries(KIDS_TEAM_ROLE_LABELS).map(([value, label]) => (
-                        <option key={value} value={value}>
-                          {label}
-                        </option>
-                      ))}
+                      {Object.entries(KIDS_TEAM_ROLE_LABELS)
+                        .filter(([value]) => isAdmin || value !== KidsTeamRole.LEADER)
+                        .map(([value, label]) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
                     </select>
                     <Button
                       size="sm"
@@ -904,31 +906,104 @@ export function KidsPage() {
                     </Button>
                   </div>
 
+                  {!isAdmin ? (
+                    <p className="text-xs text-muted">
+                      Somente administradores podem promover, alterar ou desativar líderes do
+                      Ministério Infantil.
+                    </p>
+                  ) : null}
+
                   <div className="flex flex-col gap-2">
-                    {(teamQuery.data?.members ?? []).map((member) => (
-                      <div
-                        key={member.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                      >
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium text-ink">{member.fullName}</span>
-                          <Badge variant="outline">{KIDS_TEAM_ROLE_LABELS[member.role]}</Badge>
-                          {!member.isActive ? <Badge variant="warning">Inativo</Badge> : null}
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            void updateTeamMutation.mutateAsync({
-                              id: member.id,
-                              input: { isActive: !member.isActive },
-                            });
-                          }}
+                    {(teamQuery.data?.members ?? []).map((member) => {
+                      const isLeaderLocked = !isAdmin && member.role === KidsTeamRole.LEADER;
+                      return (
+                        <div
+                          key={member.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
                         >
-                          {member.isActive ? 'Desativar' : 'Reativar'}
-                        </Button>
-                      </div>
-                    ))}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-medium text-ink">{member.fullName}</span>
+                            <Badge
+                              variant={member.role === KidsTeamRole.LEADER ? 'warning' : 'outline'}
+                            >
+                              {KIDS_TEAM_ROLE_LABELS[member.role]}
+                            </Badge>
+                            {!member.isActive ? <Badge variant="danger">Inativo</Badge> : null}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <select
+                              aria-label={`Alterar papel de ${member.fullName} no Infantil`}
+                              value={member.role}
+                              disabled={isLeaderLocked || updateTeamMutation.isPending}
+                              onChange={(event) => {
+                                const nextRole = event.target.value as KidsTeamRole;
+                                if (nextRole === member.role) {
+                                  return;
+                                }
+                                setFeedback(null);
+                                void updateTeamMutation
+                                  .mutateAsync({ id: member.id, input: { role: nextRole } })
+                                  .then(() => {
+                                    setFeedback({
+                                      variant: 'success',
+                                      message: `Papel de ${member.fullName} atualizado para ${KIDS_TEAM_ROLE_LABELS[nextRole]}.`,
+                                    });
+                                  })
+                                  .catch((error) => {
+                                    setFeedback({
+                                      variant: 'danger',
+                                      message: getKidsErrorMessage(
+                                        error,
+                                        'Não foi possível atualizar o papel.',
+                                      ),
+                                    });
+                                  });
+                              }}
+                              className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {Object.entries(KIDS_TEAM_ROLE_LABELS)
+                                .filter(
+                                  ([value]) =>
+                                    isAdmin || isLeaderLocked || value !== KidsTeamRole.LEADER,
+                                )
+                                .map(([value, label]) => (
+                                  <option key={value} value={value}>
+                                    {label}
+                                  </option>
+                                ))}
+                            </select>
+                            {isLeaderLocked ? (
+                              <span className="text-xs text-muted">Gerido por Admin</span>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={updateTeamMutation.isPending}
+                                onClick={() => {
+                                  setFeedback(null);
+                                  void updateTeamMutation
+                                    .mutateAsync({
+                                      id: member.id,
+                                      input: { isActive: !member.isActive },
+                                    })
+                                    .catch((error) => {
+                                      setFeedback({
+                                        variant: 'danger',
+                                        message: getKidsErrorMessage(
+                                          error,
+                                          'Não foi possível atualizar o integrante.',
+                                        ),
+                                      });
+                                    });
+                                }}
+                              >
+                                {member.isActive ? 'Desativar' : 'Reativar'}
+                              </Button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </CardContent>
               </Card>

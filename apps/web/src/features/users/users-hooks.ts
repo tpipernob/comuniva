@@ -4,6 +4,7 @@ import type {
   PreRegisterChurchUserInput,
   UpdateChurchUserRoleInput,
   UpdateChurchUserStatusInput,
+  UpdateMinistriesAssignmentInput,
 } from '@comuniva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
@@ -14,6 +15,7 @@ import {
   listChurchAccessAuditLogs,
   listChurchUsers,
   preRegisterChurchUser,
+  updateChurchUserMinistries,
   updateChurchUserRole,
   updateChurchUserStatus,
 } from './users-api';
@@ -33,6 +35,9 @@ function useInvalidateAccessQueries() {
     void queryClient.invalidateQueries({ queryKey: usersKeys.all });
     void queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all });
     void queryClient.invalidateQueries({ queryKey: peopleKeys.all });
+    void queryClient.invalidateQueries({ queryKey: ['auth', 'me'] });
+    void queryClient.invalidateQueries({ queryKey: ['worship-team'] });
+    void queryClient.invalidateQueries({ queryKey: ['kids'] });
   };
 }
 
@@ -82,6 +87,16 @@ export function useUpdateChurchUserStatusMutation() {
   return useMutation({
     mutationFn: ({ userId, input }: { userId: string; input: UpdateChurchUserStatusInput }) =>
       updateChurchUserStatus(apiClient, userId, input),
+    onSuccess: invalidate,
+  });
+}
+
+export function useUpdateChurchUserMinistriesMutation() {
+  const { apiClient } = useAuth();
+  const invalidate = useInvalidateAccessQueries();
+  return useMutation({
+    mutationFn: ({ userId, input }: { userId: string; input: UpdateMinistriesAssignmentInput }) =>
+      updateChurchUserMinistries(apiClient, userId, input),
     onSuccess: invalidate,
   });
 }

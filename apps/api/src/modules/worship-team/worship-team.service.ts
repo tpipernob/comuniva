@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import {
   ChurchRole,
   ErrorCode,
+  MinistryCode,
   PersonGender,
   WorshipFunctionCategory,
   WorshipSkillPriority,
@@ -31,6 +32,7 @@ import {
   type WorshipTeamMembersPublicResponseDto,
 } from '@comuniva/shared';
 import {
+  ChurchAccessAuditAction as PrismaChurchAccessAuditAction,
   PersonGender as PrismaPersonGender,
   Prisma,
   WorshipFunctionCategory as PrismaWorshipFunctionCategory,
@@ -70,6 +72,7 @@ type FullTeamMemberRecord = WorshipTeamMember & {
     gender: PrismaPersonGender | null;
     isActive: boolean;
     userId: string | null;
+    email?: string | null;
   };
   skills: Array<
     WorshipMemberSkill & {
@@ -93,6 +96,7 @@ const MEMBER_INCLUDE = {
       gender: true,
       isActive: true,
       userId: true,
+      email: true,
     },
   },
   skills: {
@@ -165,7 +169,7 @@ export class WorshipTeamService {
     options: { includeTeamMember?: boolean } = {},
   ): Promise<WorshipActorAccess> {
     const includeTeamMember = options.includeTeamMember ?? true;
-    const isGlobalManager = actor.role === ChurchRole.ADMIN || actor.role === ChurchRole.LEADER;
+    const isGlobalManager = actor.role === ChurchRole.ADMIN;
 
     if (isGlobalManager && !includeTeamMember) {
       return {
@@ -211,7 +215,7 @@ export class WorshipTeamService {
   }
 
   async getMyTeamStatus(actor: AuthenticatedContext): Promise<MyWorshipTeamResponseDto> {
-    const isGlobalManager = actor.role === ChurchRole.ADMIN || actor.role === ChurchRole.LEADER;
+    const isGlobalManager = actor.role === ChurchRole.ADMIN;
     const person = await this.peopleService.resolvePersonForUser(
       actor.churchId,
       actor.userId,
@@ -550,6 +554,14 @@ export class WorshipTeamService {
   ): Promise<WorshipTeamMemberDto> {
     await this.requireManageAccess(actor);
 
+    if (input.role === WorshipTeamRole.LEADER && actor.role !== ChurchRole.ADMIN) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Somente administradores podem definir líderes do ministério de louvor.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+
     const person = await this.peopleService.findSummaryByIdInChurch(actor.churchId, input.personId);
     if (!person) {
       throw new AppException(
@@ -640,6 +652,27 @@ export class WorshipTeamService {
           );
         }
 
+        if (typeof tx.churchAccessAuditLog?.create === 'function') {
+          await tx.churchAccessAuditLog.create({
+            data: {
+              churchId: actor.churchId,
+              actorUserId: actor.userId,
+              actorName: actor.userProfile?.name?.trim() || actor.email,
+              actorEmail: actor.email,
+              targetUserId: fullMember.person.userId,
+              targetPersonId: fullMember.person.id,
+              targetName: fullMember.person.fullName,
+              targetEmail: fullMember.person.email ?? null,
+              action: PrismaChurchAccessAuditAction.MINISTRY_ASSIGNED,
+              previousRole: null,
+              newRole: null,
+              ministry: MinistryCode.WORSHIP,
+              previousMinistryRole: null,
+              newMinistryRole: member.role,
+            },
+          });
+        }
+
         return fullMember;
       });
 
@@ -658,7 +691,7 @@ export class WorshipTeamService {
     id: string,
     input: UpdateWorshipTeamMemberInput,
   ): Promise<WorshipTeamMemberDto> {
-    await this.requireManageAccess(actor);
+    const access = await this.requireManageAccess(actor);
 
     const existing = await this.prisma.worshipTeamMember.findFirst({
       where: { id, churchId: actor.churchId },
@@ -676,7 +709,32 @@ export class WorshipTeamService {
       );
     }
 
-    const updated = await this.applyMemberUpdate(actor.churchId, existing, input);
+    if (actor.role !== ChurchRole.ADMIN) {
+      if (input.role === WorshipTeamRole.LEADER && existing.role !== PrismaWorshipTeamRole.LEADER) {
+        throw new AppException(
+          ErrorCode.FORBIDDEN,
+          'Somente administradores podem promover alguém a líder do ministério de louvor.',
+          HttpStatus.FORBIDDEN,
+        );
+      }
+
+      if (existing.role === PrismaWorshipTeamRole.LEADER) {
+        const isChangingLeaderStatus =
+          (input.role !== undefined && input.role !== WorshipTeamRole.LEADER) ||
+          (input.isActive !== undefined && input.isActive !== existing.isActive);
+        const isEditingOtherLeader = existing.personId !== access.personId;
+
+        if (isChangingLeaderStatus || isEditingOtherLeader) {
+          throw new AppException(
+            ErrorCode.FORBIDDEN,
+            'Somente administradores podem alterar ou desativar líderes do ministério de louvor.',
+            HttpStatus.FORBIDDEN,
+          );
+        }
+      }
+    }
+
+    const updated = await this.applyMemberUpdate(actor.churchId, existing, input, actor);
     return this.toManagerMemberDto(updated);
   }
 
@@ -687,6 +745,7 @@ export class WorshipTeamService {
       allowedCombinations: WorshipMemberAllowedCombination[];
     },
     input: UpdateWorshipTeamMemberInput,
+    auditActor?: AuthenticatedContext,
   ): Promise<FullTeamMemberRecord> {
     const existingSkillIds = new Set(existing.skills.map((skill) => skill.functionId));
 
@@ -774,6 +833,71 @@ export class WorshipTeamService {
           'Membro da equipe de louvor não encontrado nesta igreja.',
           HttpStatus.NOT_FOUND,
         );
+      }
+
+      if (auditActor && typeof tx.churchAccessAuditLog?.create === 'function') {
+        const nextIsActive = input.isActive !== undefined ? input.isActive : existing.isActive;
+        const nextRole =
+          input.role !== undefined ? PrismaWorshipTeamRole[input.role] : existing.role;
+
+        if (!existing.isActive && nextIsActive) {
+          await tx.churchAccessAuditLog.create({
+            data: {
+              churchId,
+              actorUserId: auditActor.userId,
+              actorName: auditActor.userProfile?.name?.trim() || auditActor.email,
+              actorEmail: auditActor.email,
+              targetUserId: fullMember.person.userId,
+              targetPersonId: fullMember.person.id,
+              targetName: fullMember.person.fullName,
+              targetEmail: fullMember.person.email ?? null,
+              action: PrismaChurchAccessAuditAction.MINISTRY_ASSIGNED,
+              previousRole: null,
+              newRole: null,
+              ministry: MinistryCode.WORSHIP,
+              previousMinistryRole: null,
+              newMinistryRole: nextRole,
+            },
+          });
+        } else if (existing.isActive && !nextIsActive) {
+          await tx.churchAccessAuditLog.create({
+            data: {
+              churchId,
+              actorUserId: auditActor.userId,
+              actorName: auditActor.userProfile?.name?.trim() || auditActor.email,
+              actorEmail: auditActor.email,
+              targetUserId: fullMember.person.userId,
+              targetPersonId: fullMember.person.id,
+              targetName: fullMember.person.fullName,
+              targetEmail: fullMember.person.email ?? null,
+              action: PrismaChurchAccessAuditAction.MINISTRY_REMOVED,
+              previousRole: null,
+              newRole: null,
+              ministry: MinistryCode.WORSHIP,
+              previousMinistryRole: existing.role,
+              newMinistryRole: null,
+            },
+          });
+        } else if (existing.isActive && nextIsActive && nextRole !== existing.role) {
+          await tx.churchAccessAuditLog.create({
+            data: {
+              churchId,
+              actorUserId: auditActor.userId,
+              actorName: auditActor.userProfile?.name?.trim() || auditActor.email,
+              actorEmail: auditActor.email,
+              targetUserId: fullMember.person.userId,
+              targetPersonId: fullMember.person.id,
+              targetName: fullMember.person.fullName,
+              targetEmail: fullMember.person.email ?? null,
+              action: PrismaChurchAccessAuditAction.MINISTRY_ROLE_CHANGED,
+              previousRole: null,
+              newRole: null,
+              ministry: MinistryCode.WORSHIP,
+              previousMinistryRole: existing.role,
+              newMinistryRole: nextRole,
+            },
+          });
+        }
       }
 
       return fullMember;

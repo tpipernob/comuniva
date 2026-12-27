@@ -425,7 +425,7 @@ describe('WorshipChordEditorModule (e2e)', () => {
       'leader@a.com',
       'Líder A',
       churchAId,
-      PrismaChurchRole.LEADER,
+      PrismaChurchRole.ADMIN,
     );
     makeUser(
       memberUserId,
@@ -449,7 +449,7 @@ describe('WorshipChordEditorModule (e2e)', () => {
       'leader@b.com',
       'Líder B',
       churchBId,
-      PrismaChurchRole.LEADER,
+      PrismaChurchRole.ADMIN,
     );
 
     const memberPersonId = randomUUID();

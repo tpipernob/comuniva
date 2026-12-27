@@ -62,7 +62,7 @@ export function WorshipRepertoirePage() {
   const navigate = useNavigate();
   const { role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
-  const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  const isGlobalManager = role === ChurchRole.ADMIN;
   const canManage = isGlobalManager || (myTeamQuery.data?.canManage ?? false);
   const myMembership = myTeamQuery.data?.membership ?? null;
   const canViewRepertoire = Boolean(canManage || myMembership);

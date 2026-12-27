@@ -8,6 +8,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
@@ -18,6 +19,7 @@ import {
   PreRegisterChurchUserSchema,
   UpdateChurchUserRoleSchema,
   UpdateChurchUserStatusSchema,
+  UpdateMinistriesAssignmentSchema,
   UuidParamSchema,
   type ChurchUserDto,
   type ListChurchAccessAuditLogsQuery,
@@ -27,6 +29,7 @@ import {
   type PreRegisterChurchUserInput,
   type UpdateChurchUserRoleInput,
   type UpdateChurchUserStatusInput,
+  type UpdateMinistriesAssignmentInput,
 } from '@comuniva/shared';
 import { ChurchId } from '../../common/decorators/church-id.decorator';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
@@ -117,6 +120,23 @@ export class UsersController {
     @Body(new ZodValidationPipe(UpdateChurchUserStatusSchema)) input: UpdateChurchUserStatusInput,
   ): Promise<ChurchUserDto> {
     return this.usersAccessService.updateUserStatus(actor, userId, input);
+  }
+
+  @Put(':userId/ministries')
+  @ApiOperation({
+    summary: 'Define participação e papel do usuário nos ministérios de Louvor e Infantil',
+  })
+  @ApiResponse({ status: 200, description: 'Ministérios atualizados com sucesso' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN)' })
+  @ApiResponse({ status: 404, description: 'Conta não encontrada nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Conta ou pessoa inativa' })
+  async updateUserMinistries(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('userId', new ZodValidationPipe(UuidParamSchema)) userId: string,
+    @Body(new ZodValidationPipe(UpdateMinistriesAssignmentSchema))
+    input: UpdateMinistriesAssignmentInput,
+  ): Promise<ChurchUserDto> {
+    return this.usersAccessService.updateUserMinistries(actor, userId, input);
   }
 
   @Delete(':userId')

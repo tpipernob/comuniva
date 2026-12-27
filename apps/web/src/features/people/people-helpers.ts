@@ -140,7 +140,7 @@ export function formatAgeLabel(
 }
 
 export function canManagePeople(role: ChurchRole | null): boolean {
-  return role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
+  return role === ChurchRole.ADMIN;
 }
 
 export function getConflictReason(error: unknown): string | null {

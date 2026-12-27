@@ -421,7 +421,7 @@ describe('MembersOverviewService', () => {
       usersAccessService.getUserAccessSummaryInChurch.mockResolvedValue({
         userId,
         email: 'pessoa@igreja.com',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
         isActive: true,
         hasLoggedIn: true,
       });
@@ -429,7 +429,7 @@ describe('MembersOverviewService', () => {
       expect(detailWithAccess.accountAccess).toEqual({
         userId,
         email: 'pessoa@igreja.com',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
         isActive: true,
         hasLoggedIn: true,
       });
@@ -445,7 +445,7 @@ describe('MembersOverviewService', () => {
       usersAccessService.getUserAccessSummaryByEmailInChurch.mockResolvedValue({
         userId,
         email: 'pendente@igreja.com',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.MEMBER,
         isActive: true,
         hasLoggedIn: false,
       });
@@ -457,7 +457,7 @@ describe('MembersOverviewService', () => {
       expect(detailPendingByEmail.accountAccess).toEqual({
         userId,
         email: 'pendente@igreja.com',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.MEMBER,
         isActive: true,
         hasLoggedIn: false,
       });

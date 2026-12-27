@@ -13,12 +13,29 @@ import {
   ListChurchAccessAuditLogsQuerySchema,
   ListChurchUsersQuerySchema,
   MemberAccountAccessSummarySchema,
+  MinistryCode,
   PreRegisterChurchUserSchema,
   UpdateChurchSchema,
   UpdateChurchUserRoleSchema,
   UpdateChurchUserStatusSchema,
+  UpdateMinistriesAssignmentSchema,
+  UserMinistryFilter,
   normalizeEmail,
 } from './index';
+
+const DEFAULT_ACCESS = {
+  canManagePeople: false,
+  canManageUsers: false,
+  worship: { canView: false, canManage: false, role: null },
+  kids: {
+    canManage: false,
+    canOperate: false,
+    canViewAlerts: false,
+    canEditAlertSettings: false,
+    hasKidsDependents: false,
+    role: null,
+  },
+};
 
 describe('normalizeEmail', () => {
   it('trims surrounding whitespace and lowercases characters', () => {
@@ -118,10 +135,24 @@ describe('AuthSessionDtoSchema & HealthResponseSchema', () => {
         slug: 'igreja-local',
         timezone: 'America/Sao_Paulo',
       },
-      role: ChurchRole.LEADER,
+      role: ChurchRole.ADMIN,
+      access: {
+        canManagePeople: true,
+        canManageUsers: true,
+        worship: { canView: true, canManage: true, role: 'LEADER' },
+        kids: {
+          canManage: true,
+          canOperate: true,
+          canViewAlerts: true,
+          canEditAlertSettings: true,
+          hasKidsDependents: false,
+          role: null,
+        },
+      },
     });
 
-    expect(session.role).toBe('LEADER');
+    expect(session.role).toBe('ADMIN');
+    expect(session.access.worship.canManage).toBe(true);
   });
 
   it('rejects invalid avatar URL or email in AuthSessionDto', () => {
@@ -139,6 +170,7 @@ describe('AuthSessionDtoSchema & HealthResponseSchema', () => {
         timezone: 'America/Sao_Paulo',
       },
       role: ChurchRole.MEMBER,
+      access: DEFAULT_ACCESS,
     });
 
     expect(result.success).toBe(false);
@@ -169,6 +201,19 @@ describe('Church user access management schemas', () => {
     });
 
     expect(
+      PreRegisterChurchUserSchema.parse({
+        email: 'equipe@igreja.com',
+        name: 'Equipe',
+        ministries: { worshipRole: 'MINISTER', kidsRole: 'VOLUNTEER' },
+      }),
+    ).toEqual({
+      email: 'equipe@igreja.com',
+      name: 'Equipe',
+      role: ChurchRole.MEMBER,
+      ministries: { worshipRole: 'MINISTER', kidsRole: 'VOLUNTEER' },
+    });
+
+    expect(
       PreRegisterChurchUserSchema.safeParse({ email: 'invalido', name: 'Teste' }).success,
     ).toBe(false);
     expect(
@@ -182,6 +227,7 @@ describe('Church user access management schemas', () => {
         search: '   ',
         role: '',
         status: '',
+        ministry: '',
       }),
     ).toEqual({
       page: 1,
@@ -189,6 +235,7 @@ describe('Church user access management schemas', () => {
       search: undefined,
       role: undefined,
       status: undefined,
+      ministry: undefined,
     });
 
     expect(
@@ -196,15 +243,28 @@ describe('Church user access management schemas', () => {
         page: '2',
         pageSize: '10',
         search: 'Maria',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.MEMBER,
         status: ChurchUserAccessStatus.PENDING_FIRST_LOGIN,
+        ministry: UserMinistryFilter.MINISTRY_LEADER,
       }),
     ).toEqual({
       page: 2,
       pageSize: 10,
       search: 'Maria',
-      role: 'LEADER',
+      role: 'MEMBER',
       status: 'PENDING_FIRST_LOGIN',
+      ministry: 'MINISTRY_LEADER',
+    });
+  });
+
+  it('validates UpdateMinistriesAssignmentSchema', () => {
+    expect(UpdateMinistriesAssignmentSchema.safeParse({}).success).toBe(false);
+    expect(UpdateMinistriesAssignmentSchema.parse({ worshipRole: 'LEADER' })).toEqual({
+      worshipRole: 'LEADER',
+    });
+    expect(UpdateMinistriesAssignmentSchema.parse({ worshipRole: null, kidsRole: 'MEDIA' })).toEqual({
+      worshipRole: null,
+      kidsRole: 'MEDIA',
     });
   });
 
@@ -212,6 +272,7 @@ describe('Church user access management schemas', () => {
     expect(UpdateChurchUserRoleSchema.parse({ role: ChurchRole.ADMIN })).toEqual({
       role: 'ADMIN',
     });
+    expect(UpdateChurchUserRoleSchema.safeParse({ role: 'LEADER' }).success).toBe(false);
     expect(UpdateChurchUserRoleSchema.safeParse({ role: 'SUPERUSER' }).success).toBe(false);
 
     expect(UpdateChurchUserStatusSchema.parse({ isActive: false })).toEqual({ isActive: false });
@@ -222,14 +283,17 @@ describe('Church user access management schemas', () => {
       email: 'maria@igreja.com',
       name: 'Maria',
       avatarUrl: null,
-      role: ChurchRole.LEADER,
+      role: ChurchRole.MEMBER,
       isActive: true,
       hasLoggedIn: false,
       status: ChurchUserAccessStatus.PENDING_FIRST_LOGIN,
+      personId: '550e8400-e29b-41d4-a716-446655440010',
+      ministries: [{ ministry: MinistryCode.WORSHIP, role: 'LEADER' }],
       createdAt: '2026-12-26T10:00:00.000Z',
       updatedAt: '2026-12-26T10:00:00.000Z',
     });
     expect(user.status).toBe('PENDING_FIRST_LOGIN');
+    expect(user.ministries).toEqual([{ ministry: 'WORSHIP', role: 'LEADER' }]);
 
     const summary = MemberAccountAccessSummarySchema.parse({
       userId: '550e8400-e29b-41d4-a716-446655440001',
@@ -242,18 +306,23 @@ describe('Church user access management schemas', () => {
 
     const auditLog = ChurchAccessAuditLogDtoSchema.parse({
       id: '550e8400-e29b-41d4-a716-446655440099',
-      action: ChurchAccessAuditAction.ROLE_CHANGED,
+      action: ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED,
       actorUserId: '550e8400-e29b-41d4-a716-446655440002',
       actorName: 'Admin',
       actorEmail: 'admin@igreja.com',
-      targetUserId: '550e8400-e29b-41d4-a716-446655440001',
+      targetUserId: null,
+      targetPersonId: '550e8400-e29b-41d4-a716-446655440010',
       targetName: 'Maria',
-      targetEmail: 'maria@igreja.com',
-      previousRole: ChurchRole.MEMBER,
-      newRole: ChurchRole.LEADER,
+      targetEmail: null,
+      previousRole: null,
+      newRole: null,
+      ministry: MinistryCode.WORSHIP,
+      previousMinistryRole: 'MEMBER',
+      newMinistryRole: 'LEADER',
       createdAt: '2026-12-26T10:00:00.000Z',
     });
-    expect(auditLog.action).toBe('ROLE_CHANGED');
+    expect(auditLog.action).toBe('MINISTRY_ROLE_CHANGED');
+    expect(auditLog.targetEmail).toBeNull();
 
     expect(
       ListChurchAccessAuditLogsQuerySchema.parse({

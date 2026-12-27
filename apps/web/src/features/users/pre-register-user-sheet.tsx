@@ -1,10 +1,15 @@
-import { ChurchRole } from '@comuniva/shared';
+import {
+  ChurchRole,
+  type KidsMinistryRole,
+  type WorshipMinistryRole,
+} from '@comuniva/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/cn';
+import { MinistryRoleSelectorFields } from './ministry-membership-sheet';
 import { CHURCH_ROLE_OPTIONS, getUsersErrorMessage } from './users-helpers';
 import { usePreRegisterChurchUserMutation } from './users-hooks';
 
@@ -25,7 +30,9 @@ export function PreRegisterUserSheet({
 }: PreRegisterUserSheetProps) {
   const [name, setName] = useState(initialName);
   const [email, setEmail] = useState(initialEmail);
-  const [role, setRole] = useState<ChurchRole>(ChurchRole.LEADER);
+  const [role, setRole] = useState<ChurchRole>(ChurchRole.MEMBER);
+  const [worshipRole, setWorshipRole] = useState<WorshipMinistryRole | null>(null);
+  const [kidsRole, setKidsRole] = useState<KidsMinistryRole | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const preRegisterMutation = usePreRegisterChurchUserMutation();
@@ -36,7 +43,9 @@ export function PreRegisterUserSheet({
     }
     setName(initialName);
     setEmail(initialEmail);
-    setRole(ChurchRole.LEADER);
+    setRole(ChurchRole.MEMBER);
+    setWorshipRole(null);
+    setKidsRole(null);
     setFormError(null);
   }, [open, initialName, initialEmail]);
 
@@ -74,11 +83,14 @@ export function PreRegisterUserSheet({
       return;
     }
 
+    const hasMinistries = worshipRole !== null || kidsRole !== null;
+
     try {
       const created = await preRegisterMutation.mutateAsync({
         name: trimmedName,
         email: trimmedEmail,
         role,
+        ...(hasMinistries ? { ministries: { worshipRole, kidsRole } } : {}),
       });
       onSuccess?.(created.email);
       onClose();
@@ -106,8 +118,8 @@ export function PreRegisterUserSheet({
               Liberar acesso
             </h2>
             <p className="mt-1 text-sm text-muted">
-              Pré-cadastre o e-mail e o papel. No primeiro login via Google ou Magic Link, o acesso
-              será vinculado automaticamente.
+              Pré-cadastre o e-mail, o papel global e (opcionalmente) os ministérios. No primeiro
+              login via Google ou Magic Link, o acesso será vinculado automaticamente.
             </p>
           </div>
           <Button
@@ -193,6 +205,21 @@ export function PreRegisterUserSheet({
               })}
             </div>
           </fieldset>
+
+          <div className="space-y-2 pt-1">
+            <p className="text-sm font-medium text-ink">
+              Participação em ministérios{' '}
+              <span className="font-normal text-muted">(opcional)</span>
+            </p>
+            <MinistryRoleSelectorFields
+              idPrefix="pre-register"
+              worshipRole={worshipRole}
+              kidsRole={kidsRole}
+              onWorshipRoleChange={setWorshipRole}
+              onKidsRoleChange={setKidsRole}
+              disabled={preRegisterMutation.isPending}
+            />
+          </div>
 
           <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
             <Button

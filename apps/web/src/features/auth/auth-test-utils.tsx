@@ -25,7 +25,11 @@ export function createMockSupabaseSession(email = 'membro@igreja.com'): Session 
   };
 }
 
-export function createMockAuthSessionDto(overrides: Partial<AuthSessionDto> = {}): AuthSessionDto {
+export function createMockAuthSessionDto(
+  overrides: Partial<AuthSessionDto> = {},
+): AuthSessionDto {
+  const role = overrides.role ?? ChurchRole.MEMBER;
+  const isAdmin = role === ChurchRole.ADMIN;
   return {
     user: overrides.user ?? {
       id: '550e8400-e29b-41d4-a716-446655440001',
@@ -39,7 +43,24 @@ export function createMockAuthSessionDto(overrides: Partial<AuthSessionDto> = {}
       slug: 'comuniva-central',
       timezone: 'America/Sao_Paulo',
     },
-    role: overrides.role ?? ChurchRole.MEMBER,
+    role,
+    access: overrides.access ?? {
+      canManagePeople: isAdmin,
+      canManageUsers: isAdmin,
+      worship: {
+        canView: isAdmin,
+        canManage: isAdmin,
+        role: null,
+      },
+      kids: {
+        canManage: isAdmin,
+        canOperate: isAdmin,
+        canViewAlerts: isAdmin,
+        canEditAlertSettings: isAdmin,
+        hasKidsDependents: false,
+        role: null,
+      },
+    },
   };
 }
 

@@ -2,6 +2,7 @@ import {
   AuthSessionDtoSchema,
   ErrorCode,
   normalizeEmail,
+  type AuthSessionAccessDto,
   type AuthSessionDto,
   type AuthUserDto,
   type ChurchDto,
@@ -58,6 +59,7 @@ export interface AuthContextValue {
   user: AuthUserDto | null;
   church: ChurchDto | null;
   role: ChurchRole | null;
+  access: AuthSessionAccessDto | null;
   apiClient: ApiClient;
   supabaseEmail: string | null;
   authError: AuthErrorInfo | null;
@@ -297,6 +299,7 @@ export function AuthProvider({
       user: session?.user ?? null,
       church: session?.church ?? null,
       role: session?.role ?? null,
+      access: session?.access ?? null,
       apiClient: resolvedApiClient,
       supabaseEmail: supabaseSession?.user?.email ?? null,
       authError,

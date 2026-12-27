@@ -71,7 +71,7 @@ class InMemoryPrismaService {
       id: randomUUID(),
       churchId: church.id,
       userId: preRegisteredLeader.id,
-      role: PrismaChurchRole.LEADER,
+      role: PrismaChurchRole.ADMIN,
     });
 
     const inactiveUser: StoredUser = {
@@ -423,13 +423,13 @@ describe('Identity Module (E2E)', () => {
     expect(firstConcurrent.body.role).toBe('MEMBER');
   });
 
-  it('GET /api/v1/auth/me links pre-registered email preserving LEADER role and blocks inactive user', async () => {
+  it('GET /api/v1/auth/me links pre-registered email preserving ADMIN role and blocks inactive user', async () => {
     const leaderRes = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', 'Bearer token-leader')
       .expect(200);
 
-    expect(leaderRes.body.role).toBe('LEADER');
+    expect(leaderRes.body.role).toBe('ADMIN');
     expect(leaderRes.body.user.email).toBe('leader@igreja.com');
 
     const inactiveRes = await request(app.getHttpServer())

@@ -9,6 +9,7 @@ import {
   type MembersOverviewQuery,
   type MembersOverviewSummaryDto,
   type PaginatedMembersOverviewResponse,
+  type UpdateMinistriesAssignmentInput,
 } from '@comuniva/shared';
 import type { ApiClient } from '@/lib/api-client';
 
@@ -102,4 +103,12 @@ export function getMemberDetail360(
   personId: string,
 ): Promise<MemberDetail360Dto> {
   return apiClient.get(`/members-overview/${personId}`, MemberDetail360Schema);
+}
+
+export function updatePersonMinistries(
+  apiClient: ApiClient,
+  personId: string,
+  input: UpdateMinistriesAssignmentInput,
+): Promise<MemberDetail360Dto> {
+  return apiClient.put(`/members-overview/${personId}/ministries`, input, MemberDetail360Schema);
 }

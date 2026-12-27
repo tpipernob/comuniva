@@ -154,7 +154,13 @@ export function useAddKidsTeamMemberMutation() {
   return useMutation({
     mutationFn: (input: CreateKidsTeamMemberInput) => addKidsTeamMember(apiClient, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.team() });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.team() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.access() }),
+        qc.invalidateQueries({ queryKey: ['auth', 'me'] }),
+        qc.invalidateQueries({ queryKey: ['users'] }),
+        qc.invalidateQueries({ queryKey: ['members-overview'] }),
+      ]);
     },
   });
 }
@@ -166,7 +172,13 @@ export function useUpdateKidsTeamMemberMutation() {
     mutationFn: ({ id, input }: { id: string; input: UpdateKidsTeamMemberInput }) =>
       updateKidsTeamMember(apiClient, id, input),
     onSuccess: async () => {
-      await qc.invalidateQueries({ queryKey: kidsKeys.team() });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.team() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.access() }),
+        qc.invalidateQueries({ queryKey: ['auth', 'me'] }),
+        qc.invalidateQueries({ queryKey: ['users'] }),
+        qc.invalidateQueries({ queryKey: ['members-overview'] }),
+      ]);
     },
   });
 }

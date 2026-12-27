@@ -91,7 +91,7 @@ class InMemoryUsersPrismaService {
       'sub-leader',
       'leader@igreja.com',
       'Líder',
-      PrismaChurchRole.LEADER,
+      PrismaChurchRole.MEMBER,
       now,
     );
     this.seedUser(
@@ -507,24 +507,31 @@ describe('Identity Users Access (e2e)', () => {
       .send({
         name: 'Novo Líder',
         email: '  NovoLider@Igreja.COM ',
-        role: ChurchRole.LEADER,
+        role: ChurchRole.ADMIN,
       })
       .expect(HttpStatus.CREATED);
 
     expect(preReg.body.email).toBe('novolider@igreja.com');
     expect(preReg.body.hasLoggedIn).toBe(false);
-    expect(preReg.body.role).toBe(ChurchRole.LEADER);
+    expect(preReg.body.role).toBe(ChurchRole.ADMIN);
 
     const newUserId = preReg.body.id as string;
 
-    // First login links authUserId and preserves pre-assigned LEADER role
+    // First login links authUserId and preserves pre-assigned ADMIN role
     const meRes = await request(app.getHttpServer())
       .get('/api/v1/auth/me')
       .set('Authorization', 'Bearer pending-login-token')
       .expect(HttpStatus.OK);
-    expect(meRes.body.role).toBe(ChurchRole.LEADER);
+    expect(meRes.body.role).toBe(ChurchRole.ADMIN);
 
-    // Promote to ADMIN
+    // Demote to MEMBER
+    await request(app.getHttpServer())
+      .patch(`/api/v1/users/${newUserId}/role`)
+      .set('Authorization', 'Bearer admin-token')
+      .send({ role: ChurchRole.MEMBER })
+      .expect(HttpStatus.OK);
+
+    // Promote back to ADMIN
     await request(app.getHttpServer())
       .patch(`/api/v1/users/${newUserId}/role`)
       .set('Authorization', 'Bearer admin-token')
@@ -570,6 +577,7 @@ describe('Identity Users Access (e2e)', () => {
     expect(actions).toEqual([
       ChurchAccessAuditAction.DEACTIVATED,
       ChurchAccessAuditAction.ROLE_CHANGED,
+      ChurchAccessAuditAction.ROLE_CHANGED,
       ChurchAccessAuditAction.PRE_REGISTERED,
     ]);
   });
@@ -578,7 +586,7 @@ describe('Identity Users Access (e2e)', () => {
     await request(app.getHttpServer())
       .patch('/api/v1/users/not-a-uuid/role')
       .set('Authorization', 'Bearer admin-token')
-      .send({ role: ChurchRole.LEADER })
+      .send({ role: ChurchRole.MEMBER })
       .expect(HttpStatus.UNPROCESSABLE_ENTITY);
 
     const created = await request(app.getHttpServer())

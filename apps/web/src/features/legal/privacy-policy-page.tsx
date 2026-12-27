@@ -62,7 +62,7 @@ export function PrivacyPolicyPage() {
             <p>
               As informações são trafegadas exclusivamente via HTTPS e armazenadas com controle de
               acesso baseado em papéis (<code className="text-xs">ADMIN</code>,{' '}
-              <code className="text-xs">LEADER</code> e <code className="text-xs">MEMBER</code>) na
+              <code className="text-xs">ADMIN</code> e <code className="text-xs">MEMBER</code>) na
               infraestrutura de hospedagem utilizada pelo sistema (Supabase, Vercel e Render), com
               Row Level Security (RLS) habilitado no banco de dados.
             </p>
