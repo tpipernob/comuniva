@@ -314,10 +314,11 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Copiar p/ WhatsApp' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    expect(writeText.mock.calls[0]?.[0]).toContain('*Repertório — Culto Domingo Noite');
+    expect(writeText.mock.calls[0]?.[0]).toContain('🎶 *Repertório — Culto Domingo Noite');
     expect(writeText.mock.calls[0]?.[0]).toContain(
       '1. *Santo Pra Sempre* — Gabriel Guedes (Tom: D)',
     );
+    expect(writeText.mock.calls[0]?.[0]).not.toContain('/songs/');
     expect(writeText.mock.calls[0]?.[0]).not.toContain('As muitas gerações...');
 
     await user.click(screen.getByRole('tab', { name: 'Catálogo de Músicas' }));

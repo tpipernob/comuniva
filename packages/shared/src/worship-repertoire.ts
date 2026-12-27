@@ -594,6 +594,88 @@ function formatRepertoireServiceDatePt(serviceDate: string): {
   };
 }
 
+const WHATSAPP_TRACKING_PARAMS = new Set([
+  'si',
+  'feature',
+  'pp',
+  'fbclid',
+  'gclid',
+  'igshid',
+  'mc_cid',
+  'mc_eid',
+  'ref',
+  'ref_src',
+  'ref_url',
+  'source',
+  'nd',
+  'pt',
+  'dl_branch',
+  'context',
+  'start_radio',
+]);
+
+function stripTrackingParams(params: URLSearchParams): void {
+  const keysToDelete: string[] = [];
+  for (const key of params.keys()) {
+    const lower = key.toLowerCase();
+    if (WHATSAPP_TRACKING_PARAMS.has(lower) || lower.startsWith('utm_')) {
+      keysToDelete.push(key);
+    }
+  }
+  for (const key of keysToDelete) {
+    params.delete(key);
+  }
+}
+
+export function cleanReferenceUrlForWhatsApp(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return '';
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return trimmed;
+  }
+
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return trimmed;
+  }
+
+  const hostname = parsed.hostname.toLowerCase();
+
+  if (
+    (hostname === 'youtube.com' ||
+      hostname === 'www.youtube.com' ||
+      hostname === 'm.youtube.com') &&
+    parsed.pathname === '/watch'
+  ) {
+    const videoId = parsed.searchParams.get('v')?.trim();
+    if (videoId) {
+      const tParam = parsed.searchParams.get('t')?.trim();
+      const shortUrl = `https://youtu.be/${encodeURIComponent(videoId)}`;
+      return tParam ? `${shortUrl}?t=${encodeURIComponent(tParam)}` : shortUrl;
+    }
+  }
+
+  if (hostname === 'youtu.be' || hostname === 'www.youtu.be') {
+    const tParam = parsed.searchParams.get('t')?.trim();
+    const cleanUrl = `https://youtu.be${parsed.pathname}`;
+    return tParam ? `${cleanUrl}?t=${encodeURIComponent(tParam)}` : cleanUrl;
+  }
+
+  if (hostname === 'open.spotify.com') {
+    parsed.pathname = parsed.pathname.replace(/^\/intl-[a-z-]+\//i, '/');
+    stripTrackingParams(parsed.searchParams);
+    return parsed.toString();
+  }
+
+  stripTrackingParams(parsed.searchParams);
+  return parsed.toString();
+}
+
 export function formatRepertoireForWhatsApp(
   detail: WorshipServiceRepertoireDetailDto,
   appOrigin?: string,
@@ -601,7 +683,7 @@ export function formatRepertoireForWhatsApp(
   const { weekday, dayMonth } = formatRepertoireServiceDatePt(detail.serviceDate);
   const normalizedOrigin = appOrigin ? appOrigin.replace(/\/+$/, '') : null;
   const lines: string[] = [
-    `*Repertório — ${detail.title} (${weekday}, ${dayMonth} às ${detail.startTime})*`,
+    `🎶 *Repertório — ${detail.title} (${weekday}, ${dayMonth} às ${detail.startTime})*`,
   ];
 
   if (detail.ministers.length > 0) {
@@ -619,32 +701,31 @@ export function formatRepertoireForWhatsApp(
     return lines.join('\n');
   }
 
-  if (normalizedOrigin && sortedItems.some((item) => item.hasChordChart)) {
-    lines.push(
-      `Caderno de cifras: ${normalizedOrigin}/worship/repertoire/services/${detail.serviceId}/charts`,
-    );
-  }
-
-  lines.push('');
-  sortedItems.forEach((item, index) => {
+  const songBlocks = sortedItems.map((item, index) => {
     const artistPart = item.artist ? ` — ${item.artist}` : '';
     const keyPart = item.musicalKey ? ` (Tom: ${item.musicalKey})` : '';
-    lines.push(`${index + 1}. *${item.title}*${artistPart}${keyPart}`);
+    const blockLines = [`${index + 1}. *${item.title}*${artistPart}${keyPart}`];
 
-    if (normalizedOrigin && item.hasChordChart) {
-      const keyQuery = item.musicalKey ? `?key=${encodeURIComponent(item.musicalKey)}` : '';
-      lines.push(
-        `   Cifra: ${normalizedOrigin}/worship/repertoire/songs/${item.songId}/chart${keyQuery}`,
-      );
-    }
-    if (item.referenceUrl) {
-      lines.push(`   Referência: ${item.referenceUrl}`);
+    const referenceUrl = item.referenceUrl?.trim();
+    if (referenceUrl) {
+      blockLines.push(`   🎧 ${cleanReferenceUrlForWhatsApp(referenceUrl)}`);
     }
     const itemNotes = item.notes?.trim();
     if (itemNotes) {
-      lines.push(`   Obs.: ${itemNotes}`);
+      blockLines.push(`   _Obs.: ${itemNotes}_`);
     }
+    return blockLines.join('\n');
   });
+
+  lines.push('', songBlocks.join('\n\n'));
+
+  if (normalizedOrigin && sortedItems.some((item) => item.hasChordChart)) {
+    lines.push(
+      '',
+      '📄 *Caderno de cifras:*',
+      `${normalizedOrigin}/worship/repertoire/services/${detail.serviceId}/charts`,
+    );
+  }
 
   return lines.join('\n');
 }

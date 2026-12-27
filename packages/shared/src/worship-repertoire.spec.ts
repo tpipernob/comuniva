@@ -12,6 +12,7 @@ import {
   UpdateWorshipSongSchema,
   WorshipKeySuggestionSource,
   WorshipScheduleStatus,
+  cleanReferenceUrlForWhatsApp,
   formatRepertoireForWhatsApp,
   slugifyWorshipTagName,
   suggestKeyForSongAndMinister,
@@ -232,7 +233,36 @@ describe('worship-repertoire shared contracts', () => {
     });
   });
 
-  it('formats service repertoire for WhatsApp without including full lyrics', () => {
+  it('cleans and shortens reference URLs for WhatsApp', () => {
+    expect(
+      cleanReferenceUrlForWhatsApp(
+        'https://www.youtube.com/watch?v=dQw4w9WgXcQ&si=abc123&feature=shared',
+      ),
+    ).toBe('https://youtu.be/dQw4w9WgXcQ');
+    expect(
+      cleanReferenceUrlForWhatsApp(
+        'https://m.youtube.com/watch?v=dQw4w9WgXcQ&list=RD123&start_radio=1&t=45s',
+      ),
+    ).toBe('https://youtu.be/dQw4w9WgXcQ?t=45s');
+    expect(cleanReferenceUrlForWhatsApp('https://youtu.be/dQw4w9WgXcQ?si=xyz999&t=30')).toBe(
+      'https://youtu.be/dQw4w9WgXcQ?t=30',
+    );
+    expect(
+      cleanReferenceUrlForWhatsApp('https://music.youtube.com/watch?v=dQw4w9WgXcQ&si=xyz999'),
+    ).toBe('https://music.youtube.com/watch?v=dQw4w9WgXcQ');
+    expect(
+      cleanReferenceUrlForWhatsApp(
+        'https://open.spotify.com/intl-pt/track/4cOdK2wGLETKBW3PvgPWqT?si=abcdef&utm_source=copy-link',
+      ),
+    ).toBe('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT');
+    expect(
+      cleanReferenceUrlForWhatsApp('https://example.com/song?id=42&utm_medium=social&fbclid=999'),
+    ).toBe('https://example.com/song?id=42');
+    expect(cleanReferenceUrlForWhatsApp('  not-a-valid-url  ')).toBe('not-a-valid-url');
+    expect(cleanReferenceUrlForWhatsApp('   ')).toBe('');
+  });
+
+  it('formats service repertoire for WhatsApp without including full lyrics or per-song chart links', () => {
     const detail: WorshipServiceRepertoireDetailDto = {
       serviceId: SERVICE_ID,
       scheduleId: SCHEDULE_ID,
@@ -264,7 +294,7 @@ describe('worship-repertoire shared contracts', () => {
           musicalKey: null,
           defaultKey: 'G',
           frequentKeys: ['G'],
-          referenceUrl: 'https://youtube.com/watch?v=abc',
+          referenceUrl: 'https://www.youtube.com/watch?v=abc&si=track123',
           hasLyrics: true,
           hasChordChart: false,
           chartOriginalKey: null,
@@ -285,7 +315,7 @@ describe('worship-repertoire shared contracts', () => {
           musicalKey: 'G',
           defaultKey: 'G',
           frequentKeys: ['G', 'A'],
-          referenceUrl: 'https://youtube.com/watch?v=xyz',
+          referenceUrl: 'https://www.youtube.com/watch?v=xyz&feature=shared',
           hasLyrics: true,
           hasChordChart: true,
           chartOriginalKey: 'G',
@@ -299,22 +329,34 @@ describe('worship-repertoire shared contracts', () => {
     };
 
     const output = formatRepertoireForWhatsApp(detail, 'https://comuniva.app/');
-    expect(output).toContain('*Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*');
-    expect(output).toContain('Ministro(s): Ana Paula');
-    expect(output).toContain('_Obs. do culto: Santa Ceia_');
-    expect(output).toContain(
-      `Caderno de cifras: https://comuniva.app/worship/repertoire/services/${SERVICE_ID}/charts`,
+    expect(output).toBe(
+      [
+        '🎶 *Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*',
+        'Ministro(s): Ana Paula',
+        '_Obs. do culto: Santa Ceia_',
+        '',
+        '1. *A Casa É Sua* — Casa Worship (Tom: G)',
+        '   🎧 https://youtu.be/xyz',
+        '   _Obs.: Começar só voz e teclado_',
+        '',
+        '2. *Santo Pra Sempre*',
+        '   🎧 https://youtu.be/abc',
+        '',
+        '📄 *Caderno de cifras:*',
+        `https://comuniva.app/worship/repertoire/services/${SERVICE_ID}/charts`,
+      ].join('\n'),
     );
-    expect(output).toContain('1. *A Casa É Sua* — Casa Worship (Tom: G)');
-    expect(output).toContain(
-      `   Cifra: https://comuniva.app/worship/repertoire/songs/${SONG_ID_1}/chart?key=G`,
-    );
-    expect(output).not.toContain(`/songs/${SONG_ID_2}/chart`);
-    expect(output).toContain('   Referência: https://youtube.com/watch?v=xyz');
-    expect(output).toContain('   Obs.: Começar só voz e teclado');
-    expect(output).toContain('2. *Santo Pra Sempre*');
-    expect(output).toContain('   Referência: https://youtube.com/watch?v=abc');
+    expect(output).not.toContain('/songs/');
     expect(output).not.toContain('LETRA COMPLETA');
+
+    const noChartsOutput = formatRepertoireForWhatsApp(
+      {
+        ...detail,
+        items: detail.items.map((item) => ({ ...item, hasChordChart: false })),
+      },
+      'https://comuniva.app/',
+    );
+    expect(noChartsOutput).not.toContain('Caderno de cifras');
 
     const emptyOutput = formatRepertoireForWhatsApp({
       ...detail,
@@ -323,5 +365,6 @@ describe('worship-repertoire shared contracts', () => {
       items: [],
     });
     expect(emptyOutput).toContain('_Nenhuma música cadastrada ainda._');
+    expect(emptyOutput).not.toContain('Caderno de cifras');
   });
 });
