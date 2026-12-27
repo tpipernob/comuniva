@@ -1075,3 +1075,347 @@ export function normalizeImportedChordText(raw: string): string {
 
   return serializeToChordPro(parseChordsOverWords(trimmed));
 }
+
+export type ChartHighlightColor = 'amber' | 'emerald' | 'sky' | 'rose';
+
+export interface ChartLineCustomization {
+  hidden?: boolean;
+  highlight?: ChartHighlightColor | null;
+}
+
+export interface ChartSectionCustomization {
+  hidden?: boolean;
+  highlight?: ChartHighlightColor | null;
+  note?: string | null;
+  lines?: Record<string, ChartLineCustomization>;
+}
+
+export interface ChartCustomizationConfig {
+  sectionOrder: string[];
+  sections: Record<string, ChartSectionCustomization>;
+}
+
+export interface SectionedChartLine {
+  lineKey: string;
+  line: ChartLine;
+}
+
+export interface SectionedChartSection {
+  sectionKey: string;
+  label: string | null;
+  originalIndex: number;
+  lines: SectionedChartLine[];
+}
+
+export interface CustomizedChartLine {
+  lineKey: string;
+  line: ChartLine;
+  hidden: boolean;
+  highlight: ChartHighlightColor | null;
+}
+
+export interface CustomizedChartSection {
+  sectionKey: string;
+  label: string | null;
+  originalIndex: number;
+  hidden: boolean;
+  highlight: ChartHighlightColor | null;
+  note: string | null;
+  lines: CustomizedChartLine[];
+}
+
+export interface CustomizedChordChart {
+  sections: CustomizedChartSection[];
+  orphanedSectionKeys: string[];
+  orphanedLineCount: number;
+  hasCustomOrder: boolean;
+}
+
+export interface CustomizedCompactChartSection {
+  sectionKey: string;
+  section: string | null;
+  highlight: ChartHighlightColor | null;
+  note: string | null;
+  chordLines: string[];
+}
+
+export interface CustomizedPlainLyricsSection {
+  sectionKey: string;
+  section: string | null;
+  highlight: ChartHighlightColor | null;
+  note: string | null;
+  lines: Array<{
+    lineKey: string;
+    text: string;
+    highlight: ChartHighlightColor | null;
+  }>;
+}
+
+export function normalizeAnchorText(input: string): string {
+  return sanitizeChordText(input)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildSectionedChart(doc: ParsedChordChart): SectionedChartSection[] {
+  const rawSections: Array<{ label: string | null; lines: ChartLine[] }> = [];
+  let current: { label: string | null; lines: ChartLine[] } = {
+    label: null,
+    lines: [],
+  };
+
+  for (const line of doc.lines) {
+    if (line.type === 'section') {
+      if (current.label !== null || current.lines.length > 0) {
+        rawSections.push(current);
+      }
+      current = { label: line.label, lines: [] };
+    } else {
+      current.lines.push(line);
+    }
+  }
+
+  if (current.label !== null || current.lines.length > 0) {
+    rawSections.push(current);
+  }
+
+  const sectionOccurrences = new Map<string, number>();
+
+  return rawSections.map((sec, originalIndex) => {
+    const baseSectionKey = normalizeAnchorText(sec.label ?? '') || '__intro__';
+    const nextSectionOcc = (sectionOccurrences.get(baseSectionKey) ?? 0) + 1;
+    sectionOccurrences.set(baseSectionKey, nextSectionOcc);
+    const sectionKey = `${baseSectionKey}#${nextSectionOcc}`;
+
+    const lineOccurrences = new Map<string, number>();
+    const lines: SectionedChartLine[] = sec.lines.map((line) => {
+      if (line.type === 'empty') {
+        return { lineKey: '', line };
+      }
+
+      let baseLineKey = '__line__';
+      if (line.type === 'tab') {
+        baseLineKey = '__tab__';
+      } else if (line.type === 'comment') {
+        baseLineKey = `__comment__:${normalizeAnchorText(line.text).slice(0, 48) || 'note'}`;
+      } else if (line.type === 'lyric') {
+        const lyricOnly = normalizeAnchorText(line.tokens.map((t) => t.lyrics).join(''));
+        baseLineKey = lyricOnly.length > 0 ? lyricOnly.slice(0, 64) : '__inst__';
+      }
+
+      const nextLineOcc = (lineOccurrences.get(baseLineKey) ?? 0) + 1;
+      lineOccurrences.set(baseLineKey, nextLineOcc);
+      return { lineKey: `${baseLineKey}#${nextLineOcc}`, line };
+    });
+
+    return {
+      sectionKey,
+      label: sec.label,
+      originalIndex,
+      lines,
+    };
+  });
+}
+
+export function hasActiveChartCustomization(config?: ChartCustomizationConfig | null): boolean {
+  if (!config) {
+    return false;
+  }
+
+  if (config.sectionOrder.length > 0) {
+    return true;
+  }
+
+  for (const section of Object.values(config.sections)) {
+    if (section.hidden === true) {
+      return true;
+    }
+    if (section.highlight) {
+      return true;
+    }
+    if (section.note && section.note.trim().length > 0) {
+      return true;
+    }
+    if (section.lines) {
+      for (const line of Object.values(section.lines)) {
+        if (line.hidden === true || line.highlight) {
+          return true;
+        }
+      }
+    }
+  }
+
+  return false;
+}
+
+export function applyChartCustomization(
+  doc: ParsedChordChart,
+  config?: ChartCustomizationConfig | null,
+): CustomizedChordChart {
+  const sectioned = buildSectionedChart(doc);
+  const sectionByKey = new Map<string, SectionedChartSection>();
+  for (const sec of sectioned) {
+    sectionByKey.set(sec.sectionKey, sec);
+  }
+
+  const orderedSections: SectionedChartSection[] = [];
+  const seenKeys = new Set<string>();
+  const orphanedSet = new Set<string>();
+
+  if (config) {
+    for (const key of config.sectionOrder) {
+      if (seenKeys.has(key)) {
+        continue;
+      }
+      const match = sectionByKey.get(key);
+      if (match) {
+        orderedSections.push(match);
+        seenKeys.add(key);
+      } else {
+        orphanedSet.add(key);
+      }
+    }
+
+    for (const key of Object.keys(config.sections)) {
+      if (!sectionByKey.has(key)) {
+        orphanedSet.add(key);
+      }
+    }
+  }
+
+  for (const sec of sectioned) {
+    if (!seenKeys.has(sec.sectionKey)) {
+      orderedSections.push(sec);
+      seenKeys.add(sec.sectionKey);
+    }
+  }
+
+  const hasCustomOrder = orderedSections.some((sec, index) => sec.originalIndex !== index);
+  let orphanedLineCount = 0;
+
+  const sections: CustomizedChartSection[] = orderedSections.map((sec) => {
+    const secConfig = config?.sections[sec.sectionKey];
+    const lineConfigs = secConfig?.lines ?? {};
+    const validLineKeys = new Set(sec.lines.map((l) => l.lineKey).filter(Boolean));
+
+    for (const configuredLineKey of Object.keys(lineConfigs)) {
+      if (!validLineKeys.has(configuredLineKey)) {
+        const lineCfg = lineConfigs[configuredLineKey];
+        if (lineCfg && (lineCfg.hidden === true || Boolean(lineCfg.highlight))) {
+          orphanedLineCount += 1;
+        }
+      }
+    }
+
+    const lines: CustomizedChartLine[] = sec.lines.map(({ lineKey, line }) => {
+      const lineCfg = lineKey ? lineConfigs[lineKey] : undefined;
+      return {
+        lineKey,
+        line,
+        hidden: Boolean(lineCfg?.hidden),
+        highlight: lineCfg?.highlight ?? null,
+      };
+    });
+
+    const trimmedNote = secConfig?.note?.trim();
+
+    return {
+      sectionKey: sec.sectionKey,
+      label: sec.label,
+      originalIndex: sec.originalIndex,
+      hidden: Boolean(secConfig?.hidden),
+      highlight: secConfig?.highlight ?? null,
+      note: trimmedNote && trimmedNote.length > 0 ? trimmedNote : null,
+      lines,
+    };
+  });
+
+  return {
+    sections,
+    orphanedSectionKeys: Array.from(orphanedSet),
+    orphanedLineCount,
+    hasCustomOrder,
+  };
+}
+
+export function extractCompactFromCustomizedChart(
+  customized: CustomizedChordChart,
+): CustomizedCompactChartSection[] {
+  const result: CustomizedCompactChartSection[] = [];
+
+  for (const sec of customized.sections) {
+    if (sec.hidden) {
+      continue;
+    }
+
+    const chordLines: string[] = [];
+    for (const item of sec.lines) {
+      if (item.hidden || item.line.type !== 'lyric') {
+        continue;
+      }
+      const chords = item.line.tokens
+        .map((t) => t.chord)
+        .filter((c): c is string => Boolean(c && c.trim().length > 0));
+      if (chords.length > 0) {
+        chordLines.push(chords.join('  '));
+      }
+    }
+
+    if (chordLines.length > 0 || sec.note) {
+      result.push({
+        sectionKey: sec.sectionKey,
+        section: sec.label,
+        highlight: sec.highlight,
+        note: sec.note,
+        chordLines,
+      });
+    }
+  }
+
+  return result;
+}
+
+export function extractPlainLyricsFromCustomizedChart(
+  customized: CustomizedChordChart,
+): CustomizedPlainLyricsSection[] {
+  const result: CustomizedPlainLyricsSection[] = [];
+
+  for (const sec of customized.sections) {
+    if (sec.hidden) {
+      continue;
+    }
+
+    const lines: CustomizedPlainLyricsSection['lines'] = [];
+    for (const item of sec.lines) {
+      if (item.hidden || item.line.type !== 'lyric') {
+        continue;
+      }
+      const text = item.line.tokens
+        .map((t) => t.lyrics)
+        .join('')
+        .trim();
+      if (text.length > 0) {
+        lines.push({
+          lineKey: item.lineKey,
+          text,
+          highlight: item.highlight,
+        });
+      }
+    }
+
+    if (lines.length > 0 || sec.note) {
+      result.push({
+        sectionKey: sec.sectionKey,
+        section: sec.label,
+        highlight: sec.highlight,
+        note: sec.note,
+        lines,
+      });
+    }
+  }
+
+  return result;
+}

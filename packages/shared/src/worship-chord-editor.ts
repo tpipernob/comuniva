@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+  type ChartCustomizationConfig,
+  type ChartHighlightColor,
+  type ChartLineCustomization,
+  type ChartSectionCustomization,
+} from './worship-chord-engine';
 import { WorshipScheduleStatusSchema } from './worship-scheduling';
 import { MusicalKeySchema, WorshipRepertoireMinisterDtoSchema } from './worship-repertoire';
 
@@ -8,6 +14,9 @@ export const CHART_BPM_MAX = 300;
 export const CHART_CAPO_MIN = 0;
 export const CHART_CAPO_MAX = 12;
 export const CHART_MAX_CONTENT_LENGTH = 50_000;
+export const CHART_CUSTOMIZATION_MAX_SECTIONS = 100;
+export const CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION = 100;
+export const CHART_CUSTOMIZATION_MAX_NOTE_LENGTH = 160;
 
 function emptyToNull(value: unknown): unknown {
   if (typeof value !== 'string') {
@@ -177,9 +186,94 @@ export const WorshipSongChartSongSummarySchema = z.object({
 
 export type WorshipSongChartSongSummary = z.infer<typeof WorshipSongChartSongSummarySchema>;
 
+export const ChartHighlightColorSchema: z.ZodType<ChartHighlightColor> = z.enum([
+  'amber',
+  'emerald',
+  'sky',
+  'rose',
+]);
+
+export const ChartLineCustomizationSchema: z.ZodType<ChartLineCustomization> = z.object({
+  hidden: z.boolean().optional(),
+  highlight: ChartHighlightColorSchema.nullable().optional(),
+});
+
+export const ChartSectionCustomizationSchema: z.ZodType<
+  ChartSectionCustomization,
+  z.ZodTypeDef,
+  unknown
+> = z.object({
+  hidden: z.boolean().optional(),
+  highlight: ChartHighlightColorSchema.nullable().optional(),
+  note: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .max(
+        CHART_CUSTOMIZATION_MAX_NOTE_LENGTH,
+        `A anotação da seção deve ter no máximo ${CHART_CUSTOMIZATION_MAX_NOTE_LENGTH} caracteres.`,
+      )
+      .nullable()
+      .optional(),
+  ),
+  lines: z
+    .record(z.string().min(1).max(160), ChartLineCustomizationSchema)
+    .refine(
+      (record) => Object.keys(record).length <= CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION,
+      `Cada seção pode ter no máximo ${CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION} linhas personalizadas.`,
+    )
+    .optional(),
+});
+
+export const ChartCustomizationConfigSchema: z.ZodType<
+  ChartCustomizationConfig,
+  z.ZodTypeDef,
+  unknown
+> = z.object({
+  sectionOrder: z
+    .array(z.string().min(1).max(120))
+    .max(
+      CHART_CUSTOMIZATION_MAX_SECTIONS,
+      `A ordem pode conter no máximo ${CHART_CUSTOMIZATION_MAX_SECTIONS} seções.`,
+    )
+    .default([]),
+  sections: z
+    .record(z.string().min(1).max(120), ChartSectionCustomizationSchema)
+    .refine(
+      (record) => Object.keys(record).length <= CHART_CUSTOMIZATION_MAX_SECTIONS,
+      `É possível personalizar no máximo ${CHART_CUSTOMIZATION_MAX_SECTIONS} seções.`,
+    )
+    .default({}),
+});
+
+export const UpsertWorshipSongChartCustomizationSchema = z.object({
+  config: ChartCustomizationConfigSchema,
+});
+
+export type UpsertWorshipSongChartCustomizationInput = z.infer<
+  typeof UpsertWorshipSongChartCustomizationSchema
+>;
+
+export const WorshipSongChartCustomizationDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  songId: z.string().uuid(),
+  userId: z.string().uuid(),
+  baseChartVersion: z.number().int().min(1),
+  config: ChartCustomizationConfigSchema,
+  isOutdated: z.boolean(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type WorshipSongChartCustomizationDto = z.infer<
+  typeof WorshipSongChartCustomizationDtoSchema
+>;
+
 export const WorshipSongChartDetailResponseSchema = z.object({
   song: WorshipSongChartSongSummarySchema,
   chart: WorshipSongChartDtoSchema.nullable(),
+  customization: WorshipSongChartCustomizationDtoSchema.nullable().default(null),
 });
 
 export type WorshipSongChartDetailResponseDto = z.infer<
@@ -221,6 +315,7 @@ export const WorshipServiceChartItemDtoSchema = z.object({
   musicalKey: MusicalKeySchema.nullable(),
   notes: z.string().nullable(),
   chart: WorshipSongChartDtoSchema.nullable(),
+  customization: WorshipSongChartCustomizationDtoSchema.nullable().default(null),
 });
 
 export type WorshipServiceChartItemDto = z.infer<typeof WorshipServiceChartItemDtoSchema>;

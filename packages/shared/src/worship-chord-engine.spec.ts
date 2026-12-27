@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyChartCustomization,
+  buildSectionedChart,
   computeEffectiveSemitones,
   detectKeyFromChordChart,
   extractCompactChart,
+  extractCompactFromCustomizedChart,
   extractPlainLyrics,
+  extractPlainLyricsFromCustomizedChart,
   getSemitoneDistance,
+  hasActiveChartCustomization,
   isChordToken,
   mergeMarkedChordLineToChordPro,
+  normalizeAnchorText,
   normalizeImportedChordText,
   parseChordPro,
   parseChordsOverWords,
@@ -262,6 +268,120 @@ describe('worship-chord-engine', () => {
       );
       expect(merged).toContain('[G]');
       expect(merged).toContain('[C/G]');
+    });
+  });
+
+  describe('section anchoring & personal chart customizations', () => {
+    it('builds stable keys invariant to transposition and handles repeated labels', () => {
+      const input = [
+        '[G]Intro sem titulo',
+        '',
+        '[Refrão]',
+        '[G]Santo é o Senhor',
+        '[D]Santo é o Senhor',
+        '',
+        '[Refrão]',
+        '[G]Santo é o Senhor',
+        '[C] [D]',
+        '{comment: Só voz}',
+        '{start_of_tab}',
+        'e|--3--|',
+        '{end_of_tab}',
+      ].join('\n');
+
+      const originalDoc = parseChordPro(input);
+      const transposedDoc = transposeChart(originalDoc, 3, 'flat');
+
+      const origSections = buildSectionedChart(originalDoc);
+      const transSections = buildSectionedChart(transposedDoc);
+
+      expect(origSections.map((s) => s.sectionKey)).toEqual([
+        '__intro__#1',
+        'refrao#1',
+        'refrao#2',
+      ]);
+      expect(transSections.map((s) => s.sectionKey)).toEqual(origSections.map((s) => s.sectionKey));
+      expect(origSections[1]?.lines.map((l) => l.lineKey)).toEqual([
+        'santo e o senhor#1',
+        'santo e o senhor#2',
+        '',
+      ]);
+      expect(transSections[1]?.lines.map((l) => l.lineKey)).toEqual(
+        origSections[1]?.lines.map((l) => l.lineKey),
+      );
+      expect(origSections[2]?.lines.map((l) => l.lineKey)).toEqual([
+        'santo e o senhor#1',
+        '__inst__#1',
+        '__comment__:so voz#1',
+        '__tab__#1',
+      ]);
+      expect(normalizeAnchorText('  Pré-Refrão  ')).toBe('pre-refrao');
+    });
+
+    it('applies hiding, highlights, notes, reordering, appends new sections, and counts orphans', () => {
+      const input = [
+        '[Intro]',
+        '[G] [D]',
+        '[Verso]',
+        '[G]Primeira linha',
+        '[D]Segunda linha',
+        '[Refrão]',
+        '[Em]Glória a Deus',
+        '[Ponte]',
+        '[C]Nova ponte adicionada',
+      ].join('\n');
+
+      const doc = parseChordPro(input);
+      const config = {
+        sectionOrder: ['refrao#1', 'intro#1', 'secao_removida#1'],
+        sections: {
+          'refrao#1': {
+            highlight: 'amber' as const,
+            note: 'Repetir 2x',
+          },
+          'verso#1': {
+            hidden: true,
+            lines: {
+              'linha removida#1': { hidden: true },
+            },
+          },
+          'intro#1': {
+            lines: {
+              '__inst__#1': { highlight: 'sky' as const },
+            },
+          },
+          'secao_removida#1': {
+            hidden: true,
+          },
+        },
+      };
+
+      expect(hasActiveChartCustomization(null)).toBe(false);
+      expect(hasActiveChartCustomization({ sectionOrder: [], sections: {} })).toBe(false);
+      expect(hasActiveChartCustomization(config)).toBe(true);
+
+      const customized = applyChartCustomization(doc, config);
+      expect(customized.hasCustomOrder).toBe(true);
+      expect(customized.sections.map((s) => s.sectionKey)).toEqual([
+        'refrao#1',
+        'intro#1',
+        'verso#1',
+        'ponte#1',
+      ]);
+      expect(customized.sections[0]?.highlight).toBe('amber');
+      expect(customized.sections[0]?.note).toBe('Repetir 2x');
+      expect(customized.sections[1]?.lines[0]?.highlight).toBe('sky');
+      expect(customized.sections[2]?.hidden).toBe(true);
+      expect(customized.orphanedSectionKeys).toEqual(['secao_removida#1']);
+      expect(customized.orphanedLineCount).toBe(1);
+
+      const compact = extractCompactFromCustomizedChart(customized);
+      expect(compact.map((s) => s.section)).toEqual(['Refrão', 'Intro', 'Ponte']);
+      expect(compact[0]?.note).toBe('Repetir 2x');
+
+      const lyrics = extractPlainLyricsFromCustomizedChart(customized);
+      expect(lyrics.map((s) => s.section)).toEqual(['Refrão', 'Ponte']);
+      expect(lyrics[0]?.lines[0]?.text).toBe('Glória a Deus');
     });
   });
 });

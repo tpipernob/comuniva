@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION,
+  CHART_CUSTOMIZATION_MAX_NOTE_LENGTH,
+  CHART_CUSTOMIZATION_MAX_SECTIONS,
+  ChartCustomizationConfigSchema,
   ImportChordChartUrlSchema,
   MAX_CHART_REVISIONS,
   RestoreWorshipSongChartRevisionSchema,
   TimeSignatureSchema,
+  UpsertWorshipSongChartCustomizationSchema,
   UpsertWorshipSongChartSchema,
+  WorshipServiceChartItemDtoSchema,
+  WorshipSongChartDetailResponseSchema,
 } from './worship-chord-editor';
 
 describe('worship-chord-editor schemas', () => {
@@ -74,5 +81,86 @@ describe('worship-chord-editor schemas', () => {
     expect(RestoreWorshipSongChartRevisionSchema.safeParse({ expectedVersion: 0 }).success).toBe(
       false,
     );
+  });
+
+  it('validates ChartCustomizationConfigSchema limits and defaults', () => {
+    const parsed = UpsertWorshipSongChartCustomizationSchema.parse({
+      config: {
+        sectionOrder: ['refrao#1'],
+        sections: {
+          'refrao#1': {
+            highlight: 'emerald',
+            note: '  Entrar bateria  ',
+            lines: {
+              'santo#1': { hidden: true },
+            },
+          },
+        },
+      },
+    });
+    expect(parsed.config.sections['refrao#1']?.note).toBe('Entrar bateria');
+
+    const emptyParsed = ChartCustomizationConfigSchema.parse({});
+    expect(emptyParsed).toEqual({ sectionOrder: [], sections: {} });
+
+    expect(
+      ChartCustomizationConfigSchema.safeParse({
+        sectionOrder: [],
+        sections: {
+          'a#1': { note: 'x'.repeat(CHART_CUSTOMIZATION_MAX_NOTE_LENGTH + 1) },
+        },
+      }).success,
+    ).toBe(false);
+
+    const tooManySections = Object.fromEntries(
+      Array.from({ length: CHART_CUSTOMIZATION_MAX_SECTIONS + 1 }, (_, i) => [`s#${i}`, {}]),
+    );
+    expect(
+      ChartCustomizationConfigSchema.safeParse({ sectionOrder: [], sections: tooManySections })
+        .success,
+    ).toBe(false);
+
+    const tooManyLines = Object.fromEntries(
+      Array.from({ length: CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION + 1 }, (_, i) => [
+        `l#${i}`,
+        { hidden: true },
+      ]),
+    );
+    expect(
+      ChartCustomizationConfigSchema.safeParse({
+        sectionOrder: [],
+        sections: { 'a#1': { lines: tooManyLines } },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('defaults customization to null for backwards compatibility in response schemas', () => {
+    const detail = WorshipSongChartDetailResponseSchema.parse({
+      song: {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'Teste',
+        artist: null,
+        defaultKey: 'G',
+        frequentKeys: ['G'],
+        chordChartUrl: null,
+        referenceUrl: null,
+        lyrics: null,
+        hasLyrics: false,
+      },
+      chart: null,
+    });
+    expect(detail.customization).toBeNull();
+
+    const serviceItem = WorshipServiceChartItemDtoSchema.parse({
+      itemId: '22222222-2222-4222-8222-222222222222',
+      songId: '11111111-1111-4111-8111-111111111111',
+      position: 1,
+      title: 'Teste',
+      artist: null,
+      musicalKey: 'G',
+      notes: null,
+      chart: null,
+    });
+    expect(serviceItem.customization).toBeNull();
   });
 });

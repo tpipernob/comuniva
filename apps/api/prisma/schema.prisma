@@ -118,6 +118,7 @@ model Church {
   worshipServiceRepertoireItems    WorshipServiceRepertoireItem[]
   worshipSongCharts                WorshipSongChart[]
   worshipSongChartRevisions        WorshipSongChartRevision[]
+  worshipSongChartCustomizations   WorshipSongChartCustomization[]
   kidsChurchSettings               KidsChurchSettings?
   kidsTeamMembers                  KidsTeamMember[]
   kidsRooms                        KidsRoom[]
@@ -149,6 +150,7 @@ model User {
   createdRepertoireItems    WorshipServiceRepertoireItem[]   @relation("RepertoireItemCreatedByUser")
   updatedWorshipSongCharts       WorshipSongChart[]          @relation("ChartUpdatedByUser")
   editedWorshipSongChartRevisions WorshipSongChartRevision[] @relation("ChartRevisionEditedByUser")
+  worshipSongChartCustomizations WorshipSongChartCustomization[] @relation("ChartCustomizationUser")
   openedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionOpenedByUser")
   closedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionClosedByUser")
   checkedInKids             KidsCheckin[]                    @relation("KidsCheckinCheckedInByUser")
@@ -664,6 +666,7 @@ model WorshipSong {
   ministerKeys    WorshipSongMinisterKey[]
   repertoireItems WorshipServiceRepertoireItem[]
   chordChart      WorshipSongChart?
+  chartCustomizations WorshipSongChartCustomization[]
 
   @@index([churchId, isActive, title])
   @@index([createdByUserId])
@@ -786,6 +789,27 @@ model WorshipSongChartRevision {
   @@index([chartId, version(sort: Desc)])
   @@index([editedByUserId])
   @@map("worship_song_chart_revisions")
+}
+
+model WorshipSongChartCustomization {
+  id               String   @id @default(uuid()) @db.Uuid
+  churchId         String   @map("church_id") @db.Uuid
+  songId           String   @map("song_id") @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  baseChartVersion Int      @map("base_chart_version")
+  config           Json     @db.JsonB
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church Church      @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  song   WorshipSong @relation(fields: [songId], references: [id], onDelete: Cascade)
+  user   User        @relation("ChartCustomizationUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([churchId, songId, userId])
+  @@index([churchId, userId])
+  @@index([songId])
+  @@index([userId])
+  @@map("worship_song_chart_customizations")
 }
 
 // --- Kids Check-in Module ---
