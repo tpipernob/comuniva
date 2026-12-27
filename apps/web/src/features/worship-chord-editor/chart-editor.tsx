@@ -1,6 +1,5 @@
 import {
   MUSICAL_KEYS,
-  extractPlainLyrics,
   parseChordPro,
   parseChordsOverWords,
   serializeToChordPro,
@@ -66,8 +65,9 @@ export function ChartEditor({
   const [timeSignature, setTimeSignature] = useState<string>(chart?.timeSignature ?? '');
   const [capo, setCapo] = useState<number>(initialDraft?.capo ?? chart?.capo ?? 0);
   const [sourceUrl, setSourceUrl] = useState<string>(
-    initialDraft?.sourceUrl ?? chart?.sourceUrl ?? song.chordChartUrl ?? '',
+    initialDraft?.sourceUrl ?? chart?.sourceUrl ?? '',
   );
+  const [referenceUrl, setReferenceUrl] = useState<string>(song.referenceUrl ?? '');
   const [changeSummary, setChangeSummary] = useState<string>('');
   const [accidental, setAccidental] = useState<AccidentalPreference>('sharp');
 
@@ -76,20 +76,10 @@ export function ChartEditor({
     return editorMode === 'chordpro' ? rawText : serializeToChordPro(parseChordsOverWords(rawText));
   }, [rawText, editorMode]);
 
-  const extractedLyrics = useMemo(() => {
-    if (!currentChordPro.trim()) return '';
-    return extractPlainLyrics(parseChordPro(currentChordPro));
-  }, [currentChordPro]);
-
-  const lyricsDiffer =
-    Boolean(extractedLyrics) &&
-    song.hasLyrics &&
-    (song.lyrics ?? '').trim() !== extractedLyrics.trim();
   const keyDiffers =
     Boolean(originalKey) && Boolean(song.defaultKey) && song.defaultKey !== originalKey;
 
-  // Assisted sync defaults: pre-checked when song field is empty; explicit opt-in when overwriting
-  const [syncLyrics, setSyncLyrics] = useState<boolean>(!song.hasLyrics);
+  // Assisted sync default: pre-checked when song defaultKey is empty; explicit opt-in when overwriting
   const [syncDefaultKey, setSyncDefaultKey] = useState<boolean>(
     !song.defaultKey && Boolean(originalKey),
   );
@@ -159,9 +149,9 @@ export function ChartEditor({
         timeSignature: timeSignature.trim() || null,
         capo,
         sourceUrl: sourceUrl.trim() || null,
+        referenceUrl: referenceUrl.trim() || null,
         expectedVersion: chart?.version,
         changeSummary: changeSummary.trim() || null,
-        syncLyrics: syncLyrics && Boolean(extractedLyrics),
         syncDefaultKey: syncDefaultKey && Boolean(originalKey),
       });
       onSaved(chart ? 'Cifra atualizada com sucesso.' : 'Cifra criada com sucesso.');
@@ -213,7 +203,7 @@ export function ChartEditor({
       ) : null}
 
       {/* Metadata bar */}
-      <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-surface p-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 rounded-lg border border-border bg-surface p-3 sm:grid-cols-6">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted">
           <span>Tom original</span>
           <select
@@ -278,6 +268,17 @@ export function ChartEditor({
             placeholder="https://..."
             value={sourceUrl}
             onChange={(e) => setSourceUrl(e.target.value)}
+          />
+        </label>
+
+        <label className="col-span-2 flex flex-col gap-1 text-xs font-medium text-muted sm:col-span-1">
+          <span>Referência (YouTube / Spotify)</span>
+          <Input
+            aria-label="Link de referência"
+            type="url"
+            placeholder="https://youtube.com/..."
+            value={referenceUrl}
+            onChange={(e) => setReferenceUrl(e.target.value)}
           />
         </label>
       </div>
@@ -438,21 +439,6 @@ export function ChartEditor({
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4">
         <div className="flex flex-col gap-2 text-xs text-ink">
           <p className="font-semibold">Sincronização assistida com o cadastro da música</p>
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={syncLyrics}
-              onChange={(e) => setSyncLyrics(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span>
-              {song.hasLyrics
-                ? lyricsDiffer
-                  ? 'Sobrescrever a letra cadastrada na música com o texto extraído desta cifra'
-                  : 'Atualizar letra da música com o texto desta cifra'
-                : 'Preencher automaticamente a letra da música (atualmente vazia)'}
-            </span>
-          </label>
           <label className="flex items-start gap-2">
             <input
               type="checkbox"

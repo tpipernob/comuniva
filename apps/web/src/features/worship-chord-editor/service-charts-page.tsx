@@ -1,5 +1,5 @@
 import { hasActiveChartCustomization, type ChartCustomizationConfig } from '@comuniva/shared';
-import { ArrowLeft, Maximize2, Music2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Maximize2, Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
@@ -220,12 +220,29 @@ export function ServiceChartsPage() {
             {activeItem ? (
               activeItem.chart ? (
                 <div className="flex flex-col gap-3">
-                  {activeItem.notes ? (
-                    <Alert>
-                      <span className="text-xs">
-                        <strong>Obs. do culto:</strong> {activeItem.notes}
-                      </span>
-                    </Alert>
+                  {activeItem.notes || activeItem.referenceUrl ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      {activeItem.notes ? (
+                        <Alert className="flex-1">
+                          <span className="text-xs">
+                            <strong>Obs. do culto:</strong> {activeItem.notes}
+                          </span>
+                        </Alert>
+                      ) : (
+                        <span />
+                      )}
+                      {activeItem.referenceUrl ? (
+                        <a
+                          href={activeItem.referenceUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+                        >
+                          <span>Ouvir referência</span>
+                          <ExternalLink className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                        </a>
+                      ) : null}
+                    </div>
                   ) : null}
                   <ChartViewer
                     contentChordPro={activeItem.chart.contentChordPro}
@@ -271,16 +288,29 @@ export function ServiceChartsPage() {
                   <p className="text-sm font-medium text-ink">
                     “{activeItem.title}” ainda não possui cifra cadastrada.
                   </p>
-                  <Link
-                    to={`/worship/repertoire/songs/${activeItem.songId}/chart${
-                      activeItem.musicalKey
-                        ? `?key=${encodeURIComponent(activeItem.musicalKey)}`
-                        : ''
-                    }`}
-                    className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-fg hover:opacity-90"
-                  >
-                    Criar cifra desta música
-                  </Link>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Link
+                      to={`/worship/repertoire/songs/${activeItem.songId}/chart${
+                        activeItem.musicalKey
+                          ? `?key=${encodeURIComponent(activeItem.musicalKey)}`
+                          : ''
+                      }`}
+                      className="inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-fg hover:opacity-90"
+                    >
+                      Criar cifra desta música
+                    </Link>
+                    {activeItem.referenceUrl ? (
+                      <a
+                        href={activeItem.referenceUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-4 text-sm font-medium text-ink hover:bg-surface-muted"
+                      >
+                        <span>Ouvir referência</span>
+                        <ExternalLink className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                      </a>
+                    ) : null}
+                  </div>
                 </div>
               )
             ) : null}

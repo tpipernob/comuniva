@@ -1,6 +1,11 @@
-import type { WorshipSongDto } from '@comuniva/shared';
-import { ExternalLink, FileText, X } from 'lucide-react';
-import { useEffect } from 'react';
+import {
+  parsePlainLyricsSections,
+  stripSectionHeadersFromLyrics,
+  type WorshipSongDto,
+} from '@comuniva/shared';
+import { Check, Copy, ExternalLink, Music, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 
@@ -11,6 +16,8 @@ export interface SongLyricsSheetProps {
 }
 
 export function SongLyricsSheet({ song, isLoading = false, onClose }: SongLyricsSheetProps) {
+  const [copied, setCopied] = useState(false);
+
   useEffect(() => {
     if (!song && !isLoading) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -19,6 +26,28 @@ export function SongLyricsSheet({ song, isLoading = false, onClose }: SongLyrics
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [song, isLoading, onClose]);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [song?.id]);
+
+  const lyricsSections = useMemo(
+    () => (song?.lyrics ? parsePlainLyricsSections(song.lyrics) : []),
+    [song?.lyrics],
+  );
+
+  async function handleCopyLyrics() {
+    if (!song?.lyrics) return;
+    const cleanText = stripSectionHeadersFromLyrics(song.lyrics);
+    if (!cleanText) return;
+    try {
+      await navigator.clipboard.writeText(cleanText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors gracefully
+    }
+  }
 
   if (!song && !isLoading) {
     return null;
@@ -88,33 +117,44 @@ export function SongLyricsSheet({ song, isLoading = false, onClose }: SongLyrics
               </div>
             ) : null}
 
-            {song.chordChartUrl || song.referenceUrl ? (
-              <div className="flex flex-wrap gap-2">
-                {song.chordChartUrl ? (
-                  <a
-                    href={song.chordChartUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-muted"
-                  >
-                    <FileText className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    <span>Abrir cifra</span>
-                    <ExternalLink className="h-3 w-3 text-muted" aria-hidden="true" />
-                  </a>
-                ) : null}
-                {song.referenceUrl ? (
-                  <a
-                    href={song.referenceUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-muted"
-                  >
-                    <span>Ouvir referência</span>
-                    <ExternalLink className="h-3 w-3 text-muted" aria-hidden="true" />
-                  </a>
-                ) : null}
-              </div>
-            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to={`/worship/repertoire/songs/${song.id}/chart`}
+                onClick={onClose}
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 text-xs font-medium text-primary hover:bg-primary/10"
+              >
+                <Music className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{song.hasChordChart ? 'Ver cifra' : 'Criar cifra'}</span>
+              </Link>
+              {song.referenceUrl ? (
+                <a
+                  href={song.referenceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-xs font-medium text-ink hover:bg-surface-muted"
+                >
+                  <span>Ouvir referência</span>
+                  <ExternalLink className="h-3 w-3 text-muted" aria-hidden="true" />
+                </a>
+              ) : null}
+              {lyricsSections.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    void handleCopyLyrics();
+                  }}
+                >
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copied ? 'Copiada!' : 'Copiar letra'}</span>
+                </Button>
+              ) : null}
+            </div>
 
             {song.notes ? (
               <div className="rounded-md border border-border p-3 text-xs text-muted">
@@ -123,12 +163,30 @@ export function SongLyricsSheet({ song, isLoading = false, onClose }: SongLyrics
             ) : null}
 
             <div className="rounded-md border border-border bg-bg p-4">
-              {song.lyrics && song.lyrics.trim().length > 0 ? (
-                <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-ink">
-                  {song.lyrics}
-                </pre>
+              {lyricsSections.length > 0 ? (
+                <div className="space-y-4 font-sans text-sm leading-relaxed text-ink">
+                  {lyricsSections.map((sec, idx) => (
+                    <div key={`${sec.label ?? 'sec'}-${idx}`}>
+                      {sec.label ? (
+                        <h3 className="mb-1 text-xs font-bold uppercase tracking-wider text-primary">
+                          {sec.label}
+                        </h3>
+                      ) : null}
+                      <div className="space-y-0.5">
+                        {sec.lines.map((line, lIdx) => (
+                          <p key={lIdx} className="whitespace-pre-wrap">
+                            {line}
+                          </p>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
               ) : (
-                <p className="text-sm text-muted">Nenhuma letra cadastrada para esta música.</p>
+                <p className="text-sm text-muted">
+                  Nenhuma letra disponível ainda. Crie a cifra desta música para gerar a letra
+                  automaticamente.
+                </p>
               )}
             </div>
           </div>

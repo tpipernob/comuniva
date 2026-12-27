@@ -26,6 +26,7 @@ export interface SongEditorSheetProps {
   canAuthorTags: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onCreatedAndOpenChart?: (songId: string) => void;
 }
 
 function InnerSongEditorForm({
@@ -34,6 +35,7 @@ function InnerSongEditorForm({
   canAuthorTags,
   onClose,
   onSaved,
+  onCreatedAndOpenChart,
 }: Omit<SongEditorSheetProps, 'isOpen'>) {
   const isEditing = song !== null;
   const createSongMutation = useCreateWorshipSongMutation();
@@ -45,13 +47,12 @@ function InnerSongEditorForm({
   const [openingLine, setOpeningLine] = useState(song?.openingLine ?? '');
   const [defaultKey, setDefaultKey] = useState<string>(song?.defaultKey ?? '');
   const [frequentKeys, setFrequentKeys] = useState<MusicalKey[]>(song?.frequentKeys ?? []);
-  const [chordChartUrl, setChordChartUrl] = useState(song?.chordChartUrl ?? '');
   const [referenceUrl, setReferenceUrl] = useState(song?.referenceUrl ?? '');
-  const [lyrics, setLyrics] = useState(song?.lyrics ?? '');
   const [notes, setNotes] = useState(song?.notes ?? '');
   const [selectedTagIds, setSelectedTagIds] = useState<string[]>(song?.tags.map((t) => t.id) ?? []);
   const [newTagName, setNewTagName] = useState('');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [openChartAfterCreate, setOpenChartAfterCreate] = useState(false);
 
   const isSubmitting = createSongMutation.isPending || updateSongMutation.isPending;
 
@@ -96,9 +97,7 @@ function InnerSongEditorForm({
       openingLine,
       defaultKey: defaultKey || null,
       frequentKeys,
-      chordChartUrl,
       referenceUrl,
-      lyrics,
       notes,
       tagIds: selectedTagIds,
     };
@@ -112,16 +111,20 @@ function InnerSongEditorForm({
         }
         await updateSongMutation.mutateAsync({ songId: song.id, input: parsed.data });
         onSaved('Música atualizada no catálogo.');
+        onClose();
       } else {
         const parsed = CreateWorshipSongSchema.safeParse(payload);
         if (!parsed.success) {
           setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique os campos da música.');
           return;
         }
-        await createSongMutation.mutateAsync(parsed.data);
+        const created = await createSongMutation.mutateAsync(parsed.data);
         onSaved('Música cadastrada no catálogo.');
+        onClose();
+        if (openChartAfterCreate && onCreatedAndOpenChart) {
+          onCreatedAndOpenChart(created.id);
+        }
       }
-      onClose();
     } catch (error) {
       setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível salvar a música.'));
     }
@@ -223,32 +226,17 @@ function InnerSongEditorForm({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="song-chord-url" className="text-sm font-medium text-ink">
-            Link da cifra (Google Docs / Cifra Club)
-          </label>
-          <Input
-            id="song-chord-url"
-            type="url"
-            value={chordChartUrl}
-            onChange={(e) => setChordChartUrl(e.target.value)}
-            placeholder="https://docs.google.com/..."
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="song-reference-url" className="text-sm font-medium text-ink">
-            Link de referência (YouTube / Spotify)
-          </label>
-          <Input
-            id="song-reference-url"
-            type="url"
-            value={referenceUrl}
-            onChange={(e) => setReferenceUrl(e.target.value)}
-            placeholder="https://youtube.com/watch?v=..."
-          />
-        </div>
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="song-reference-url" className="text-sm font-medium text-ink">
+          Link de referência (YouTube / Spotify)
+        </label>
+        <Input
+          id="song-reference-url"
+          type="url"
+          value={referenceUrl}
+          onChange={(e) => setReferenceUrl(e.target.value)}
+          placeholder="https://youtube.com/watch?v=..."
+        />
       </div>
 
       <div className="flex flex-col gap-2">
@@ -302,20 +290,6 @@ function InnerSongEditorForm({
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor="song-lyrics" className="text-sm font-medium text-ink">
-          Letra completa
-        </label>
-        <textarea
-          id="song-lyrics"
-          rows={5}
-          value={lyrics}
-          onChange={(e) => setLyrics(e.target.value)}
-          placeholder="Cole ou escreva a letra para consulta rápida da equipe..."
-          className="w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink placeholder:text-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-        />
-      </div>
-
-      <div className="flex flex-col gap-1.5">
         <label htmlFor="song-notes" className="text-sm font-medium text-ink">
           Observações gerais
         </label>
@@ -327,12 +301,30 @@ function InnerSongEditorForm({
         />
       </div>
 
-      <div className="flex justify-end gap-2 border-t border-border pt-3">
+      <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
         <Button variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Salvando...' : isEditing ? 'Salvar alterações' : 'Cadastrar música'}
+        {!isEditing && onCreatedAndOpenChart ? (
+          <Button
+            type="submit"
+            variant="secondary"
+            disabled={isSubmitting}
+            onClick={() => setOpenChartAfterCreate(true)}
+          >
+            {isSubmitting && openChartAfterCreate ? 'Salvando...' : 'Salvar e criar cifra'}
+          </Button>
+        ) : null}
+        <Button
+          type="submit"
+          disabled={isSubmitting}
+          onClick={() => setOpenChartAfterCreate(false)}
+        >
+          {isSubmitting && !openChartAfterCreate
+            ? 'Salvando...'
+            : isEditing
+              ? 'Salvar alterações'
+              : 'Cadastrar música'}
         </Button>
       </div>
     </form>
@@ -346,6 +338,7 @@ export function SongEditorSheet({
   canAuthorTags,
   onClose,
   onSaved,
+  onCreatedAndOpenChart,
 }: SongEditorSheetProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -389,6 +382,7 @@ export function SongEditorSheet({
           canAuthorTags={canAuthorTags}
           onClose={onClose}
           onSaved={onSaved}
+          onCreatedAndOpenChart={onCreatedAndOpenChart}
         />
       </div>
     </div>

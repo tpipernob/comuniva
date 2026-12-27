@@ -51,10 +51,7 @@ describe('SongChartPage', () => {
         artist: 'Casa Worship',
         defaultKey: 'G',
         frequentKeys: ['G'],
-        chordChartUrl: 'https://www.cifraclub.com.br/casa-worship/a-casa-e-sua/',
-        referenceUrl: null,
-        lyrics: null,
-        hasLyrics: false,
+        referenceUrl: 'https://www.youtube.com/watch?v=casa',
       },
       chart: null,
     });
@@ -66,9 +63,9 @@ describe('SongChartPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Criar do zero' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Importar por URL/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Abrir link externo atual/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /Ouvir referência/i })).toHaveAttribute(
       'href',
-      'https://www.cifraclub.com.br/casa-worship/a-casa-e-sua/',
+      'https://www.youtube.com/watch?v=casa',
     );
   });
 
@@ -81,10 +78,7 @@ describe('SongChartPage', () => {
         artist: 'Casa Worship',
         defaultKey: 'G',
         frequentKeys: ['G'],
-        chordChartUrl: null,
-        referenceUrl: null,
-        lyrics: 'Essa casa é sua casa',
-        hasLyrics: true,
+        referenceUrl: 'https://www.youtube.com/watch?v=casa',
       },
       chart: {
         id: 'chart-1',
@@ -107,6 +101,10 @@ describe('SongChartPage', () => {
     renderPage('/worship/repertoire/songs/song-1/chart?key=A');
 
     expect(await screen.findByText('A Casa É Sua')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Ouvir referência/i })).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=casa',
+    );
     // Auto-transposed from G to A via ?key=A
     expect(screen.getByText(/A\s+E\/G#/)).toBeInTheDocument();
 
@@ -120,6 +118,9 @@ describe('SongChartPage', () => {
     expect(screen.getByLabelText('Conteúdo da cifra')).toHaveValue(
       '[Refrão]\n[G]Essa casa é [D/F#]sua casa',
     );
+    expect(screen.getByLabelText('Link de referência')).toHaveValue(
+      'https://www.youtube.com/watch?v=casa',
+    );
 
     mockApi.upsertSongChart.mockResolvedValueOnce({
       song: {
@@ -128,10 +129,7 @@ describe('SongChartPage', () => {
         artist: 'Casa Worship',
         defaultKey: 'G',
         frequentKeys: ['G'],
-        chordChartUrl: null,
-        referenceUrl: null,
-        lyrics: 'Essa casa é sua casa',
-        hasLyrics: true,
+        referenceUrl: 'https://www.youtube.com/watch?v=casa',
       },
       chart: {
         id: 'chart-1',
@@ -184,10 +182,7 @@ describe('SongChartPage', () => {
         artist: 'Casa Worship',
         defaultKey: 'G',
         frequentKeys: ['G'],
-        chordChartUrl: null,
         referenceUrl: null,
-        lyrics: null,
-        hasLyrics: false,
       },
       chart: {
         id: 'chart-1',

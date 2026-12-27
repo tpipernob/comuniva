@@ -74,6 +74,7 @@ describe('pdf-exporter', () => {
             artist: null,
             musicalKey: 'A',
             notes: null,
+            referenceUrl: null,
             chart: {
               id: 'c-1',
               churchId: 'ch-1',

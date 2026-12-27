@@ -196,18 +196,17 @@ export function SongChartPage() {
 
           {!isEditing && chart ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  setImportInitialTab('url');
-                  setImportModalOpen(true);
-                }}
-              >
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Importar</span>
-              </Button>
+              {song.referenceUrl ? (
+                <a
+                  href={song.referenceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 text-xs font-medium text-ink transition-colors hover:bg-surface-muted"
+                >
+                  <span>Ouvir referência</span>
+                  <ExternalLink className="h-3.5 w-3.5 text-muted" aria-hidden="true" />
+                </a>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -324,14 +323,14 @@ export function SongChartPage() {
                 <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
                 <span>Colar cifra</span>
               </Button>
-              {song.chordChartUrl ? (
+              {song.referenceUrl ? (
                 <a
-                  href={song.chordChartUrl}
+                  href={song.referenceUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-muted"
                 >
-                  <span>Abrir link externo atual</span>
+                  <span>Ouvir referência</span>
                   <ExternalLink className="h-4 w-4 text-muted" aria-hidden="true" />
                 </a>
               ) : null}
@@ -372,7 +371,7 @@ export function SongChartPage() {
 
       <ChartImportModal
         isOpen={importModalOpen}
-        defaultUrl={chart?.sourceUrl ?? song.chordChartUrl}
+        defaultUrl={chart?.sourceUrl ?? null}
         initialTab={importInitialTab}
         onClose={() => setImportModalOpen(false)}
         onImport={handleImportedDraft}

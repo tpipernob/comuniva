@@ -58,6 +58,7 @@ describe('ServiceChartsPage', () => {
           artist: 'Casa Worship',
           musicalKey: 'A',
           notes: 'Começar suave',
+          referenceUrl: 'https://www.youtube.com/watch?v=casa',
           chart: {
             id: 'c-1',
             churchId: 'ch-1',
@@ -106,6 +107,10 @@ describe('ServiceChartsPage', () => {
     renderPage();
 
     expect(await screen.findByText('Culto Domingo Noite')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Ouvir referência/i })).toHaveAttribute(
+      'href',
+      'https://www.youtube.com/watch?v=casa',
+    );
     // Auto-transposed chord from G to A for item 1
     expect(screen.getAllByText('A').length).toBeGreaterThan(0);
 

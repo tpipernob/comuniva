@@ -25,7 +25,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -59,6 +59,7 @@ import {
 type RepertoireTab = 'services' | 'catalog';
 
 export function WorshipRepertoirePage() {
+  const navigate = useNavigate();
   const { role } = useAuth();
   const myTeamQuery = useMyWorshipTeamQuery();
   const isGlobalManager = role === ChurchRole.ADMIN || role === ChurchRole.LEADER;
@@ -82,9 +83,6 @@ export function WorshipRepertoirePage() {
   const [debouncedCatalogSearch, setDebouncedCatalogSearch] = useState('');
   const [catalogTagId, setCatalogTagId] = useState('');
   const [catalogActiveFilter, setCatalogActiveFilter] = useState<'true' | 'false' | 'all'>('true');
-  const [catalogChartFilter, setCatalogChartFilter] = useState<
-    'all' | 'with-chart' | 'without-chart'
-  >('all');
 
   // Modals / Sheets
   const [songEditorOpen, setSongEditorOpen] = useState(false);
@@ -181,7 +179,7 @@ export function WorshipRepertoirePage() {
   async function handleCopyWhatsApp() {
     const detail = serviceDetailQuery.data;
     if (!detail) return;
-    const text = formatRepertoireForWhatsApp(detail);
+    const text = formatRepertoireForWhatsApp(detail, window.location.origin);
     try {
       await navigator.clipboard.writeText(text);
       setCopiedServiceId(detail.serviceId);
@@ -286,13 +284,6 @@ export function WorshipRepertoirePage() {
   const tags = tagsQuery.data?.data ?? [];
   const activeSongs = activeSongsQuery.data?.data ?? [];
   const catalogSongs = catalogSongsQuery.data?.data ?? [];
-  const migratedCount = catalogSongs.filter((song) => song.hasChordChart).length;
-  const filteredCatalogSongs =
-    catalogChartFilter === 'with-chart'
-      ? catalogSongs.filter((song) => song.hasChordChart)
-      : catalogChartFilter === 'without-chart'
-        ? catalogSongs.filter((song) => !song.hasChordChart)
-        : catalogSongs;
   const detail = serviceDetailQuery.data ?? null;
 
   return (
@@ -551,17 +542,6 @@ export function WorshipRepertoirePage() {
                                     <Music className="h-3 w-3" aria-hidden="true" />
                                     <span>{item.hasChordChart ? 'Ver cifra' : 'Criar cifra'}</span>
                                   </Link>
-                                  {item.chordChartUrl ? (
-                                    <a
-                                      href={item.chordChartUrl}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-ink hover:bg-surface-muted"
-                                    >
-                                      <span>Cifra</span>
-                                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                    </a>
-                                  ) : null}
                                   {item.referenceUrl ? (
                                     <a
                                       href={item.referenceUrl}
@@ -743,41 +723,15 @@ export function WorshipRepertoirePage() {
                   </div>
                 ) : null}
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {(
-                      [
-                        ['all', 'Qualquer cifra'],
-                        ['with-chart', 'Com cifra própria'],
-                        ['without-chart', 'Sem cifra própria'],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <Button
-                        key={value}
-                        size="sm"
-                        variant={catalogChartFilter === value ? 'secondary' : 'outline'}
-                        onClick={() => setCatalogChartFilter(value)}
-                      >
-                        {label}
-                      </Button>
-                    ))}
-                  </div>
-                  {catalogSongs.length > 0 ? (
-                    <Badge variant="outline">
-                      {migratedCount} de {catalogSongs.length} com cifra própria
-                    </Badge>
-                  ) : null}
-                </div>
-
                 {catalogSongsQuery.isLoading ? (
                   <p className="py-6 text-center text-sm text-muted">Carregando músicas...</p>
-                ) : filteredCatalogSongs.length === 0 ? (
+                ) : catalogSongs.length === 0 ? (
                   <p className="py-6 text-center text-sm text-muted">
                     Nenhuma música encontrada com os filtros atuais.
                   </p>
                 ) : (
                   <div className="flex flex-col gap-3">
-                    {filteredCatalogSongs.map((song) => {
+                    {catalogSongs.map((song) => {
                       const canEditSong = canAuthorCatalog && (canManage || song.isActive);
                       return (
                         <div
@@ -801,17 +755,6 @@ export function WorshipRepertoirePage() {
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1">
-                              {song.chordChartUrl ? (
-                                <a
-                                  href={song.chordChartUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex h-8 items-center gap-1 rounded-md border border-border px-2.5 text-xs font-medium text-ink hover:bg-surface-muted"
-                                >
-                                  <span>Cifra</span>
-                                  <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                                </a>
-                              ) : null}
                               {song.referenceUrl ? (
                                 <a
                                   href={song.referenceUrl}
@@ -922,6 +865,9 @@ export function WorshipRepertoirePage() {
           setEditingSong(null);
         }}
         onSaved={notifySuccess}
+        onCreatedAndOpenChart={(songId) => {
+          navigate(`/worship/repertoire/songs/${songId}/chart`);
+        }}
       />
 
       <SongLyricsSheet

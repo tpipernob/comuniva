@@ -22,6 +22,8 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  Check,
+  Copy,
   Eye,
   EyeOff,
   Minus,
@@ -177,6 +179,7 @@ export function ChartViewer({
   const [draftConfig, setDraftConfig] = useState<ChartCustomizationConfig>(() =>
     cloneConfig(customizationConfig),
   );
+  const [lyricsCopied, setLyricsCopied] = useState(false);
 
   useEffect(() => {
     if (isCustomizing) {
@@ -226,6 +229,22 @@ export function ChartViewer({
     () => extractPlainLyricsFromCustomizedChart(customizedDoc),
     [customizedDoc],
   );
+
+  async function handleCopyPlainLyrics() {
+    const cleanText = lyricSections
+      .map((sec) => sec.lines.map((l) => l.text).join('\n'))
+      .filter((block) => block.length > 0)
+      .join('\n\n')
+      .trim();
+    if (!cleanText) return;
+    try {
+      await navigator.clipboard.writeText(cleanText);
+      setLyricsCopied(true);
+      window.setTimeout(() => setLyricsCopied(false), 2000);
+    } catch {
+      // Ignore clipboard permission errors gracefully
+    }
+  }
 
   function handleStepKey(delta: number) {
     if (!onTargetKeyChange) return;
@@ -497,6 +516,25 @@ export function ChartViewer({
               onClick={() => onShowTabsChange(!showTabs)}
             >
               {showTabs ? 'Ocultar tabs' : 'Mostrar tabs'}
+            </Button>
+          ) : null}
+
+          {/* Copy clean lyrics button */}
+          {!isCustomizing && viewMode === 'lyrics' && lyricSections.length > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void handleCopyPlainLyrics();
+              }}
+            >
+              {lyricsCopied ? (
+                <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{lyricsCopied ? 'Copiada!' : 'Copiar letra'}</span>
             </Button>
           ) : null}
 
@@ -978,7 +1016,7 @@ export function ChartViewer({
                         dark ? 'text-amber-300' : 'text-primary',
                       )}
                     >
-                      [{sec.section}]
+                      {sec.section}
                     </h3>
                   ) : null}
                   {sec.note ? (
@@ -997,7 +1035,7 @@ export function ChartViewer({
                       {sec.note}
                     </p>
                   ) : null}
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {sec.lines.map((line, lIdx) => {
                       const lineHl = getHighlightStyle(line.highlight);
                       return (
