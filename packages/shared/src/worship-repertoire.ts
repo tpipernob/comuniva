@@ -683,7 +683,7 @@ export function formatRepertoireForWhatsApp(
   const { weekday, dayMonth } = formatRepertoireServiceDatePt(detail.serviceDate);
   const normalizedOrigin = appOrigin ? appOrigin.replace(/\/+$/, '') : null;
   const lines: string[] = [
-    `🎶 *Repertório — ${detail.title} (${weekday}, ${dayMonth} às ${detail.startTime})*`,
+    `*Repertório — ${detail.title} (${weekday}, ${dayMonth} às ${detail.startTime})*`,
   ];
 
   if (detail.ministers.length > 0) {
@@ -708,7 +708,7 @@ export function formatRepertoireForWhatsApp(
 
     const referenceUrl = item.referenceUrl?.trim();
     if (referenceUrl) {
-      blockLines.push(`   🎧 ${cleanReferenceUrlForWhatsApp(referenceUrl)}`);
+      blockLines.push(`   ${cleanReferenceUrlForWhatsApp(referenceUrl)}`);
     }
     const itemNotes = item.notes?.trim();
     if (itemNotes) {
@@ -722,7 +722,7 @@ export function formatRepertoireForWhatsApp(
   if (normalizedOrigin && sortedItems.some((item) => item.hasChordChart)) {
     lines.push(
       '',
-      '📄 *Caderno de cifras:*',
+      '*Caderno de cifras:*',
       `${normalizedOrigin}/worship/repertoire/services/${detail.serviceId}/charts`,
     );
   }

@@ -331,18 +331,18 @@ describe('worship-repertoire shared contracts', () => {
     const output = formatRepertoireForWhatsApp(detail, 'https://comuniva.app/');
     expect(output).toBe(
       [
-        '🎶 *Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*',
+        '*Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*',
         'Ministro(s): Ana Paula',
         '_Obs. do culto: Santa Ceia_',
         '',
         '1. *A Casa É Sua* — Casa Worship (Tom: G)',
-        '   🎧 https://youtu.be/xyz',
+        '   https://youtu.be/xyz',
         '   _Obs.: Começar só voz e teclado_',
         '',
         '2. *Santo Pra Sempre*',
-        '   🎧 https://youtu.be/abc',
+        '   https://youtu.be/abc',
         '',
-        '📄 *Caderno de cifras:*',
+        '*Caderno de cifras:*',
         `https://comuniva.app/worship/repertoire/services/${SERVICE_ID}/charts`,
       ].join('\n'),
     );
