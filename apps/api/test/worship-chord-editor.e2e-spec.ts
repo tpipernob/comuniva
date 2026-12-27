@@ -37,6 +37,7 @@ class InMemoryChordEditorPrisma {
   worshipServiceRepertoireItems: StoredRecord[] = [];
   worshipSongCharts: StoredRecord[] = [];
   worshipSongChartRevisions: StoredRecord[] = [];
+  worshipSongChartCustomizations: StoredRecord[] = [];
 
   private hydrateChart(chart: StoredRecord | undefined) {
     if (!chart) return null;
@@ -304,6 +305,75 @@ class InMemoryChordEditorPrisma {
       const before = this.worshipSongChartRevisions.length;
       this.worshipSongChartRevisions = this.worshipSongChartRevisions.filter((r) => !ids.has(r.id));
       return { count: before - this.worshipSongChartRevisions.length };
+    },
+  };
+
+  worshipSongChartCustomization = {
+    findFirst: async ({
+      where,
+    }: {
+      where: { churchId?: string; songId?: string; userId?: string };
+    }) =>
+      this.worshipSongChartCustomizations.find(
+        (c) =>
+          (!where.churchId || c.churchId === where.churchId) &&
+          (!where.songId || c.songId === where.songId) &&
+          (!where.userId || c.userId === where.userId),
+      ) ?? null,
+    findMany: async ({
+      where,
+    }: {
+      where: { churchId?: string; userId?: string; songId?: { in: string[] } };
+    }) => {
+      const allowedSongs = where.songId?.in ? new Set(where.songId.in) : null;
+      return this.worshipSongChartCustomizations.filter(
+        (c) =>
+          (!where.churchId || c.churchId === where.churchId) &&
+          (!where.userId || c.userId === where.userId) &&
+          (!allowedSongs || allowedSongs.has(String(c.songId))),
+      );
+    },
+    upsert: async ({
+      where,
+      create,
+      update,
+    }: {
+      where: { churchId_songId_userId: { churchId: string; songId: string; userId: string } };
+      create: Record<string, unknown>;
+      update: Record<string, unknown>;
+    }) => {
+      const key = where.churchId_songId_userId;
+      const existing = this.worshipSongChartCustomizations.find(
+        (c) => c.churchId === key.churchId && c.songId === key.songId && c.userId === key.userId,
+      );
+      if (existing) {
+        Object.assign(existing, update, { updatedAt: new Date() });
+        return existing;
+      }
+      const created: StoredRecord = {
+        id: randomUUID(),
+        ...create,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      this.worshipSongChartCustomizations.push(created);
+      return created;
+    },
+    deleteMany: async ({
+      where,
+    }: {
+      where: { churchId?: string; songId?: string; userId?: string };
+    }) => {
+      const before = this.worshipSongChartCustomizations.length;
+      this.worshipSongChartCustomizations = this.worshipSongChartCustomizations.filter(
+        (c) =>
+          !(
+            (!where.churchId || c.churchId === where.churchId) &&
+            (!where.songId || c.songId === where.songId) &&
+            (!where.userId || c.userId === where.userId)
+          ),
+      );
+      return { count: before - this.worshipSongChartCustomizations.length };
     },
   };
 
@@ -624,5 +694,110 @@ describe('WorshipChordEditorModule (e2e)', () => {
       .set('Authorization', 'Bearer tok-member')
       .send({ url: 'http://169.254.169.254/latest/meta-data' })
       .expect(400);
+  });
+
+  it('persists personal customizations isolated per user, flags isOutdated on chart edits, and deletes idempotently', async () => {
+    const customConfig = {
+      sectionOrder: ['refrao#1'],
+      sections: {
+        'refrao#1': {
+          highlight: 'amber',
+          note: 'Repetir 2x',
+        },
+        'verso#2': {
+          hidden: true,
+        },
+      },
+    };
+
+    // Outsider blocked
+    await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songAId}/customization`)
+      .set('Authorization', 'Bearer tok-outsider')
+      .send({ config: customConfig })
+      .expect(403);
+
+    // Other church song returns 404
+    await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songBId}/customization`)
+      .set('Authorization', 'Bearer tok-leader')
+      .send({ config: customConfig })
+      .expect(404);
+
+    // Member saves personal customization (chart currently at version 13)
+    const putRes = await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songAId}/customization`)
+      .set('Authorization', 'Bearer tok-member')
+      .send({ config: customConfig })
+      .expect(200);
+
+    expect(putRes.body.userId).toBe(memberUserId);
+    expect(putRes.body.baseChartVersion).toBe(13);
+    expect(putRes.body.isOutdated).toBe(false);
+
+    // Member sees their customization
+    const memberGet = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(memberGet.body.customization.config.sections['refrao#1'].note).toBe('Repetir 2x');
+    expect(memberGet.body.customization.isOutdated).toBe(false);
+
+    // Leader does NOT see member's customization
+    const leaderGet = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-leader')
+      .expect(200);
+    expect(leaderGet.body.customization).toBeNull();
+
+    // Leader updates canonical chart to version 14
+    await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-leader')
+      .send({
+        contentChordPro: '[G]Versão 14 atualizada',
+        originalKey: 'G',
+        expectedVersion: 13,
+      })
+      .expect(200);
+
+    // Member now sees isOutdated: true on song and service endpoints
+    const memberOutdatedSong = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(memberOutdatedSong.body.customization.isOutdated).toBe(true);
+
+    const memberOutdatedSvc = await request(app.getHttpServer())
+      .get(`/worship-charts/services/${publishedServiceId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(memberOutdatedSvc.body.items[0].customization.isOutdated).toBe(true);
+
+    // Member acknowledges ("Manter assim")
+    const ackRes = await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songAId}/customization`)
+      .set('Authorization', 'Bearer tok-member')
+      .send({ config: customConfig })
+      .expect(200);
+    expect(ackRes.body.baseChartVersion).toBe(14);
+    expect(ackRes.body.isOutdated).toBe(false);
+
+    // Idempotent delete
+    await request(app.getHttpServer())
+      .delete(`/worship-charts/songs/${songAId}/customization`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(204);
+    await request(app.getHttpServer())
+      .delete(`/worship-charts/songs/${songAId}/customization`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(204);
+
+    const afterDelete = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(afterDelete.body.customization).toBeNull();
+    expect(afterDelete.body.chart.version).toBe(14);
   });
 });

@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Put } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Put,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   ChartRevisionParamsSchema,
@@ -6,12 +16,15 @@ import {
   ChartSongIdParamSchema,
   ImportChordChartUrlSchema,
   RestoreWorshipSongChartRevisionSchema,
+  UpsertWorshipSongChartCustomizationSchema,
   UpsertWorshipSongChartSchema,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type RestoreWorshipSongChartRevisionInput,
+  type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
   type WorshipServiceChartsResponseDto,
+  type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
   type WorshipSongChartRevisionsResponseDto,
 } from '@comuniva/shared';
@@ -102,6 +115,36 @@ export class WorshipChordEditorController {
       params.revisionId,
       input,
     );
+  }
+
+  @Put('songs/:songId/customization')
+  @ApiOperation({
+    summary: 'Salva ou atualiza a personalização pessoal da cifra para o usuário autenticado',
+  })
+  @ApiResponse({ status: 200, description: 'Personalização salva com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Cifra não encontrada para esta música' })
+  async upsertSongChartCustomization(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+    @Body(new ZodValidationPipe(UpsertWorshipSongChartCustomizationSchema))
+    input: UpsertWorshipSongChartCustomizationInput,
+  ): Promise<WorshipSongChartCustomizationDto> {
+    return this.worshipChordEditorService.upsertSongChartCustomization(actor, params.songId, input);
+  }
+
+  @Delete('songs/:songId/customization')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove a personalização pessoal da cifra (restaurar padrão)',
+  })
+  @ApiResponse({ status: 204, description: 'Personalização removida (idempotente)' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  async deleteSongChartCustomization(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+  ): Promise<void> {
+    await this.worshipChordEditorService.deleteSongChartCustomization(actor, params.songId);
   }
 
   @Get('services/:serviceId')

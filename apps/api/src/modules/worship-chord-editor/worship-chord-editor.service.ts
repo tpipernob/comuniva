@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import {
+  ChartCustomizationConfigSchema,
   ErrorCode,
   MAX_CHART_REVISIONS,
   WorshipScheduleStatus,
@@ -9,15 +10,22 @@ import {
   type ImportChordChartUrlResponseDto,
   type MusicalKey,
   type RestoreWorshipSongChartRevisionInput,
+  type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
   type WorshipServiceChartItemDto,
   type WorshipServiceChartsResponseDto,
+  type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
   type WorshipSongChartDto,
   type WorshipSongChartRevisionDto,
   type WorshipSongChartRevisionsResponseDto,
 } from '@comuniva/shared';
-import type { WorshipSongChart, WorshipSongChartRevision } from '@prisma/client';
+import type {
+  Prisma,
+  WorshipSongChart,
+  WorshipSongChartCustomization,
+  WorshipSongChartRevision,
+} from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
 import { AppException } from '../../common/errors/app.exception';
 import type { AuthenticatedContext } from '../../common/types/authenticated-context';
@@ -117,6 +125,24 @@ export class WorshipChordEditorService {
     };
   }
 
+  private toCustomizationDto(
+    record: WorshipSongChartCustomization,
+    currentChartVersion: number,
+  ): WorshipSongChartCustomizationDto {
+    const parsedConfig = ChartCustomizationConfigSchema.safeParse(record.config);
+    return {
+      id: record.id,
+      churchId: record.churchId,
+      songId: record.songId,
+      userId: record.userId,
+      baseChartVersion: record.baseChartVersion,
+      config: parsedConfig.success ? parsedConfig.data : { sectionOrder: [], sections: {} },
+      isOutdated: record.baseChartVersion < currentChartVersion,
+      createdAt: record.createdAt.toISOString(),
+      updatedAt: record.updatedAt.toISOString(),
+    };
+  }
+
   private async pruneRevisions(
     tx: Parameters<Parameters<PrismaService['$transaction']>[0]>[0],
     churchId: string,
@@ -166,6 +192,17 @@ export class WorshipChordEditorService {
       );
     }
 
+    const chart = song.chordChart ? this.toChartDto(song.chordChart as ChartWithUser) : null;
+    const customizationRecord = chart
+      ? await this.prisma.worshipSongChartCustomization.findFirst({
+          where: {
+            churchId: actor.churchId,
+            songId: song.id,
+            userId: actor.userId,
+          },
+        })
+      : null;
+
     return {
       song: {
         id: song.id,
@@ -178,7 +215,11 @@ export class WorshipChordEditorService {
         lyrics: song.lyrics,
         hasLyrics: Boolean(song.lyrics && song.lyrics.trim().length > 0),
       },
-      chart: song.chordChart ? this.toChartDto(song.chordChart as ChartWithUser) : null,
+      chart,
+      customization:
+        chart && customizationRecord
+          ? this.toCustomizationDto(customizationRecord, chart.version)
+          : null,
     };
   }
 
@@ -301,6 +342,14 @@ export class WorshipChordEditorService {
         });
       }
 
+      const customizationRecord = await tx.worshipSongChartCustomization.findFirst({
+        where: {
+          churchId: actor.churchId,
+          songId: song.id,
+          userId: actor.userId,
+        },
+      });
+
       return {
         song: {
           id: song.id,
@@ -314,6 +363,9 @@ export class WorshipChordEditorService {
           hasLyrics: Boolean(updatedLyrics && updatedLyrics.trim().length > 0),
         },
         chart: this.toChartDto(chart),
+        customization: customizationRecord
+          ? this.toCustomizationDto(customizationRecord, chart.version)
+          : null,
       };
     });
 
@@ -461,6 +513,14 @@ export class WorshipChordEditorService {
 
       await this.pruneRevisions(tx, actor.churchId, updated.id);
 
+      const customizationRecord = await tx.worshipSongChartCustomization.findFirst({
+        where: {
+          churchId: actor.churchId,
+          songId: song.id,
+          userId: actor.userId,
+        },
+      });
+
       return {
         song: {
           id: song.id,
@@ -474,7 +534,78 @@ export class WorshipChordEditorService {
           hasLyrics: Boolean(song.lyrics && song.lyrics.trim().length > 0),
         },
         chart: this.toChartDto(updated),
+        customization: customizationRecord
+          ? this.toCustomizationDto(customizationRecord, updated.version)
+          : null,
       };
+    });
+  }
+
+  async upsertSongChartCustomization(
+    actor: AuthenticatedContext,
+    songId: string,
+    input: UpsertWorshipSongChartCustomizationInput,
+  ): Promise<WorshipSongChartCustomizationDto> {
+    const access = await this.requireCanViewTeam(actor);
+
+    const song = await this.prisma.worshipSong.findFirst({
+      where: {
+        id: songId,
+        churchId: actor.churchId,
+        ...(access.canManageWorshipTeam ? {} : { isActive: true }),
+      },
+      select: {
+        id: true,
+        chordChart: {
+          select: {
+            id: true,
+            version: true,
+          },
+        },
+      },
+    });
+
+    if (!song || !song.chordChart) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Cifra não encontrada para esta música.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const saved = await this.prisma.worshipSongChartCustomization.upsert({
+      where: {
+        churchId_songId_userId: {
+          churchId: actor.churchId,
+          songId: song.id,
+          userId: actor.userId,
+        },
+      },
+      create: {
+        churchId: actor.churchId,
+        songId: song.id,
+        userId: actor.userId,
+        baseChartVersion: song.chordChart.version,
+        config: input.config as unknown as Prisma.InputJsonValue,
+      },
+      update: {
+        baseChartVersion: song.chordChart.version,
+        config: input.config as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    return this.toCustomizationDto(saved, song.chordChart.version);
+  }
+
+  async deleteSongChartCustomization(actor: AuthenticatedContext, songId: string): Promise<void> {
+    await this.requireCanViewTeam(actor);
+
+    await this.prisma.worshipSongChartCustomization.deleteMany({
+      where: {
+        churchId: actor.churchId,
+        songId,
+        userId: actor.userId,
+      },
     });
   }
 
@@ -524,16 +655,44 @@ export class WorshipChordEditorService {
       },
     });
 
-    const items: WorshipServiceChartItemDto[] = repertoireItems.map((item) => ({
-      itemId: item.id,
-      songId: item.songId,
-      position: item.position,
-      title: item.song.title,
-      artist: item.song.artist,
-      musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
-      notes: item.notes,
-      chart: item.song.chordChart ? this.toChartDto(item.song.chordChart as ChartWithUser) : null,
-    }));
+    const songIdsWithCharts = repertoireItems
+      .filter((item) => item.song.chordChart !== null)
+      .map((item) => item.songId);
+
+    const customizationRecords =
+      songIdsWithCharts.length > 0
+        ? await this.prisma.worshipSongChartCustomization.findMany({
+            where: {
+              churchId: actor.churchId,
+              userId: actor.userId,
+              songId: { in: songIdsWithCharts },
+            },
+          })
+        : [];
+
+    const customizationBySongId = new Map<string, WorshipSongChartCustomization>();
+    for (const record of customizationRecords) {
+      customizationBySongId.set(record.songId, record);
+    }
+
+    const items: WorshipServiceChartItemDto[] = repertoireItems.map((item) => {
+      const chartDto = item.song.chordChart
+        ? this.toChartDto(item.song.chordChart as ChartWithUser)
+        : null;
+      const customRecord = chartDto ? customizationBySongId.get(item.songId) : undefined;
+      return {
+        itemId: item.id,
+        songId: item.songId,
+        position: item.position,
+        title: item.song.title,
+        artist: item.song.artist,
+        musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
+        notes: item.notes,
+        chart: chartDto,
+        customization:
+          chartDto && customRecord ? this.toCustomizationDto(customRecord, chartDto.version) : null,
+      };
+    });
 
     return {
       serviceId: service.serviceId,

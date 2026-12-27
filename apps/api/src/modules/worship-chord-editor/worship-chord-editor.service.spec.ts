@@ -39,6 +39,12 @@ function createMocks() {
       findMany: jest.fn().mockResolvedValue([]),
       deleteMany: jest.fn(),
     },
+    worshipSongChartCustomization: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn(),
+      deleteMany: jest.fn(),
+    },
   };
 
   const prisma = {
@@ -47,6 +53,12 @@ function createMocks() {
     },
     worshipSongChartRevision: {
       findMany: jest.fn().mockResolvedValue([]),
+    },
+    worshipSongChartCustomization: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     worshipServiceRepertoireItem: {
       findMany: jest.fn().mockResolvedValue([]),
@@ -327,5 +339,135 @@ describe('WorshipChordEditorService', () => {
     await expect(service.getServiceCharts(MEMBER_ACTOR, SERVICE_ID)).rejects.toMatchObject({
       status: HttpStatus.FORBIDDEN,
     });
+  });
+
+  it('upserts personal customization scoped to actor.userId and chart version', async () => {
+    const { service, prisma } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    prisma.worshipSong.findFirst.mockResolvedValueOnce({
+      id: SONG_ID,
+      chordChart: { id: CHART_ID, version: 3 },
+    });
+
+    prisma.worshipSongChartCustomization.upsert.mockResolvedValueOnce({
+      id: '77777777-7777-4777-8777-777777777777',
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      userId: USER_ID,
+      baseChartVersion: 3,
+      config: { sectionOrder: ['refrao#1'], sections: { 'refrao#1': { highlight: 'amber' } } },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const result = await service.upsertSongChartCustomization(MEMBER_ACTOR, SONG_ID, {
+      config: { sectionOrder: ['refrao#1'], sections: { 'refrao#1': { highlight: 'amber' } } },
+    });
+
+    expect(result.isOutdated).toBe(false);
+    expect(result.baseChartVersion).toBe(3);
+    expect(result.userId).toBe(USER_ID);
+    expect(prisma.worshipSongChartCustomization.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          churchId_songId_userId: {
+            churchId: CHURCH_ID,
+            songId: SONG_ID,
+            userId: USER_ID,
+          },
+        },
+      }),
+    );
+  });
+
+  it('returns 404 when saving customization for a song without chart', async () => {
+    const { service, prisma } = createMocks();
+    prisma.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID, chordChart: null });
+
+    await expect(
+      service.upsertSongChartCustomization(MEMBER_ACTOR, SONG_ID, {
+        config: { sectionOrder: [], sections: {} },
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.NOT_FOUND });
+  });
+
+  it('deletes personal customization idempotently', async () => {
+    const { service, prisma } = createMocks();
+    await service.deleteSongChartCustomization(MEMBER_ACTOR, SONG_ID);
+
+    expect(prisma.worshipSongChartCustomization.deleteMany).toHaveBeenCalledWith({
+      where: {
+        churchId: CHURCH_ID,
+        songId: SONG_ID,
+        userId: USER_ID,
+      },
+    });
+  });
+
+  it('batch-loads user customizations and flags isOutdated in getServiceCharts', async () => {
+    const { service, prisma, worshipSchedulingService } = createMocks();
+    const now = new Date('2026-12-26T18:00:00.000Z');
+
+    worshipSchedulingService.findServiceForRepertoire.mockResolvedValueOnce({
+      serviceId: SERVICE_ID,
+      scheduleId: 'sched-1',
+      year: 2026,
+      month: 12,
+      scheduleStatus: WorshipScheduleStatus.PUBLISHED,
+      title: 'Culto Domingo',
+      serviceDate: '2026-12-27',
+      startTime: '19:00',
+      notes: null,
+      ministers: [],
+    });
+
+    prisma.worshipServiceRepertoireItem.findMany.mockResolvedValueOnce([
+      {
+        id: 'item-1',
+        songId: SONG_ID,
+        position: 1,
+        musicalKey: 'A',
+        notes: null,
+        song: {
+          title: 'Música 1',
+          artist: null,
+          chordChart: {
+            id: CHART_ID,
+            churchId: CHURCH_ID,
+            songId: SONG_ID,
+            contentChordPro: '[G]Teste',
+            originalKey: 'G',
+            bpm: null,
+            timeSignature: null,
+            capo: 0,
+            sourceUrl: null,
+            version: 2,
+            updatedByUserId: USER_ID,
+            updatedByUser: { id: USER_ID, name: 'Membro' },
+            createdAt: now,
+            updatedAt: now,
+          },
+        },
+      },
+    ]);
+
+    prisma.worshipSongChartCustomization.findMany.mockResolvedValueOnce([
+      {
+        id: '77777777-7777-4777-8777-777777777777',
+        churchId: CHURCH_ID,
+        songId: SONG_ID,
+        userId: USER_ID,
+        baseChartVersion: 1,
+        config: { sectionOrder: [], sections: { 'verso#1': { hidden: true } } },
+        createdAt: now,
+        updatedAt: now,
+      },
+    ]);
+
+    const res = await service.getServiceCharts(MEMBER_ACTOR, SERVICE_ID);
+    expect(prisma.worshipSongChartCustomization.findMany).toHaveBeenCalledTimes(1);
+    expect(res.items[0]?.customization?.isOutdated).toBe(true);
+    expect(res.items[0]?.customization?.config.sections['verso#1']?.hidden).toBe(true);
   });
 });
