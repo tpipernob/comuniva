@@ -245,15 +245,10 @@ export const CreateWorshipSongSchema = z.object({
   ),
   defaultKey: z.preprocess(emptyToNull, MusicalKeySchema.nullable().optional()),
   frequentKeys: frequentKeysInputSchema.optional(),
-  chordChartUrl: optionalNullableHttpUrl(
-    'O link da cifra deve ter no máximo 2048 caracteres.',
-    'Informe uma URL http:// ou https:// válida para a cifra.',
-  ),
   referenceUrl: optionalNullableHttpUrl(
     'O link de referência deve ter no máximo 2048 caracteres.',
     'Informe uma URL http:// ou https:// válida para a referência.',
   ),
-  lyrics: optionalNullableTrimmedString(12000, 'A letra deve ter no máximo 12.000 caracteres.'),
   notes: optionalNullableTrimmedString(
     2000,
     'As observações da música devem ter no máximo 2.000 caracteres.',
@@ -424,7 +419,6 @@ export const WorshipSongDtoSchema = z.object({
   openingLine: z.string().nullable(),
   defaultKey: MusicalKeySchema.nullable(),
   frequentKeys: z.array(MusicalKeySchema),
-  chordChartUrl: z.string().nullable(),
   referenceUrl: z.string().nullable(),
   lyrics: z.string().nullable(),
   notes: z.string().nullable(),
@@ -478,7 +472,6 @@ export const WorshipServiceRepertoireItemDtoSchema = z.object({
   musicalKey: MusicalKeySchema.nullable(),
   defaultKey: MusicalKeySchema.nullable(),
   frequentKeys: z.array(MusicalKeySchema),
-  chordChartUrl: z.string().nullable(),
   referenceUrl: z.string().nullable(),
   hasLyrics: z.boolean(),
   hasChordChart: z.boolean().default(false),
@@ -601,8 +594,12 @@ function formatRepertoireServiceDatePt(serviceDate: string): {
   };
 }
 
-export function formatRepertoireForWhatsApp(detail: WorshipServiceRepertoireDetailDto): string {
+export function formatRepertoireForWhatsApp(
+  detail: WorshipServiceRepertoireDetailDto,
+  appOrigin?: string,
+): string {
   const { weekday, dayMonth } = formatRepertoireServiceDatePt(detail.serviceDate);
+  const normalizedOrigin = appOrigin ? appOrigin.replace(/\/+$/, '') : null;
   const lines: string[] = [
     `*Repertório — ${detail.title} (${weekday}, ${dayMonth} às ${detail.startTime})*`,
   ];
@@ -622,14 +619,23 @@ export function formatRepertoireForWhatsApp(detail: WorshipServiceRepertoireDeta
     return lines.join('\n');
   }
 
+  if (normalizedOrigin && sortedItems.some((item) => item.hasChordChart)) {
+    lines.push(
+      `Caderno de cifras: ${normalizedOrigin}/worship/repertoire/services/${detail.serviceId}/charts`,
+    );
+  }
+
   lines.push('');
   sortedItems.forEach((item, index) => {
     const artistPart = item.artist ? ` — ${item.artist}` : '';
     const keyPart = item.musicalKey ? ` (Tom: ${item.musicalKey})` : '';
     lines.push(`${index + 1}. *${item.title}*${artistPart}${keyPart}`);
 
-    if (item.chordChartUrl) {
-      lines.push(`   Cifra: ${item.chordChartUrl}`);
+    if (normalizedOrigin && item.hasChordChart) {
+      const keyQuery = item.musicalKey ? `?key=${encodeURIComponent(item.musicalKey)}` : '';
+      lines.push(
+        `   Cifra: ${normalizedOrigin}/worship/repertoire/songs/${item.songId}/chart${keyQuery}`,
+      );
     }
     if (item.referenceUrl) {
       lines.push(`   Referência: ${item.referenceUrl}`);

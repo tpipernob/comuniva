@@ -53,9 +53,7 @@ describe('worship-repertoire shared contracts', () => {
       openingLine: '  Com esplendor de um Rei, vestido em majestade  ',
       defaultKey: 'A',
       frequentKeys: ['A', 'G', 'A', 'F#m'],
-      chordChartUrl: 'https://docs.google.com/document/d/cifra',
       referenceUrl: 'http://youtube.com/watch?v=123',
-      lyrics: 'Com esplendor de um Rei...',
       notes: '  ',
       tagIds: [TAG_ID_1, TAG_ID_1],
     });
@@ -66,13 +64,6 @@ describe('worship-repertoire shared contracts', () => {
     expect(parsed.frequentKeys).toEqual(['A', 'G', 'F#m']);
     expect(parsed.notes).toBeNull();
     expect(parsed.tagIds).toEqual([TAG_ID_1]);
-
-    expect(
-      CreateWorshipSongSchema.safeParse({
-        title: 'Música Teste',
-        chordChartUrl: 'javascript:alert(1)',
-      }).success,
-    ).toBe(false);
 
     expect(
       CreateWorshipSongSchema.safeParse({
@@ -266,7 +257,6 @@ describe('worship-repertoire shared contracts', () => {
           musicalKey: null,
           defaultKey: 'G',
           frequentKeys: ['G'],
-          chordChartUrl: null,
           referenceUrl: 'https://youtube.com/watch?v=abc',
           hasLyrics: true,
           hasChordChart: false,
@@ -288,11 +278,10 @@ describe('worship-repertoire shared contracts', () => {
           musicalKey: 'G',
           defaultKey: 'G',
           frequentKeys: ['G', 'A'],
-          chordChartUrl: 'https://docs.google.com/cifra-casa',
           referenceUrl: 'https://youtube.com/watch?v=xyz',
           hasLyrics: true,
-          hasChordChart: false,
-          chartOriginalKey: null,
+          hasChordChart: true,
+          chartOriginalKey: 'G',
           notes: 'Começar só voz e teclado',
           ministerTeamMemberId: MINISTER_ID_1,
           ministerName: 'Ana Paula',
@@ -302,12 +291,18 @@ describe('worship-repertoire shared contracts', () => {
       ],
     };
 
-    const output = formatRepertoireForWhatsApp(detail);
+    const output = formatRepertoireForWhatsApp(detail, 'https://comuniva.app/');
     expect(output).toContain('*Repertório — Culto Domingo Noite (Dom, 03/05 às 19:00)*');
     expect(output).toContain('Ministro(s): Ana Paula');
     expect(output).toContain('_Obs. do culto: Santa Ceia_');
+    expect(output).toContain(
+      `Caderno de cifras: https://comuniva.app/worship/repertoire/services/${SERVICE_ID}/charts`,
+    );
     expect(output).toContain('1. *A Casa É Sua* — Casa Worship (Tom: G)');
-    expect(output).toContain('   Cifra: https://docs.google.com/cifra-casa');
+    expect(output).toContain(
+      `   Cifra: https://comuniva.app/worship/repertoire/songs/${SONG_ID_1}/chart?key=G`,
+    );
+    expect(output).not.toContain(`/songs/${SONG_ID_2}/chart`);
     expect(output).toContain('   Referência: https://youtube.com/watch?v=xyz');
     expect(output).toContain('   Obs.: Começar só voz e teclado');
     expect(output).toContain('2. *Santo Pra Sempre*');

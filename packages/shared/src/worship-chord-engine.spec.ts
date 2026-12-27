@@ -16,10 +16,12 @@ import {
   normalizeImportedChordText,
   parseChordPro,
   parseChordsOverWords,
+  parsePlainLyricsSections,
   sanitizeChordText,
   serializeLineToChordAndLyricPair,
   serializeToChordPro,
   serializeToChordsOverWords,
+  stripSectionHeadersFromLyrics,
   stripTabBlocks,
   transposeChart,
   transposeChordSymbol,
@@ -215,7 +217,55 @@ describe('worship-chord-engine', () => {
       ]);
 
       const lyrics = extractPlainLyrics(doc);
-      expect(lyrics).toBe('[Intro]\n\n[Verso]\nVocê é bem-vindo aqui');
+      expect(lyrics).toBe('[Verso]\nVocê é bem-vindo aqui');
+    });
+
+    it('cleans excess blank lines, omits instrumental sections, and strips headers for copying', () => {
+      const input = [
+        '[Intro]',
+        '[G] [D] [Em] [C]',
+        '',
+        '[Verso]',
+        '',
+        '[G]A   alegria   está  no coração ,',
+        '',
+        '[D]De quem   já conhece a Jesus',
+        '|  |',
+        '(2x)',
+        '',
+        '[Solo]',
+        '[Em] [C]',
+        '',
+        '[Refrão]',
+        '[G]Aleluia ,  aleluia',
+        '',
+        '[Fim da repetição]',
+      ].join('\n');
+
+      const doc = parseChordPro(input);
+      const formatted = extractPlainLyrics(doc);
+      expect(formatted).toBe(
+        '[Verso]\nA alegria está no coração,\nDe quem já conhece a Jesus\n\n[Refrão]\nAleluia, aleluia',
+      );
+
+      expect(extractPlainLyrics(doc, { includeSectionHeaders: false })).toBe(
+        'A alegria está no coração,\nDe quem já conhece a Jesus\n\nAleluia, aleluia',
+      );
+
+      expect(parsePlainLyricsSections(formatted)).toEqual([
+        {
+          label: 'Verso',
+          lines: ['A alegria está no coração,', 'De quem já conhece a Jesus'],
+        },
+        {
+          label: 'Refrão',
+          lines: ['Aleluia, aleluia'],
+        },
+      ]);
+
+      expect(stripSectionHeadersFromLyrics(formatted)).toBe(
+        'A alegria está no coração,\nDe quem já conhece a Jesus\n\nAleluia, aleluia',
+      );
     });
 
     it('detects input format in normalizeImportedChordText', () => {

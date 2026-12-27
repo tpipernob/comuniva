@@ -991,36 +991,102 @@ export function stripTabBlocks(doc: ParsedChordChart): ParsedChordChart {
   };
 }
 
-export function extractPlainLyrics(doc: ParsedChordChart): string {
-  const out: string[] = [];
+function cleanLyricLine(raw: string): string {
+  const cleaned = sanitizeChordText(raw)
+    .replace(/\s+/g, ' ')
+    .replace(/\s+([,.;:!?])/g, '$1')
+    .trim();
+  if (!cleaned || !/\p{L}/u.test(cleaned)) {
+    return '';
+  }
+  if (/^(?:\(?[0-9]+x\)?|x[0-9]+)$/i.test(cleaned)) {
+    return '';
+  }
+  return cleaned;
+}
 
-  for (const line of doc.lines) {
-    if (line.type === 'tab' || line.type === 'comment') {
-      continue;
-    }
-    if (line.type === 'empty') {
-      if (out.length > 0 && out[out.length - 1] !== '') {
-        out.push('');
+export function extractPlainLyrics(
+  doc: ParsedChordChart,
+  options?: { includeSectionHeaders?: boolean },
+): string {
+  const includeSectionHeaders = options?.includeSectionHeaders ?? true;
+  const sectioned = buildSectionedChart(doc);
+  const blocks: string[] = [];
+
+  for (const sec of sectioned) {
+    const cleanedLines: string[] = [];
+    for (const item of sec.lines) {
+      if (item.line.type !== 'lyric') {
+        continue;
       }
-      continue;
-    }
-    if (line.type === 'section') {
-      if (out.length > 0 && out[out.length - 1] !== '') {
-        out.push('');
+      const text = cleanLyricLine(item.line.tokens.map((t) => t.lyrics).join(''));
+      if (text.length > 0) {
+        cleanedLines.push(text);
       }
-      out.push(`[${line.label}]`);
+    }
+    if (cleanedLines.length === 0) {
       continue;
     }
-    const text = line.tokens
-      .map((t) => t.lyrics)
-      .join('')
-      .trim();
-    if (text.length > 0) {
-      out.push(text);
+    if (includeSectionHeaders && sec.label) {
+      blocks.push(`[${sec.label}]\n${cleanedLines.join('\n')}`);
+    } else {
+      blocks.push(cleanedLines.join('\n'));
     }
   }
 
-  return out.join('\n').trim();
+  return blocks.join('\n\n').trim();
+}
+
+export interface PlainLyricsSection {
+  label: string | null;
+  lines: string[];
+}
+
+export function parsePlainLyricsSections(lyrics: string): PlainLyricsSection[] {
+  const normalized = sanitizeChordText(lyrics).trim();
+  if (!normalized) {
+    return [];
+  }
+
+  const rawBlocks = normalized.split(/\n\s*\n+/);
+  const sections: PlainLyricsSection[] = [];
+
+  for (const block of rawBlocks) {
+    const lines = block
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+    if (lines.length === 0) {
+      continue;
+    }
+
+    const first = lines[0] ?? '';
+    const headerMatch = first.match(/^\[([^\]]+)\]$/);
+    if (headerMatch && headerMatch[1]) {
+      const bodyLines = lines.slice(1);
+      if (bodyLines.length > 0) {
+        sections.push({
+          label: headerMatch[1].trim(),
+          lines: bodyLines,
+        });
+      }
+    } else {
+      sections.push({
+        label: null,
+        lines,
+      });
+    }
+  }
+
+  return sections;
+}
+
+export function stripSectionHeadersFromLyrics(lyrics: string): string {
+  return parsePlainLyricsSections(lyrics)
+    .map((sec) => sec.lines.join('\n'))
+    .filter((block) => block.length > 0)
+    .join('\n\n')
+    .trim();
 }
 
 export function extractCompactChart(doc: ParsedChordChart): CompactChartSection[] {
@@ -1393,10 +1459,7 @@ export function extractPlainLyricsFromCustomizedChart(
       if (item.hidden || item.line.type !== 'lyric') {
         continue;
       }
-      const text = item.line.tokens
-        .map((t) => t.lyrics)
-        .join('')
-        .trim();
+      const text = cleanLyricLine(item.line.tokens.map((t) => t.lyrics).join(''));
       if (text.length > 0) {
         lines.push({
           lineKey: item.lineKey,

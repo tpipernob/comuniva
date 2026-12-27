@@ -93,6 +93,10 @@ export const UpsertWorshipSongChartSchema = z.object({
     'O link de origem deve ter no máximo 2048 caracteres.',
     'Informe uma URL http:// ou https:// válida.',
   ),
+  referenceUrl: optionalNullableHttpUrl(
+    'O link de referência deve ter no máximo 2048 caracteres.',
+    'Informe uma URL http:// ou https:// válida para a referência.',
+  ),
   expectedVersion: z
     .number()
     .int('Versão esperada inválida.')
@@ -106,7 +110,6 @@ export const UpsertWorshipSongChartSchema = z.object({
       .nullable()
       .optional(),
   ),
-  syncLyrics: z.boolean().optional(),
   syncDefaultKey: z.boolean().optional(),
 });
 
@@ -178,10 +181,7 @@ export const WorshipSongChartSongSummarySchema = z.object({
   artist: z.string().nullable(),
   defaultKey: MusicalKeySchema.nullable(),
   frequentKeys: z.array(MusicalKeySchema),
-  chordChartUrl: z.string().nullable(),
   referenceUrl: z.string().nullable(),
-  lyrics: z.string().nullable(),
-  hasLyrics: z.boolean(),
 });
 
 export type WorshipSongChartSongSummary = z.infer<typeof WorshipSongChartSongSummarySchema>;
@@ -314,6 +314,7 @@ export const WorshipServiceChartItemDtoSchema = z.object({
   artist: z.string().nullable(),
   musicalKey: MusicalKeySchema.nullable(),
   notes: z.string().nullable(),
+  referenceUrl: z.string().nullable().default(null),
   chart: WorshipSongChartDtoSchema.nullable(),
   customization: WorshipSongChartCustomizationDtoSchema.nullable().default(null),
 });

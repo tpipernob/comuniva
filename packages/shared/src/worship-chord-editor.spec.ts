@@ -27,13 +27,14 @@ describe('worship-chord-editor schemas', () => {
       timeSignature: '4/4',
       capo: 2,
       sourceUrl: '',
+      referenceUrl: 'https://youtube.com/watch?v=abc',
       expectedVersion: 1,
       changeSummary: '  Ajuste no refrão  ',
-      syncLyrics: true,
       syncDefaultKey: false,
     });
 
     expect(parsed.sourceUrl).toBeNull();
+    expect(parsed.referenceUrl).toBe('https://youtube.com/watch?v=abc');
     expect(parsed.changeSummary).toBe('Ajuste no refrão');
     expect(parsed.capo).toBe(2);
     expect(parsed.bpm).toBe(74);
@@ -142,10 +143,7 @@ describe('worship-chord-editor schemas', () => {
         artist: null,
         defaultKey: 'G',
         frequentKeys: ['G'],
-        chordChartUrl: null,
         referenceUrl: null,
-        lyrics: null,
-        hasLyrics: false,
       },
       chart: null,
     });
@@ -162,5 +160,6 @@ describe('worship-chord-editor schemas', () => {
       chart: null,
     });
     expect(serviceItem.customization).toBeNull();
+    expect(serviceItem.referenceUrl).toBeNull();
   });
 });

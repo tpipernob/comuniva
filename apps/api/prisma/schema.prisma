@@ -651,9 +651,7 @@ model WorshipSong {
   openingLine     String?  @map("opening_line") @db.VarChar(240)
   defaultKey      String?  @map("default_key") @db.VarChar(6)
   frequentKeys    String[] @default([]) @map("frequent_keys")
-  chordChartUrl   String?  @map("chord_chart_url") @db.Text
   referenceUrl    String?  @map("reference_url") @db.Text
-  lyrics          String?  @db.Text
   notes           String?  @db.Text
   isActive        Boolean  @default(true) @map("is_active")
   createdByUserId String?  @map("created_by_user_id") @db.Uuid
