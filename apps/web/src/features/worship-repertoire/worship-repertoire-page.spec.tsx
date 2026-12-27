@@ -595,10 +595,13 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
     });
 
     await user.click(await screen.findByRole('tab', { name: 'Catálogo de Músicas' }));
-    await user.click(await screen.findByRole('button', { name: 'Gerenciar tags' }));
+    const catalogFilter = await screen.findByLabelText('Filtrar catálogo por tema');
+    expect(within(catalogFilter).getByRole('option', { name: 'Todos os temas' })).toBeTruthy();
 
-    const tagsDialog = await screen.findByRole('dialog');
-    await user.click(within(tagsDialog).getByRole('button', { name: 'Carregar tags padrão' }));
+    await user.click(await screen.findByRole('button', { name: 'Gerenciar temas' }));
+
+    const tagsDialog = await screen.findByRole('dialog', { name: 'Gerenciar temas' });
+    await user.click(within(tagsDialog).getByRole('button', { name: 'Carregar temas padrão' }));
     await waitFor(() =>
       expect(postMock).toHaveBeenCalledWith(
         '/worship-repertoire/tags/seed-defaults',
@@ -606,7 +609,8 @@ describe('WorshipRepertoirePage (/worship/repertoire)', () => {
         expect.anything(),
       ),
     );
-    await user.click(within(tagsDialog).getByRole('button', { name: 'Fechar modal de tags' }));
+    expect(await screen.findByText('1 tema padrão carregado.')).toBeTruthy();
+    await user.click(within(tagsDialog).getByRole('button', { name: 'Fechar modal de temas' }));
 
     const archiveButtons = await screen.findAllByRole('button', { name: 'Arquivar' });
     await user.click(archiveButtons[0]!);

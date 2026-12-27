@@ -72,7 +72,7 @@ function InnerSongEditorForm({
     setErrorMessage(null);
     const parsed = CreateWorshipSongTagSchema.safeParse({ name: newTagName });
     if (!parsed.success) {
-      setErrorMessage(parsed.error.issues[0]?.message ?? 'Informe um nome válido para a tag.');
+      setErrorMessage(parsed.error.issues[0]?.message ?? 'Informe um nome válido para o tema.');
       return;
     }
 
@@ -83,7 +83,7 @@ function InnerSongEditorForm({
       );
       setNewTagName('');
     } catch (error) {
-      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível criar a tag.'));
+      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível criar o tema.'));
     }
   }
 
@@ -240,7 +240,7 @@ function InnerSongEditorForm({
       </div>
 
       <div className="flex flex-col gap-2">
-        <span className="text-sm font-medium text-ink">Tags temáticas</span>
+        <span className="text-sm font-medium text-ink">Temas</span>
         {tags.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {tags.map((tag) => {
@@ -263,16 +263,16 @@ function InnerSongEditorForm({
             })}
           </div>
         ) : (
-          <p className="text-xs text-muted">Nenhuma tag temática cadastrada ainda.</p>
+          <p className="text-xs text-muted">Nenhum tema cadastrado ainda.</p>
         )}
 
         {canAuthorTags ? (
           <div className="flex items-center gap-2">
             <Input
-              aria-label="Criar nova tag rápida"
+              aria-label="Criar novo tema rápido"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
-              placeholder="Nova tag temática..."
+              placeholder="Novo tema..."
             />
             <Button
               variant="outline"
@@ -283,7 +283,7 @@ function InnerSongEditorForm({
               }}
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
-              <span>Criar tag</span>
+              <span>Criar tema</span>
             </Button>
           </div>
         ) : null}

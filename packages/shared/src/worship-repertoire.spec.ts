@@ -44,6 +44,13 @@ describe('worship-repertoire shared contracts', () => {
     expect(slugifyWorshipTagName('Santa Ceia')).toBe('santa-ceia');
     expect(slugifyWorshipTagName('Morte de Cristo')).toBe('morte-de-cristo');
     expect(CreateWorshipSongTagSchema.safeParse({ name: '   !!!   ' }).success).toBe(false);
+    const tooShort = CreateWorshipSongTagSchema.safeParse({ name: 'a' });
+    expect(tooShort.success).toBe(false);
+    if (!tooShort.success) {
+      expect(tooShort.error.issues[0]?.message).toBe(
+        'O nome do tema deve ter pelo menos 2 caracteres.',
+      );
+    }
   });
 
   it('validates CreateWorshipSongSchema including openingLine, http(s) URLs and deduplication', () => {

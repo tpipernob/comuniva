@@ -654,7 +654,7 @@ export function WorshipRepertoirePage() {
                     {canManage ? (
                       <Button variant="outline" size="sm" onClick={() => setTagsManagerOpen(true)}>
                         <Tag className="h-4 w-4" aria-hidden="true" />
-                        <span>Gerenciar tags</span>
+                        <span>Gerenciar temas</span>
                       </Button>
                     ) : null}
                     {canAuthorCatalog ? (
@@ -688,12 +688,12 @@ export function WorshipRepertoirePage() {
                     />
                   </div>
                   <select
-                    aria-label="Filtrar catálogo por tag"
+                    aria-label="Filtrar catálogo por tema"
                     value={catalogTagId}
                     onChange={(e) => setCatalogTagId(e.target.value)}
                     className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    <option value="">Todas as tags</option>
+                    <option value="">Todos os temas</option>
                     {tags.map((tag) => (
                       <option key={tag.id} value={tag.id}>
                         {tag.name}

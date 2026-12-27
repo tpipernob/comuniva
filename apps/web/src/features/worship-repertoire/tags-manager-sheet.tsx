@@ -54,11 +54,11 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
       const res = await seedMutation.mutateAsync();
       onFeedback(
         res.createdCount > 0
-          ? `${res.createdCount} tags padrão carregadas.`
-          : 'Todas as tags padrão já estavam cadastradas.',
+          ? `${res.createdCount} ${res.createdCount === 1 ? 'tema padrão carregado.' : 'temas padrão carregados.'}`
+          : 'Todos os temas padrão já estavam cadastrados.',
       );
     } catch (error) {
-      setErrorMessage(getRepertoireErrorMessage(error, 'Erro ao carregar tags padrão.'));
+      setErrorMessage(getRepertoireErrorMessage(error, 'Erro ao carregar temas padrão.'));
     }
   }
 
@@ -74,9 +74,9 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
     try {
       await createMutation.mutateAsync(parsed.data);
       setNewTagName('');
-      onFeedback('Tag temática criada.');
+      onFeedback('Tema criado.');
     } catch (error) {
-      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível criar a tag.'));
+      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível criar o tema.'));
     }
   }
 
@@ -92,9 +92,9 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
       await updateMutation.mutateAsync({ tagId, input: parsed.data });
       setEditingTagId(null);
       setEditingName('');
-      onFeedback('Tag renomeada.');
+      onFeedback('Tema renomeado.');
     } catch (error) {
-      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível renomear a tag.'));
+      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível renomear o tema.'));
     }
   }
 
@@ -102,9 +102,9 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
     setErrorMessage(null);
     try {
       await deleteMutation.mutateAsync(tagId);
-      onFeedback('Tag removida.');
+      onFeedback('Tema removido.');
     } catch (error) {
-      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível remover a tag.'));
+      setErrorMessage(getRepertoireErrorMessage(error, 'Não foi possível remover o tema.'));
     }
   }
 
@@ -123,9 +123,9 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-border pb-3">
           <h2 id="tags-manager-title" className="text-base font-semibold text-ink">
-            Gerenciar tags temáticas
+            Gerenciar temas
           </h2>
-          <Button variant="ghost" size="sm" aria-label="Fechar modal de tags" onClick={onClose}>
+          <Button variant="ghost" size="sm" aria-label="Fechar modal de temas" onClick={onClose}>
             <X className="h-4 w-4" />
           </Button>
         </div>
@@ -146,7 +146,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
               }}
             >
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Carregar tags padrão</span>
+              <span>Carregar temas padrão</span>
             </Button>
           </div>
 
@@ -157,7 +157,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
             className="flex items-center gap-2"
           >
             <Input
-              aria-label="Nome da nova tag temática"
+              aria-label="Nome do novo tema"
               value={newTagName}
               onChange={(e) => setNewTagName(e.target.value)}
               placeholder="Ex.: Ofertório"
@@ -170,7 +170,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
 
           <div className="flex flex-col gap-2">
             {tags.length === 0 ? (
-              <p className="py-4 text-center text-sm text-muted">Nenhuma tag cadastrada ainda.</p>
+              <p className="py-4 text-center text-sm text-muted">Nenhum tema cadastrado ainda.</p>
             ) : (
               tags.map((tag) => (
                 <div
@@ -180,13 +180,13 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
                   {editingTagId === tag.id ? (
                     <div className="flex flex-1 items-center gap-2">
                       <Input
-                        aria-label={`Editar nome da tag ${tag.name}`}
+                        aria-label={`Editar nome do tema ${tag.name}`}
                         value={editingName}
                         onChange={(e) => setEditingName(e.target.value)}
                       />
                       <Button
                         size="sm"
-                        aria-label="Confirmar edição da tag"
+                        aria-label="Confirmar edição do tema"
                         disabled={updateMutation.isPending}
                         onClick={() => {
                           void handleSaveRename(tag.id);
@@ -197,7 +197,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
                       <Button
                         size="sm"
                         variant="ghost"
-                        aria-label="Cancelar edição da tag"
+                        aria-label="Cancelar edição do tema"
                         onClick={() => {
                           setEditingTagId(null);
                           setEditingName('');
@@ -218,7 +218,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`Renomear tag ${tag.name}`}
+                          aria-label={`Renomear tema ${tag.name}`}
                           onClick={() => {
                             setEditingTagId(tag.id);
                             setEditingName(tag.name);
@@ -229,7 +229,7 @@ export function TagsManagerSheet({ isOpen, tags, onClose, onFeedback }: TagsMana
                         <Button
                           size="sm"
                           variant="ghost"
-                          aria-label={`Excluir tag ${tag.name}`}
+                          aria-label={`Excluir tema ${tag.name}`}
                           disabled={deleteMutation.isPending}
                           onClick={() => {
                             void handleDelete(tag.id);

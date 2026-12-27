@@ -13,14 +13,15 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 
 ## Resumo
 
-| ID                                                                             | Data       | Módulo               | Tipo     | Título                                                      | Prioridade | Status    |
-| ------------------------------------------------------------------------------ | ---------- | -------------------- | -------- | ----------------------------------------------------------- | ---------- | --------- |
-| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto) | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto | A definir  | Concluído |
-| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)     | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil     | A definir  | Concluído |
-| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)      | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente      | A definir  | Concluído |
-| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor) | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir escolher o único culto disponível nas restrições da escala do louvor | A definir | Novo |
-| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor) | 2026-12-26 | `worship-scheduling` | Melhoria | Melhorar a gestão de configuração de vagas da escala mensal do louvor | A definir | Novo |
-| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir | Novo |
+| ID                                                                                                | Data       | Módulo               | Tipo     | Título                                                                         | Prioridade | Status    |
+| ------------------------------------------------------------------------------------------------- | ---------- | -------------------- | -------- | ------------------------------------------------------------------------------ | ---------- | --------- |
+| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto)                    | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto                    | A definir  | Concluído |
+| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                        | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil                        | A definir  | Concluído |
+| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                         | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente                         | A definir  | Concluído |
+| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)  | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir escolher o único culto disponível nas restrições da escala do louvor  | A definir  | Novo      |
+| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Novo      |
+| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir  | Novo      |
+| [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                | 2026-12-26 | `worship-repertoire` | Ajuste   | Melhorar o nome Tag das músicas                                                | A definir  | Concluído |
 
 ---
 
@@ -85,3 +86,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Novo
 - **Descrição:** Permitir que o membro (ou o líder em nome dele) selecione múltiplos dias/cultos de uma só vez ao registrar restrições de comparecimento na escala mensal do Ministério de Louvor, evitando precisar cadastrar uma restrição por vez.
+
+### BL-007 — Melhorar o nome Tag das músicas
+
+- **Data:** 2026-12-26
+- **Solicitante:** A informar
+- **Módulo:** `worship-repertoire`
+- **Tipo:** Ajuste
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Revisar e melhorar o rótulo "Tag" utilizado para classificar as músicas no módulo de repertório do louvor, adotando um termo mais claro e intuitivo para os usuários da igreja. Rótulo atualizado para **"Tema" / "Temas"** em toda a interface, mensagens de validação e descrições/erros da API, mantendo intactos os identificadores internos, rotas e banco de dados.

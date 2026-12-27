@@ -191,10 +191,10 @@ function deduplicatePreservingOrder<T>(items: T[]): T[] {
 const tagNameSchema = z
   .string()
   .trim()
-  .min(2, 'O nome da tag deve ter pelo menos 2 caracteres.')
-  .max(60, 'O nome da tag deve ter no máximo 60 caracteres.')
+  .min(2, 'O nome do tema deve ter pelo menos 2 caracteres.')
+  .max(60, 'O nome do tema deve ter no máximo 60 caracteres.')
   .refine((value) => slugifyWorshipTagName(value).length > 0, {
-    message: 'O nome da tag deve conter letras ou números.',
+    message: 'O nome do tema deve conter letras ou números.',
   });
 
 export const RepertoireServiceIdParamSchema = z.object({
@@ -228,8 +228,8 @@ const frequentKeysInputSchema = z
   .transform((keys) => deduplicatePreservingOrder(keys));
 
 const tagIdsInputSchema = z
-  .array(z.string().uuid('Identificador de tag inválido.'))
-  .max(20, 'Selecione no máximo 20 tags por canção.')
+  .array(z.string().uuid('Identificador de tema inválido.'))
+  .max(20, 'Selecione no máximo 20 temas por canção.')
   .transform((ids) => deduplicatePreservingOrder(ids));
 
 export const CreateWorshipSongSchema = z.object({
@@ -268,7 +268,7 @@ export const ListWorshipSongsQuerySchema = z.object({
   search: optionalQuerySearch(),
   tagId: z.preprocess(
     emptyToUndefined,
-    z.string().uuid('Identificador de tag inválido.').optional(),
+    z.string().uuid('Identificador de tema inválido.').optional(),
   ),
   isActive: optionalQueryBoolean(),
 });

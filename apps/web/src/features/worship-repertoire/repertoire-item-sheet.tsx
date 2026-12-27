@@ -296,12 +296,12 @@ function InnerRepertoireItemForm({
               />
             </div>
             <select
-              aria-label="Filtrar músicas por tag"
+              aria-label="Filtrar músicas por tema"
               value={selectedTagId}
               onChange={(e) => setSelectedTagId(e.target.value)}
               className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
             >
-              <option value="">Todas as tags</option>
+              <option value="">Todos os temas</option>
               {tags.map((tag) => (
                 <option key={tag.id} value={tag.id}>
                   {tag.name}

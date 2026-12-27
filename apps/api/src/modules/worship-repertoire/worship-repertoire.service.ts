@@ -251,7 +251,7 @@ export class WorshipRepertoireService {
       if (this.isPrismaUniqueViolation(error)) {
         throw new AppException(
           ErrorCode.CONFLICT,
-          'Já existe uma tag temática com esse nome nesta igreja.',
+          'Já existe um tema com esse nome nesta igreja.',
           HttpStatus.CONFLICT,
         );
       }
@@ -272,7 +272,7 @@ export class WorshipRepertoireService {
     if (!existing) {
       throw new AppException(
         ErrorCode.NOT_FOUND,
-        'Tag temática não encontrada nesta igreja.',
+        'Tema não encontrado nesta igreja.',
         HttpStatus.NOT_FOUND,
       );
     }
@@ -294,7 +294,7 @@ export class WorshipRepertoireService {
       if (this.isPrismaUniqueViolation(error)) {
         throw new AppException(
           ErrorCode.CONFLICT,
-          'Já existe outra tag temática com esse nome nesta igreja.',
+          'Já existe outro tema com esse nome nesta igreja.',
           HttpStatus.CONFLICT,
         );
       }
@@ -314,7 +314,7 @@ export class WorshipRepertoireService {
     if (!existing) {
       throw new AppException(
         ErrorCode.NOT_FOUND,
-        'Tag temática não encontrada nesta igreja.',
+        'Tema não encontrado nesta igreja.',
         HttpStatus.NOT_FOUND,
       );
     }
@@ -1128,7 +1128,7 @@ export class WorshipRepertoireService {
     if (found.length !== tagIds.length) {
       throw new AppException(
         ErrorCode.NOT_FOUND,
-        'Uma ou mais tags informadas não pertencem a esta igreja.',
+        'Um ou mais temas informados não pertencem a esta igreja.',
         HttpStatus.NOT_FOUND,
       );
     }

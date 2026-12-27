@@ -57,8 +57,8 @@ export class WorshipRepertoireController {
   constructor(private readonly worshipRepertoireService: WorshipRepertoireService) {}
 
   @Get('tags')
-  @ApiOperation({ summary: 'Lista as tags temáticas de músicas da igreja' })
-  @ApiResponse({ status: 200, description: 'Tags retornadas com sucesso' })
+  @ApiOperation({ summary: 'Lista os temas de músicas da igreja' })
+  @ApiResponse({ status: 200, description: 'Temas retornados com sucesso' })
   @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
   async listTags(@CurrentUser() actor: AuthenticatedContext): Promise<WorshipSongTagsResponseDto> {
     return this.worshipRepertoireService.listTags(actor);
@@ -66,9 +66,9 @@ export class WorshipRepertoireController {
 
   @Post('tags/seed-defaults')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Carrega de forma idempotente as 6 tags temáticas padrão' })
-  @ApiResponse({ status: 200, description: 'Tags padrão carregadas com sucesso' })
-  @ApiResponse({ status: 403, description: 'Apenas líderes podem carregar presets de tags' })
+  @ApiOperation({ summary: 'Carrega de forma idempotente os 6 temas padrão' })
+  @ApiResponse({ status: 200, description: 'Temas padrão carregados com sucesso' })
+  @ApiResponse({ status: 403, description: 'Apenas líderes podem carregar temas padrão' })
   async seedDefaultTags(
     @CurrentUser() actor: AuthenticatedContext,
   ): Promise<SeedDefaultWorshipTagsResponseDto> {
@@ -77,10 +77,10 @@ export class WorshipRepertoireController {
 
   @Post('tags')
   @HttpCode(HttpStatus.CREATED)
-  @ApiOperation({ summary: 'Cria uma nova tag temática de música' })
-  @ApiResponse({ status: 201, description: 'Tag criada com sucesso' })
-  @ApiResponse({ status: 403, description: 'Permissão insuficiente para criar tags' })
-  @ApiResponse({ status: 409, description: 'Já existe uma tag com este nome' })
+  @ApiOperation({ summary: 'Cria um novo tema de música' })
+  @ApiResponse({ status: 201, description: 'Tema criado com sucesso' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente para criar temas' })
+  @ApiResponse({ status: 409, description: 'Já existe um tema com este nome' })
   async createTag(
     @CurrentUser() actor: AuthenticatedContext,
     @Body(new ZodValidationPipe(CreateWorshipSongTagSchema)) input: CreateWorshipSongTagInput,
@@ -89,11 +89,11 @@ export class WorshipRepertoireController {
   }
 
   @Patch('tags/:id')
-  @ApiOperation({ summary: 'Renomeia uma tag temática existente' })
-  @ApiResponse({ status: 200, description: 'Tag atualizada com sucesso' })
-  @ApiResponse({ status: 403, description: 'Apenas líderes podem renomear tags' })
-  @ApiResponse({ status: 404, description: 'Tag não encontrada nesta igreja' })
-  @ApiResponse({ status: 409, description: 'Já existe outra tag com este nome' })
+  @ApiOperation({ summary: 'Renomeia um tema existente' })
+  @ApiResponse({ status: 200, description: 'Tema atualizado com sucesso' })
+  @ApiResponse({ status: 403, description: 'Apenas líderes podem renomear temas' })
+  @ApiResponse({ status: 404, description: 'Tema não encontrado nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Já existe outro tema com este nome' })
   async updateTag(
     @CurrentUser() actor: AuthenticatedContext,
     @Param('id', new ZodValidationPipe(UuidParamSchema)) tagId: string,
@@ -103,10 +103,10 @@ export class WorshipRepertoireController {
   }
 
   @Delete('tags/:id')
-  @ApiOperation({ summary: 'Remove uma tag temática da igreja' })
-  @ApiResponse({ status: 200, description: 'Tag removida com sucesso' })
-  @ApiResponse({ status: 403, description: 'Apenas líderes podem remover tags' })
-  @ApiResponse({ status: 404, description: 'Tag não encontrada nesta igreja' })
+  @ApiOperation({ summary: 'Remove um tema da igreja' })
+  @ApiResponse({ status: 200, description: 'Tema removido com sucesso' })
+  @ApiResponse({ status: 403, description: 'Apenas líderes podem remover temas' })
+  @ApiResponse({ status: 404, description: 'Tema não encontrado nesta igreja' })
   async deleteTag(
     @CurrentUser() actor: AuthenticatedContext,
     @Param('id', new ZodValidationPipe(UuidParamSchema)) tagId: string,
@@ -135,7 +135,7 @@ export class WorshipRepertoireController {
     status: 403,
     description: 'Apenas líderes ou ministros ativos podem cadastrar canções',
   })
-  @ApiResponse({ status: 404, description: 'Uma ou mais tags não pertencem à igreja' })
+  @ApiResponse({ status: 404, description: 'Um ou mais temas não pertencem à igreja' })
   async createSong(
     @CurrentUser() actor: AuthenticatedContext,
     @Body(new ZodValidationPipe(CreateWorshipSongSchema)) input: CreateWorshipSongInput,
@@ -156,10 +156,10 @@ export class WorshipRepertoireController {
   }
 
   @Patch('songs/:id')
-  @ApiOperation({ summary: 'Atualiza dados, tags ou status ativo (apenas líder) de uma canção' })
+  @ApiOperation({ summary: 'Atualiza dados, temas ou status ativo (apenas líder) de uma canção' })
   @ApiResponse({ status: 200, description: 'Canção atualizada com sucesso' })
   @ApiResponse({ status: 403, description: 'Permissão insuficiente para editar/arquivar canção' })
-  @ApiResponse({ status: 404, description: 'Canção ou tag não encontrada nesta igreja' })
+  @ApiResponse({ status: 404, description: 'Canção ou tema não encontrado nesta igreja' })
   async updateSong(
     @CurrentUser() actor: AuthenticatedContext,
     @Param('id', new ZodValidationPipe(UuidParamSchema)) songId: string,

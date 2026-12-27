@@ -340,6 +340,7 @@ describe('WorshipRepertoireService', () => {
     prisma.worshipSongTag.create.mockRejectedValueOnce(createPrismaUniqueError());
     await expect(service.createTag(MINISTER_ACTOR, { name: 'Ofertório' })).rejects.toMatchObject({
       code: ErrorCode.CONFLICT,
+      message: 'Já existe um tema com esse nome nesta igreja.',
     });
 
     await expect(
@@ -349,6 +350,7 @@ describe('WorshipRepertoireService', () => {
     prisma.worshipSongTag.findFirst.mockResolvedValueOnce(null);
     await expect(service.updateTag(LEADER_ACTOR, TAG_ID, { name: 'Novo' })).rejects.toMatchObject({
       code: ErrorCode.NOT_FOUND,
+      message: 'Tema não encontrado nesta igreja.',
     });
 
     prisma.worshipSongTag.findFirst.mockResolvedValueOnce({ id: TAG_ID, churchId: CHURCH_ID });
@@ -357,6 +359,7 @@ describe('WorshipRepertoireService', () => {
       service.updateTag(LEADER_ACTOR, TAG_ID, { name: 'Duplicada' }),
     ).rejects.toMatchObject({
       code: ErrorCode.CONFLICT,
+      message: 'Já existe outro tema com esse nome nesta igreja.',
     });
 
     prisma.worshipSongTag.findFirst.mockResolvedValueOnce({ id: TAG_ID, churchId: CHURCH_ID });
