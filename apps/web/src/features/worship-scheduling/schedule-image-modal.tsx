@@ -172,7 +172,7 @@ export function ScheduleImageModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="schedule-image-modal-title"
-        className="flex max-h-[94dvh] w-full max-w-3xl flex-col rounded-t-xl border border-border bg-surface shadow-lg sm:rounded-xl"
+        className="flex max-h-[94dvh] w-full max-w-4xl flex-col rounded-t-xl border border-border bg-surface shadow-lg sm:rounded-xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id="schedule-image-modal-title" className="truncate text-base font-semibold text-ink">
@@ -268,20 +268,25 @@ export function ScheduleImageModal({
 
           {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
-          <div className="flex min-h-48 items-center justify-center rounded-lg border border-border bg-surface-muted/35 p-3">
+          <div className="max-h-[60dvh] min-h-48 overflow-auto rounded-lg border border-border bg-surface-muted/35 p-3">
             {isRendering && !rendered ? (
-              <p className="text-sm text-muted">Gerando prévia da imagem...</p>
+              <div className="flex min-h-40 items-center justify-center">
+                <p className="text-sm text-muted">Gerando prévia da imagem...</p>
+              </div>
             ) : rendered ? (
               <img
                 src={rendered.dataUrl}
                 alt={`Prévia de ${modalTitle}`}
                 className={cn(
-                  'max-h-[55dvh] w-auto max-w-full rounded-md border border-border object-contain shadow-sm transition-opacity',
+                  'mx-auto block h-auto w-full rounded-md border border-border shadow-sm transition-opacity',
+                  service ? 'max-w-[560px]' : 'max-w-full',
                   isRendering ? 'opacity-60' : 'opacity-100',
                 )}
               />
             ) : (
-              <p className="text-sm text-muted">Nenhuma prévia disponível.</p>
+              <div className="flex min-h-40 items-center justify-center">
+                <p className="text-sm text-muted">Nenhuma prévia disponível.</p>
+              </div>
             )}
           </div>
         </div>

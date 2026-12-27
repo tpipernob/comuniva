@@ -275,7 +275,7 @@ export function buildServiceCardModel(
 export function buildMonthTableChunks(
   detail: WorshipScheduleDetailDto,
   showOpenSlots: boolean,
-  maxColsPerChunk = 5,
+  maxColsPerChunk = 8,
 ): ScheduleImageTableChunk[] {
   const sortedServices = sortServicesChronologically(detail.services);
   if (sortedServices.length === 0) {
@@ -555,7 +555,7 @@ function drawHeader(
   churchName: string | undefined,
   palette: CanvasPalette,
 ): number {
-  const headerHeight = 112;
+  const headerHeight = 128;
   ctx.fillStyle = palette.headerBg;
   ctx.fillRect(0, 0, width, headerHeight);
 
@@ -563,39 +563,40 @@ function drawHeader(
   ctx.fillStyle = palette.accent;
   ctx.fillRect(0, headerHeight - 4, width, 4);
 
-  const markSize = 48;
-  drawBrandMark(ctx, paddingX, 30, markSize, palette);
+  const markSize = 56;
+  drawBrandMark(ctx, paddingX, 34, markSize, palette);
 
-  const textX = paddingX + markSize + 16;
+  const textX = paddingX + markSize + 18;
   const maxTextWidth = width - textX - paddingX;
 
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
 
   // Church eyebrow
-  ctx.font = `600 12px ${SANS_FONT}`;
+  ctx.font = `600 15px ${SANS_FONT}`;
   ctx.fillStyle = palette.headerMuted;
   const eyebrow = (churchName?.trim() || 'COMUNIVA').toUpperCase();
   const eyebrowLine = wrapText(ctx, eyebrow, maxTextWidth)[0] ?? eyebrow;
   ctx.fillText(eyebrowLine, textX, 26);
 
   // Main title
-  ctx.font = `600 30px ${DISPLAY_FONT}`;
+  const titleFontSize = width >= 700 ? 38 : 34;
+  ctx.font = `600 ${titleFontSize}px ${DISPLAY_FONT}`;
   ctx.fillStyle = palette.headerText;
   const titleLine = wrapText(ctx, title, maxTextWidth)[0] ?? title;
-  ctx.fillText(titleLine, textX, 44);
+  ctx.fillText(titleLine, textX, 48);
 
   // Subtitle aligned right on wide layouts, below on narrow
   if (width >= 700) {
-    ctx.font = `600 14px ${SANS_FONT}`;
+    ctx.font = `600 20px ${SANS_FONT}`;
     ctx.fillStyle = '#f2c18c';
     ctx.textAlign = 'right';
-    ctx.fillText(subtitle, width - paddingX, 54);
+    ctx.fillText(subtitle, width - paddingX, 58);
     ctx.textAlign = 'left';
   } else {
-    ctx.font = `500 13px ${SANS_FONT}`;
+    ctx.font = `500 16px ${SANS_FONT}`;
     ctx.fillStyle = '#f2c18c';
-    ctx.fillText(subtitle, textX, 82);
+    ctx.fillText(subtitle, textX, 90);
   }
 
   return headerHeight;
@@ -609,8 +610,8 @@ function drawFooter(
   label: string,
   palette: CanvasPalette,
 ): void {
-  const y = height - 28;
-  ctx.font = `500 11px ${SANS_FONT}`;
+  const y = height - 24;
+  ctx.font = `500 14px ${SANS_FONT}`;
   ctx.fillStyle = palette.footerText;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -628,11 +629,11 @@ function measureNotesBanner(
   if (!notes || !notes.trim()) {
     return { lines: [], height: 0 };
   }
-  ctx.font = `500 13px ${SANS_FONT}`;
+  ctx.font = `500 17px ${SANS_FONT}`;
   const lines = wrapText(ctx, `Obs.: ${notes.trim()}`, contentWidth - 32);
   return {
     lines,
-    height: lines.length * 19 + 20,
+    height: lines.length * 24 + 24,
   };
 }
 
@@ -655,12 +656,12 @@ function drawNotesBanner(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.font = `500 13px ${SANS_FONT}`;
+  ctx.font = `500 17px ${SANS_FONT}`;
   ctx.fillStyle = palette.noteText;
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
   lines.forEach((line, idx) => {
-    ctx.fillText(line, x + 16, y + 10 + idx * 19);
+    ctx.fillText(line, x + 16, y + 12 + idx * 24);
   });
 }
 
@@ -684,20 +685,24 @@ function measureCardLayout(
   }>;
   totalHeight: number;
 } {
-  const innerPadX = isSingleService ? 24 : 18;
+  const innerPadX = isSingleService ? 24 : 16;
   const contentWidth = cardWidth - innerPadX * 2;
-  const labelColWidth = isSingleService ? 190 : Math.min(155, contentWidth * 0.38);
+  const labelColWidth = isSingleService ? 195 : Math.min(155, contentWidth * 0.38);
   const valueColWidth = contentWidth - labelColWidth - 14;
 
-  ctx.font = `${isSingleService ? 600 : 600} ${isSingleService ? 22 : 16}px ${SANS_FONT}`;
+  ctx.font = `600 ${isSingleService ? 28 : 22}px ${SANS_FONT}`;
   const titleLines = wrapText(ctx, model.title, contentWidth);
   const headerHeight = isSingleService
-    ? 22 + titleLines.length * 28 + 24 + 14
-    : 14 + titleLines.length * 22 + 20 + 12;
+    ? 44 + titleLines.length * 34 + 14
+    : 36 + titleLines.length * 27 + 12;
 
-  ctx.font = `italic 12px ${SANS_FONT}`;
+  const notesFontSize = isSingleService ? 16 : 15;
+  const notesLineStep = isSingleService ? 22 : 20;
+  const notesPadY = isSingleService ? 9 : 8;
+  ctx.font = `italic ${notesFontSize}px ${SANS_FONT}`;
   const notesLines = model.notes ? wrapText(ctx, `Obs.: ${model.notes}`, contentWidth) : [];
-  const notesBlockHeight = notesLines.length > 0 ? notesLines.length * 17 + 16 : 0;
+  const notesBlockHeight =
+    notesLines.length > 0 ? notesLines.length * notesLineStep + notesPadY * 2 : 0;
 
   const rowHeights: Array<{
     labelLines: string[];
@@ -711,23 +716,26 @@ function measureCardLayout(
       headerHeight,
       notesLines,
       rowHeights,
-      totalHeight: headerHeight + notesBlockHeight + 52,
+      totalHeight: headerHeight + notesBlockHeight + (isSingleService ? 60 : 54),
     };
   }
 
   for (const row of model.rows) {
-    ctx.font = `600 ${isSingleService ? 14 : 13}px ${SANS_FONT}`;
+    ctx.font = `600 ${isSingleService ? 18 : 17}px ${SANS_FONT}`;
     const labelLines = wrapText(ctx, row.label, labelColWidth);
 
-    ctx.font = `500 ${isSingleService ? 15 : 13}px ${SANS_FONT}`;
+    ctx.font = `600 ${isSingleService ? 21 : 19}px ${SANS_FONT}`;
     const valueText = row.names.join(', ');
     const valueLines = valueText ? wrapText(ctx, valueText, valueColWidth) : [];
     const openTag = row.missingCount > 0 ? getOpenLabel(row.missingCount) : null;
 
-    const lineStep = isSingleService ? 20 : 18;
+    const lineStep = isSingleService ? 26 : 23;
     const labelH = Math.max(1, labelLines.length) * lineStep;
-    const valueH = valueLines.length * lineStep + (openTag ? (valueLines.length > 0 ? 22 : 20) : 0);
-    const padY = isSingleService ? 12 : 9;
+    const badgeHeight = isSingleService ? 26 : 23;
+    const valueH =
+      valueLines.length * lineStep +
+      (openTag ? (valueLines.length > 0 ? badgeHeight + 4 : badgeHeight) : 0);
+    const padY = isSingleService ? 12 : 8;
 
     rowHeights.push({
       labelLines,
@@ -758,9 +766,9 @@ function drawServiceCard(
   isSingleService: boolean,
 ): void {
   const radius = isSingleService ? 14 : 12;
-  const innerPadX = isSingleService ? 24 : 18;
+  const innerPadX = isSingleService ? 24 : 16;
   const contentWidth = cardWidth - innerPadX * 2;
-  const labelColWidth = isSingleService ? 190 : Math.min(155, contentWidth * 0.38);
+  const labelColWidth = isSingleService ? 195 : Math.min(155, contentWidth * 0.38);
 
   // Card background & border
   drawRoundedRect(ctx, x, y, cardWidth, cardHeight, radius);
@@ -786,7 +794,7 @@ function drawServiceCard(
   // Date & time eyebrow
   ctx.textBaseline = 'top';
   ctx.textAlign = 'left';
-  ctx.font = `700 ${isSingleService ? 12 : 11}px ${SANS_FONT}`;
+  ctx.font = `700 15px ${SANS_FONT}`;
   ctx.fillStyle = palette.accent;
   ctx.fillText(
     `${model.dateLabel.toUpperCase()} · ${model.startTime}`,
@@ -795,14 +803,14 @@ function drawServiceCard(
   );
 
   // Title
-  ctx.font = `600 ${isSingleService ? 22 : 16}px ${SANS_FONT}`;
+  ctx.font = `600 ${isSingleService ? 28 : 22}px ${SANS_FONT}`;
   ctx.fillStyle = palette.ink;
   const titleLines = wrapText(ctx, model.title, contentWidth);
   titleLines.forEach((line, idx) => {
     ctx.fillText(
       line,
       x + innerPadX,
-      y + (isSingleService ? 38 : 30) + idx * (isSingleService ? 28 : 22),
+      y + (isSingleService ? 42 : 35) + idx * (isSingleService ? 34 : 27),
     );
   });
 
@@ -810,14 +818,17 @@ function drawServiceCard(
 
   // Service notes
   if (measured.notesLines.length > 0) {
-    const notesH = measured.notesLines.length * 17 + 16;
+    const notesFontSize = isSingleService ? 16 : 15;
+    const notesLineStep = isSingleService ? 22 : 20;
+    const notesPadY = isSingleService ? 9 : 8;
+    const notesH = measured.notesLines.length * notesLineStep + notesPadY * 2;
     ctx.fillStyle = palette.noteBg;
     ctx.fillRect(x + 1, cursorY, cardWidth - 2, notesH);
 
-    ctx.font = `italic 12px ${SANS_FONT}`;
+    ctx.font = `italic ${notesFontSize}px ${SANS_FONT}`;
     ctx.fillStyle = palette.noteText;
     measured.notesLines.forEach((line, idx) => {
-      ctx.fillText(line, x + innerPadX, cursorY + 8 + idx * 17);
+      ctx.fillText(line, x + innerPadX, cursorY + notesPadY + idx * notesLineStep);
     });
 
     cursorY += notesH;
@@ -831,15 +842,15 @@ function drawServiceCard(
 
   // Empty state
   if (model.rows.length === 0) {
-    ctx.font = `italic 13px ${SANS_FONT}`;
+    ctx.font = `italic ${isSingleService ? 17 : 16}px ${SANS_FONT}`;
     ctx.fillStyle = palette.muted;
     ctx.fillText('Nenhum membro escalado ainda.', x + innerPadX, cursorY + 18);
     return;
   }
 
   // Rows
-  const lineStep = isSingleService ? 20 : 18;
-  const padY = isSingleService ? 12 : 9;
+  const lineStep = isSingleService ? 26 : 23;
+  const padY = isSingleService ? 12 : 8;
 
   model.rows.forEach((row, idx) => {
     const info = measured.rowHeights[idx]!;
@@ -863,7 +874,7 @@ function drawServiceCard(
     }
 
     // Function label
-    ctx.font = `600 ${isSingleService ? 14 : 13}px ${SANS_FONT}`;
+    ctx.font = `600 ${isSingleService ? 18 : 17}px ${SANS_FONT}`;
     ctx.fillStyle = isMinister ? palette.accent : palette.muted;
     info.labelLines.forEach((line, lIdx) => {
       ctx.fillText(line, x + innerPadX, cursorY + padY + lIdx * lineStep);
@@ -872,7 +883,7 @@ function drawServiceCard(
     // Assigned names
     const valX = x + innerPadX + labelColWidth + 14;
     let valY = cursorY + padY;
-    ctx.font = `500 ${isSingleService ? 15 : 13}px ${SANS_FONT}`;
+    ctx.font = `600 ${isSingleService ? 21 : 19}px ${SANS_FONT}`;
     ctx.fillStyle = palette.ink;
     info.valueLines.forEach((line) => {
       ctx.fillText(line, valX, valY);
@@ -881,12 +892,14 @@ function drawServiceCard(
 
     // Open slot badge
     if (info.openTag) {
-      ctx.font = `600 11px ${SANS_FONT}`;
+      const badgeFontSize = isSingleService ? 15 : 14;
+      const badgePadX = isSingleService ? 16 : 14;
+      const badgeH = isSingleService ? 26 : 23;
+      ctx.font = `600 ${badgeFontSize}px ${SANS_FONT}`;
       const textW = ctx.measureText(info.openTag).width;
-      const badgeW = textW + 14;
-      const badgeH = 19;
-      const badgeY = info.valueLines.length > 0 ? valY + 1 : cursorY + padY - 1;
-      drawRoundedRect(ctx, valX, badgeY, badgeW, badgeH, 9.5);
+      const badgeW = textW + badgePadX;
+      const badgeY = info.valueLines.length > 0 ? valY + 2 : cursorY + padY - 1;
+      drawRoundedRect(ctx, valX, badgeY, badgeW, badgeH, badgeH / 2);
       ctx.fillStyle = palette.badgeOpenBg;
       ctx.fill();
       ctx.strokeStyle = palette.badgeOpenBorder;
@@ -895,7 +908,7 @@ function drawServiceCard(
 
       ctx.fillStyle = palette.badgeOpenText;
       ctx.textBaseline = 'middle';
-      ctx.fillText(info.openTag, valX + 7, badgeY + badgeH / 2 + 0.5);
+      ctx.fillText(info.openTag, valX + badgePadX / 2, badgeY + badgeH / 2 + 0.5);
       ctx.textBaseline = 'top';
     }
 
@@ -909,8 +922,8 @@ function renderSingleServiceCanvas(
   options: ScheduleImageOptions,
 ): HTMLCanvasElement {
   const palette = getPalette(options.theme);
-  const width = 760;
-  const paddingX = 36;
+  const width = 640;
+  const paddingX = 28;
   const cardWidth = width - paddingX * 2;
   const monthLabel = formatMonthYearPtBr(detail.schedule.year, detail.schedule.month);
   const model = buildServiceCardModel(service, detail.diagnostics, options.showOpenSlots);
@@ -922,7 +935,7 @@ function renderSingleServiceCanvas(
   }
 
   const cardMeasured = measureCardLayout(mCtx, model, cardWidth, true);
-  const totalHeight = 112 + 28 + cardMeasured.totalHeight + 28 + 40;
+  const totalHeight = 128 + 26 + cardMeasured.totalHeight + 26 + 48;
 
   const canvas = document.createElement('canvas');
   canvas.width = width * RETINA_SCALE;
@@ -950,7 +963,7 @@ function renderSingleServiceCanvas(
     ctx,
     model,
     paddingX,
-    headerH + 28,
+    headerH + 26,
     cardWidth,
     cardMeasured.totalHeight,
     cardMeasured,
@@ -967,9 +980,9 @@ function renderMonthCardsCanvas(
   options: ScheduleImageOptions,
 ): HTMLCanvasElement {
   const palette = getPalette(options.theme);
-  const width = 1080;
-  const paddingX = 36;
-  const gap = 20;
+  const width = 960;
+  const paddingX = 24;
+  const gap = 18;
   const contentWidth = width - paddingX * 2;
   const monthLabel = formatMonthYearPtBr(detail.schedule.year, detail.schedule.month);
 
@@ -1004,7 +1017,7 @@ function renderMonthCardsCanvas(
       ? 90
       : rowHeights.reduce((sum, h) => sum + h, 0) + Math.max(0, rowHeights.length - 1) * gap;
 
-  const totalHeight = 112 + 24 + notesGap + gridHeight + 28 + 40;
+  const totalHeight = 128 + 24 + notesGap + gridHeight + 24 + 48;
 
   const canvas = document.createElement('canvas');
   canvas.width = width * RETINA_SCALE;
@@ -1048,7 +1061,7 @@ function renderMonthCardsCanvas(
     ctx.fill();
     ctx.strokeStyle = palette.border;
     ctx.stroke();
-    ctx.font = `500 14px ${SANS_FONT}`;
+    ctx.font = `500 17px ${SANS_FONT}`;
     ctx.fillStyle = palette.muted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1088,13 +1101,16 @@ function renderMonthTableCanvas(
   options: ScheduleImageOptions,
 ): HTMLCanvasElement {
   const palette = getPalette(options.theme);
-  const width = 1120;
-  const paddingX = 36;
-  const contentWidth = width - paddingX * 2;
-  const fnColWidth = 200;
+  const paddingX = 28;
+  const fnColWidth = 220;
   const monthLabel = formatMonthYearPtBr(detail.schedule.year, detail.schedule.month);
 
-  const chunks = buildMonthTableChunks(detail, options.showOpenSlots, 5);
+  const chunks = buildMonthTableChunks(detail, options.showOpenSlots, 8);
+  const maxCols = chunks.reduce((max, chunk) => Math.max(max, chunk.columns.length), 0);
+  const perColWidth = maxCols <= 4 ? 195 : maxCols <= 6 ? 175 : 160;
+  const width =
+    chunks.length === 0 ? 960 : Math.max(920, fnColWidth + maxCols * perColWidth + paddingX * 2);
+  const contentWidth = width - paddingX * 2;
   const measureCanvas = document.createElement('canvas');
   const mCtx = measureCanvas.getContext('2d');
   if (!mCtx) {
@@ -1105,29 +1121,29 @@ function renderMonthTableCanvas(
 
   const measuredChunks = chunks.map((chunk) => {
     const colWidth = (contentWidth - fnColWidth) / chunk.columns.length;
-    mCtx.font = `600 12px ${SANS_FONT}`;
+    mCtx.font = `600 16px ${SANS_FONT}`;
     const colTitles = chunk.columns.map((col) => wrapText(mCtx, col.title, colWidth - 16));
     const maxTitleLines = Math.max(1, ...colTitles.map((lines) => lines.length));
-    const headerH = 44 + maxTitleLines * 16 + 10;
+    const headerH = 56 + maxTitleLines * 20 + 10;
 
     const rowHeights = chunk.rows.map((row) => {
-      mCtx.font = `600 12px ${SANS_FONT}`;
+      mCtx.font = `600 16px ${SANS_FONT}`;
       const labelLines = wrapText(mCtx, row.label, fnColWidth - 20);
-      let maxCellH = Math.max(1, labelLines.length) * 16 + 18;
+      let maxCellH = Math.max(1, labelLines.length) * 21 + 18;
 
       for (const cell of row.cells) {
-        mCtx.font = `500 12px ${SANS_FONT}`;
+        mCtx.font = `600 17px ${SANS_FONT}`;
         const nameLines: string[] = [];
         for (const name of cell.names) {
           nameLines.push(...wrapText(mCtx, name, colWidth - 16));
         }
-        const badgeH = cell.missingCount > 0 ? 20 : 0;
-        const cellH = nameLines.length * 16 + badgeH + 18;
+        const badgeH = cell.missingCount > 0 ? 24 : 0;
+        const cellH = nameLines.length * 22 + badgeH + 18;
         if (cellH > maxCellH) {
           maxCellH = cellH;
         }
       }
-      return { height: Math.max(38, maxCellH), labelLines };
+      return { height: Math.max(42, maxCellH), labelLines };
     });
 
     const totalH = headerH + rowHeights.reduce((sum, r) => sum + r.height, 0);
@@ -1139,11 +1155,11 @@ function renderMonthTableCanvas(
     .filter((svc) => svc.notes && svc.notes.trim())
     .map((svc) => `${formatServiceDatePtBr(svc.serviceDate)} (${svc.title}): ${svc.notes!.trim()}`);
 
-  mCtx.font = `500 12px ${SANS_FONT}`;
+  mCtx.font = `500 16px ${SANS_FONT}`;
   const serviceNotesLines = serviceNotesItems.flatMap((item) =>
     wrapText(mCtx, `• ${item}`, contentWidth - 28),
   );
-  const serviceNotesH = serviceNotesLines.length > 0 ? 26 + serviceNotesLines.length * 17 + 12 : 0;
+  const serviceNotesH = serviceNotesLines.length > 0 ? 34 + serviceNotesLines.length * 22 + 14 : 0;
 
   const notesGap = notesMeasure.height > 0 ? notesMeasure.height + 20 : 0;
   const tablesTotalH =
@@ -1153,7 +1169,7 @@ function renderMonthTableCanvas(
         Math.max(0, measuredChunks.length - 1) * 20;
   const serviceNotesGap = serviceNotesH > 0 ? serviceNotesH + 18 : 0;
 
-  const totalHeight = 112 + 24 + notesGap + tablesTotalH + serviceNotesGap + 28 + 40;
+  const totalHeight = 128 + 24 + notesGap + tablesTotalH + serviceNotesGap + 24 + 48;
 
   const canvas = document.createElement('canvas');
   canvas.width = width * RETINA_SCALE;
@@ -1197,7 +1213,7 @@ function renderMonthTableCanvas(
     ctx.fill();
     ctx.strokeStyle = palette.border;
     ctx.stroke();
-    ctx.font = `500 14px ${SANS_FONT}`;
+    ctx.font = `500 17px ${SANS_FONT}`;
     ctx.fillStyle = palette.muted;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
@@ -1224,9 +1240,9 @@ function renderMonthTableCanvas(
 
       ctx.textBaseline = 'top';
       ctx.textAlign = 'left';
-      ctx.font = `700 11px ${SANS_FONT}`;
+      ctx.font = `700 14px ${SANS_FONT}`;
       ctx.fillStyle = palette.muted;
-      ctx.fillText('FUNÇÃO', tableX + 12, tableY + 16);
+      ctx.fillText('FUNÇÃO', tableX + 12, tableY + 18);
 
       chunk.columns.forEach((col, colIdx) => {
         const colX = tableX + fnColWidth + colIdx * m.colWidth;
@@ -1238,18 +1254,18 @@ function renderMonthTableCanvas(
         ctx.lineWidth = 0.75;
         ctx.stroke();
 
-        ctx.font = `700 11px ${SANS_FONT}`;
+        ctx.font = `700 16px ${SANS_FONT}`;
         ctx.fillStyle = palette.accent;
-        ctx.fillText(col.shortDate.toUpperCase(), colX + 8, tableY + 12);
+        ctx.fillText(col.shortDate.toUpperCase(), colX + 9, tableY + 12);
 
-        ctx.font = `500 11px ${SANS_FONT}`;
+        ctx.font = `500 14px ${SANS_FONT}`;
         ctx.fillStyle = palette.muted;
-        ctx.fillText(col.startTime, colX + 8, tableY + 26);
+        ctx.fillText(col.startTime, colX + 9, tableY + 33);
 
-        ctx.font = `600 12px ${SANS_FONT}`;
+        ctx.font = `600 16px ${SANS_FONT}`;
         ctx.fillStyle = palette.ink;
         m.colTitles[colIdx]!.forEach((line, lIdx) => {
-          ctx.fillText(line, colX + 8, tableY + 42 + lIdx * 16);
+          ctx.fillText(line, colX + 9, tableY + 54 + lIdx * 20);
         });
       });
 
@@ -1273,10 +1289,10 @@ function renderMonthTableCanvas(
         ctx.lineWidth = 0.75;
         ctx.stroke();
 
-        ctx.font = `600 12px ${SANS_FONT}`;
+        ctx.font = `600 16px ${SANS_FONT}`;
         ctx.fillStyle = isMinister ? palette.accent : palette.muted;
         rInfo.labelLines.forEach((line, lIdx) => {
-          ctx.fillText(line, tableX + 12, rowY + 10 + lIdx * 16);
+          ctx.fillText(line, tableX + 12, rowY + 9 + lIdx * 21);
         });
 
         row.cells.forEach((cell, cIdx) => {
@@ -1289,29 +1305,29 @@ function renderMonthTableCanvas(
           ctx.lineWidth = 0.75;
           ctx.stroke();
 
-          let cellY = rowY + 10;
+          let cellY = rowY + 9;
           if (cell.names.length === 0 && cell.missingCount === 0) {
-            ctx.font = `400 12px ${SANS_FONT}`;
+            ctx.font = `400 16px ${SANS_FONT}`;
             ctx.fillStyle = palette.muted;
-            ctx.fillText('—', colX + 8, cellY);
+            ctx.fillText('—', colX + 9, cellY);
           } else {
-            ctx.font = `500 12px ${SANS_FONT}`;
+            ctx.font = `600 17px ${SANS_FONT}`;
             ctx.fillStyle = palette.ink;
             for (const name of cell.names) {
               const wrapped = wrapText(ctx, name, m.colWidth - 16);
               for (const wLine of wrapped) {
-                ctx.fillText(wLine, colX + 8, cellY);
-                cellY += 16;
+                ctx.fillText(wLine, colX + 9, cellY);
+                cellY += 22;
               }
             }
 
             if (cell.missingCount > 0) {
               const openText = getOpenLabel(cell.missingCount);
-              ctx.font = `600 10px ${SANS_FONT}`;
+              ctx.font = `600 13px ${SANS_FONT}`;
               const textW = ctx.measureText(openText).width;
-              const badgeW = Math.min(m.colWidth - 16, textW + 10);
-              const badgeH = 16;
-              drawRoundedRect(ctx, colX + 8, cellY + 1, badgeW, badgeH, 8);
+              const badgeW = Math.min(m.colWidth - 18, textW + 12);
+              const badgeH = 22;
+              drawRoundedRect(ctx, colX + 9, cellY + 2, badgeW, badgeH, 11);
               ctx.fillStyle = palette.badgeOpenBg;
               ctx.fill();
               ctx.strokeStyle = palette.badgeOpenBorder;
@@ -1319,7 +1335,7 @@ function renderMonthTableCanvas(
               ctx.stroke();
               ctx.fillStyle = palette.badgeOpenText;
               ctx.textBaseline = 'middle';
-              ctx.fillText(openText, colX + 13, cellY + 1 + badgeH / 2);
+              ctx.fillText(openText, colX + 15, cellY + 2 + badgeH / 2);
               ctx.textBaseline = 'top';
             }
           }
@@ -1340,14 +1356,14 @@ function renderMonthTableCanvas(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.font = `700 11px ${SANS_FONT}`;
+    ctx.font = `700 14px ${SANS_FONT}`;
     ctx.fillStyle = palette.muted;
-    ctx.fillText('OBSERVAÇÕES DOS CULTOS', paddingX + 14, cursorY + 10);
+    ctx.fillText('OBSERVAÇÕES DOS CULTOS', paddingX + 14, cursorY + 12);
 
-    ctx.font = `500 12px ${SANS_FONT}`;
+    ctx.font = `500 16px ${SANS_FONT}`;
     ctx.fillStyle = palette.ink;
     serviceNotesLines.forEach((line, idx) => {
-      ctx.fillText(line, paddingX + 14, cursorY + 28 + idx * 17);
+      ctx.fillText(line, paddingX + 14, cursorY + 34 + idx * 22);
     });
   }
 

@@ -205,24 +205,24 @@ describe('schedule-image-exporter', () => {
     expect(model.rows.find((r) => r.label === 'Bateria')?.missingCount).toBe(1);
   });
 
-  it('splits table columns into balanced chunks of at most 5 services', () => {
-    const four = Array.from({ length: 4 }, (_, i) =>
+  it('splits table columns into balanced chunks of at most 8 services', () => {
+    const five = Array.from({ length: 5 }, (_, i) =>
       makeService(`s-${i}`, `2026-05-0${i + 1}`, `Culto ${i + 1}`),
     );
-    expect(buildMonthTableChunks(makeDetail(four), true).map((c) => c.columns.length)).toEqual([4]);
-
-    const six = Array.from({ length: 6 }, (_, i) =>
-      makeService(`s-${i}`, `2026-05-0${i + 1}`, `Culto ${i + 1}`),
-    );
-    expect(buildMonthTableChunks(makeDetail(six), true).map((c) => c.columns.length)).toEqual([
-      3, 3,
-    ]);
+    expect(buildMonthTableChunks(makeDetail(five), true).map((c) => c.columns.length)).toEqual([5]);
 
     const eight = Array.from({ length: 8 }, (_, i) =>
       makeService(`s-${i}`, `2026-05-0${i + 1}`, `Culto ${i + 1}`),
     );
     expect(buildMonthTableChunks(makeDetail(eight), true).map((c) => c.columns.length)).toEqual([
-      4, 4,
+      8,
+    ]);
+
+    const ten = Array.from({ length: 10 }, (_, i) =>
+      makeService(`s-${i}`, `2026-05-${String(i + 1).padStart(2, '0')}`, `Culto ${i + 1}`),
+    );
+    expect(buildMonthTableChunks(makeDetail(ten), true).map((c) => c.columns.length)).toEqual([
+      5, 5,
     ]);
   });
 
@@ -258,7 +258,7 @@ describe('schedule-image-exporter', () => {
     });
     expect(cardsLight.blob.type).toBe('image/png');
     expect(cardsLight.filename).toBe('escala-louvor-2026-05.png');
-    expect(cardsLight.width).toBe(2160);
+    expect(cardsLight.width).toBe(1920);
     expect(cardsLight.height).toBeGreaterThan(0);
 
     const tableDark = await renderScheduleImageBlob(detail, null, {
@@ -267,7 +267,7 @@ describe('schedule-image-exporter', () => {
       showOpenSlots: true,
       churchName: 'Igreja Missionária de Paranavaí',
     });
-    expect(tableDark.width).toBe(2240);
+    expect(tableDark.width).toBe(1840);
     expect(tableDark.height).toBeGreaterThan(0);
 
     const singleDark = await renderScheduleImageBlob(detail, svc1, {
@@ -276,7 +276,7 @@ describe('schedule-image-exporter', () => {
       showOpenSlots: false,
       churchName: 'Igreja Missionária de Paranavaí',
     });
-    expect(singleDark.width).toBe(1520);
+    expect(singleDark.width).toBe(1280);
     expect(singleDark.filename).toBe('escala-culto-2026-05-03-culto-manha.png');
   });
 });
