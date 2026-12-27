@@ -22,13 +22,11 @@ import {
 import {
   ArrowDown,
   ArrowUp,
-  Columns2,
   Eye,
   EyeOff,
   Minus,
   Plus,
   RotateCcw,
-  Rows3,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
@@ -466,22 +464,28 @@ export function ChartViewer({
             </div>
           ) : null}
 
-          {/* Columns */}
+          {/* Columns (tablet/desktop only; mobile always renders 1 column) */}
           {onColumnsChange && viewMode !== 'lyrics' ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label={columns === 1 ? 'Exibir em 2 colunas' : 'Exibir em 1 coluna'}
-              onClick={() => onColumnsChange(columns === 1 ? 2 : 1)}
+            <div
+              role="group"
+              aria-label="Colunas na tela"
+              className="hidden items-center rounded-md border border-border bg-surface-muted p-0.5 md:flex"
             >
-              {columns === 1 ? (
-                <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Rows3 className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{columns === 1 ? '2 col' : '1 col'}</span>
-            </Button>
+              {([1, 2] as const).map((col) => (
+                <button
+                  key={col}
+                  type="button"
+                  aria-pressed={columns === col}
+                  onClick={() => onColumnsChange(col)}
+                  className={cn(
+                    'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                    columns === col ? 'bg-primary text-primary-fg' : 'text-ink hover:bg-surface',
+                  )}
+                >
+                  {col} col
+                </button>
+              ))}
+            </div>
           ) : null}
 
           {/* Tabs toggle */}

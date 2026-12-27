@@ -7,6 +7,7 @@ const mockText = vi.fn();
 const mockLine = vi.fn();
 const mockSetFillColor = vi.fn();
 const mockRect = vi.fn();
+const mockSetFontSize = vi.fn();
 
 vi.mock('jspdf', () => ({
   jsPDF: class MockJsPdf {
@@ -17,7 +18,7 @@ vi.mock('jspdf', () => ({
       },
     };
     setFont = vi.fn();
-    setFontSize = vi.fn();
+    setFontSize = mockSetFontSize;
     setTextColor = vi.fn();
     setDrawColor = vi.fn();
     setFillColor = mockSetFillColor;
@@ -137,5 +138,92 @@ describe('pdf-exporter', () => {
     expect(printedTexts.some((t) => t.includes('Parte destacada'))).toBe(true);
     expect(mockSetFillColor).toHaveBeenCalled();
     expect(mockRect).toHaveBeenCalled();
+  });
+
+  it('balances 4 sections across left and right columns on a single page in 2-column mode', async () => {
+    mockText.mockClear();
+    mockAddPage.mockClear();
+
+    await exportSongChartPdf({
+      title: 'Música Balanceada',
+      artist: null,
+      contentChordPro: [
+        '[Verso 1]',
+        '[G]Linha 1 do verso 1',
+        '[D]Linha 2 do verso 1',
+        '[Refrão]',
+        '[Em]Linha 1 do refrão',
+        '[C]Linha 2 do refrão',
+        '[Verso 2]',
+        '[G]Linha 1 do verso 2',
+        '[D]Linha 2 do verso 2',
+        '[Ponte]',
+        '[Am]Linha 1 da ponte',
+        '[D]Linha 2 da ponte',
+      ].join('\n'),
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'full',
+      columns: 2,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    expect(mockAddPage).not.toHaveBeenCalled();
+    const xs = mockText.mock.calls.map((c) => Number(c[1]));
+    expect(xs.some((x) => x < 50)).toBe(true);
+    expect(xs.some((x) => x > 100)).toBe(true);
+  });
+
+  it('supports 2 columns in lyrics mode as well', async () => {
+    mockText.mockClear();
+    mockAddPage.mockClear();
+
+    await exportSongChartPdf({
+      title: 'Somente Letra 2 Col',
+      artist: null,
+      contentChordPro: ['[Verso 1]', '[G]Primeira estrofe', '[Refrão]', '[D]Segunda estrofe'].join(
+        '\n',
+      ),
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'lyrics',
+      columns: 2,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    expect(mockAddPage).not.toHaveBeenCalled();
+    const xs = mockText.mock.calls.map((c) => Number(c[1]));
+    expect(xs.some((x) => x > 100)).toBe(true);
+  });
+
+  it('auto-scales font size down for long lines in 2-column mode', async () => {
+    mockSetFontSize.mockClear();
+    const longLine = 'A'.repeat(65);
+
+    await exportSongChartPdf({
+      title: 'Linhas Longas',
+      artist: null,
+      contentChordPro: `[Verso]\n[G]${longLine}`,
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'full',
+      columns: 2,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    const fontSizes = mockSetFontSize.mock.calls.map((c) => Number(c[0]));
+    expect(fontSizes.some((size) => size > 0 && size < 7.0)).toBe(true);
   });
 });

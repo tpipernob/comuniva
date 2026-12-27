@@ -3,6 +3,7 @@ import type { AccidentalPreference, ChordChartViewMode } from '@comuniva/shared'
 export interface ChartReadingPreferences {
   fontSize: number;
   columns: 1 | 2;
+  pdfColumns: 1 | 2;
   showTabs: boolean;
   accidental: AccidentalPreference;
   viewMode: ChordChartViewMode;
@@ -15,6 +16,7 @@ const STORAGE_KEY = 'comuniva:chart-preferences:v1';
 export const DEFAULT_CHART_PREFERENCES: ChartReadingPreferences = {
   fontSize: 15,
   columns: 1,
+  pdfColumns: 1,
   showTabs: true,
   accidental: 'sharp',
   viewMode: 'full',
@@ -33,6 +35,7 @@ export function loadChartPreferences(): ChartReadingPreferences {
           ? parsed.fontSize
           : DEFAULT_CHART_PREFERENCES.fontSize,
       columns: parsed.columns === 2 ? 2 : 1,
+      pdfColumns: parsed.pdfColumns === 2 ? 2 : 1,
       showTabs: typeof parsed.showTabs === 'boolean' ? parsed.showTabs : true,
       accidental: parsed.accidental === 'flat' ? 'flat' : 'sharp',
       viewMode:

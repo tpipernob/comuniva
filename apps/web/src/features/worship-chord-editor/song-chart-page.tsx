@@ -7,7 +7,6 @@ import {
 import {
   ArrowLeft,
   ClipboardPaste,
-  Download,
   Edit3,
   ExternalLink,
   Globe,
@@ -24,6 +23,7 @@ import { ChartEditor } from './chart-editor';
 import { ChartImportModal, type ImportedChartDraft } from './chart-import-modal';
 import { ChartRevisionsSheet } from './chart-revisions-sheet';
 import { ChartViewer } from './chart-viewer';
+import { PdfExportPopover } from './pdf-export-popover';
 import { exportSongChartPdf } from './pdf-exporter';
 import {
   loadChartPreferences,
@@ -149,7 +149,7 @@ export function SongChartPage() {
         bpm: chart.bpm,
         timeSignature: chart.timeSignature,
         viewMode: prefs.viewMode,
-        columns: prefs.columns,
+        columns: prefs.pdfColumns,
         accidental: prefs.accidental,
         showTabs: prefs.showTabs,
         customizationConfig: includeCustomInPdf ? (customization?.config ?? null) : null,
@@ -217,29 +217,16 @@ export function SongChartPage() {
                 <History className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Histórico</span>
               </Button>
-              {hasActiveCustom ? (
-                <label className="flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-ink">
-                  <input
-                    type="checkbox"
-                    checked={includeCustomInPdf}
-                    onChange={(e) => setIncludeCustomInPdf(e.target.checked)}
-                    className="h-3.5 w-3.5 accent-primary"
-                  />
-                  <span>Incluir minhas personalizações no PDF</span>
-                </label>
-              ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={isExportingPdf}
-                onClick={() => {
-                  void handleExportPdf();
-                }}
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{isExportingPdf ? 'Gerando...' : 'Baixar PDF'}</span>
-              </Button>
+              <PdfExportPopover
+                buttonLabel="Baixar PDF"
+                isExporting={isExportingPdf}
+                pdfColumns={prefs.pdfColumns}
+                onPdfColumnsChange={(cols) => updatePref('pdfColumns', cols)}
+                showCustomizationToggle={hasActiveCustom}
+                includeCustomizations={includeCustomInPdf}
+                onIncludeCustomizationsChange={setIncludeCustomInPdf}
+                onExport={handleExportPdf}
+              />
               <Button
                 type="button"
                 variant="secondary"

@@ -60,6 +60,33 @@ function renderHighlightRect(
   pdf.rect(x - 1, y - 3.6, 1.2, height, 'F');
 }
 
+function computeBalancedSplitIndex(heights: number[], maxColHeight: number): number | null {
+  if (heights.length < 2) return null;
+
+  let total = 0;
+  for (const h of heights) {
+    total += h;
+  }
+
+  let bestIndex: number | null = null;
+  let bestMax = Infinity;
+  let leftSum = 0;
+
+  for (let i = 0; i < heights.length - 1; i += 1) {
+    leftSum += heights[i] ?? 0;
+    const rightSum = total - leftSum;
+    if (leftSum <= maxColHeight && rightSum <= maxColHeight) {
+      const colMax = Math.max(leftSum, rightSum);
+      if (colMax < bestMax) {
+        bestMax = colMax;
+        bestIndex = i + 1;
+      }
+    }
+  }
+
+  return bestIndex;
+}
+
 function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOptions): void {
   const pageWidth = pdf.internal.pageSize.getWidth();
   const pageHeight = pdf.internal.pageSize.getHeight();
@@ -103,22 +130,36 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
   pdf.line(margin, y, pageWidth - margin, y);
   y += 7;
 
-  const colCount = options.viewMode === 'lyrics' ? 1 : options.columns;
+  const colCount = options.columns;
   const gutter = 8;
   const colWidth = colCount === 2 ? (pageWidth - margin * 2 - gutter) / 2 : pageWidth - margin * 2;
+  const usableColWidth = colWidth - 3;
   let colIndex = 0;
-  const startY = y;
+  let pageStartY = y;
   const bottomLimit = pageHeight - margin;
+  const firstPageColHeight = bottomLimit - pageStartY;
 
-  const advanceSpace = (needed: number) => {
-    if (y + needed <= bottomLimit) return;
+  const switchToNextColumnOrPage = () => {
     if (colCount === 2 && colIndex === 0) {
       colIndex = 1;
-      y = startY;
+      y = pageStartY;
     } else {
       pdf.addPage();
       colIndex = 0;
-      y = 18;
+      pageStartY = 18;
+      y = pageStartY;
+    }
+  };
+
+  const advanceSpace = (needed: number) => {
+    if (y + needed <= bottomLimit) return;
+    switchToNextColumnOrPage();
+  };
+
+  const maybeKeepSectionTogether = (sectionHeight: number) => {
+    const colHeight = bottomLimit - pageStartY;
+    if (sectionHeight <= colHeight && y > pageStartY && y + sectionHeight > bottomLimit) {
+      switchToNextColumnOrPage();
     }
   };
 
@@ -134,10 +175,34 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
       return;
     }
 
-    for (const sec of sections) {
-      advanceSpace(10);
+    const lyricsFontSize = colCount === 2 ? 9 : 10;
+    const lineStep = colCount === 2 ? 4.4 : 4.8;
+    const sectionHeights = sections.map((sec) => {
+      let h = 3;
+      if (sec.section) h += 5.2;
+      if (sec.note) h += 4.8;
+      for (const line of sec.lines) {
+        const lineHl = getHighlightStyle(line.highlight) ?? getHighlightStyle(sec.highlight);
+        const wrapped = pdf.splitTextToSize(line.text, colWidth - (lineHl ? 2 : 0)) as string[];
+        h += wrapped.length * lineStep;
+      }
+      return h;
+    });
+
+    const splitIndex =
+      colCount === 2 ? computeBalancedSplitIndex(sectionHeights, firstPageColHeight) : null;
+
+    sections.forEach((sec, idx) => {
+      const secHeight = sectionHeights[idx] ?? 10;
+      if (colCount === 2 && colIndex === 0 && splitIndex === idx) {
+        switchToNextColumnOrPage();
+      } else {
+        maybeKeepSectionTogether(secHeight);
+      }
+
       const secHl = getHighlightStyle(sec.highlight);
       if (sec.section) {
+        advanceSpace(5.2);
         if (secHl) {
           renderHighlightRect(
             pdf,
@@ -150,53 +215,89 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
           );
         }
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(9);
+        pdf.setFontSize(colCount === 2 ? 8.5 : 9);
         pdf.setTextColor(37, 99, 235);
         pdf.text(`[${sec.section.toUpperCase()}]`, currentX() + (secHl ? 1.5 : 0), y);
         y += 5.2;
       }
       if (sec.note) {
-        advanceSpace(5.5);
+        advanceSpace(5);
         pdf.setFont('helvetica', 'italic');
-        pdf.setFontSize(8.5);
+        pdf.setFontSize(colCount === 2 ? 8 : 8.5);
         pdf.setTextColor(80, 88, 100);
         pdf.text(sec.note, currentX() + (secHl ? 1.5 : 0), y);
         y += 4.8;
       }
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(10);
+      pdf.setFontSize(lyricsFontSize);
       pdf.setTextColor(25, 30, 38);
       for (const line of sec.lines) {
         const lineHl = getHighlightStyle(line.highlight) ?? secHl;
         const wrapped = pdf.splitTextToSize(line.text, colWidth - (lineHl ? 2 : 0)) as string[];
         for (const textPart of wrapped) {
-          advanceSpace(5);
+          advanceSpace(lineStep);
           if (lineHl) {
             renderHighlightRect(
               pdf,
               currentX(),
               y,
               colWidth,
-              4.9,
+              lineStep + 0.1,
               lineHl.pdfFillRgb,
               lineHl.pdfBorderRgb,
             );
           }
           pdf.text(textPart, currentX() + (lineHl ? 1.5 : 0), y);
-          y += 4.8;
+          y += lineStep;
         }
       }
       y += 3;
-    }
+    });
     return;
   }
 
   if (options.viewMode === 'compact') {
     const sections = extractCompactFromCustomizedChart(customized);
+    let maxChars = 0;
     for (const sec of sections) {
-      advanceSpace(12);
+      for (const line of sec.chordLines) {
+        if (line.length > maxChars) maxChars = line.length;
+      }
+    }
+
+    const compactFontSize =
+      colCount === 2
+        ? Number(
+            Math.max(
+              6.5,
+              Math.min(8.8, maxChars > 0 ? usableColWidth / (maxChars * 0.212) : 8.8),
+            ).toFixed(1),
+          )
+        : 10;
+    const compactStep = compactFontSize * 0.48;
+
+    const sectionHeights = sections.map((sec) => {
+      let h = 3;
+      if (sec.section) h += 5;
+      if (sec.note) h += 4.8;
+      h += sec.chordLines.length * compactStep;
+      return h;
+    });
+
+    const splitIndex =
+      colCount === 2 ? computeBalancedSplitIndex(sectionHeights, firstPageColHeight) : null;
+
+    sections.forEach((sec, idx) => {
+      const secHeight = sectionHeights[idx] ?? 12;
+      if (colCount === 2 && colIndex === 0 && splitIndex === idx) {
+        switchToNextColumnOrPage();
+      } else {
+        maybeKeepSectionTogether(secHeight);
+      }
+
       const secHl = getHighlightStyle(sec.highlight);
       if (sec.section) {
+        advanceSpace(5.2);
         if (secHl) {
           renderHighlightRect(
             pdf,
@@ -209,51 +310,114 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
           );
         }
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(9);
+        pdf.setFontSize(colCount === 2 ? 8.2 : 9);
         pdf.setTextColor(37, 99, 235);
         pdf.text(`[${sec.section.toUpperCase()}]`, currentX() + (secHl ? 1.5 : 0), y);
         y += 5;
       }
       if (sec.note) {
-        advanceSpace(5.5);
+        advanceSpace(5);
         pdf.setFont('helvetica', 'italic');
-        pdf.setFontSize(8.5);
+        pdf.setFontSize(colCount === 2 ? 7.8 : 8.5);
         pdf.setTextColor(80, 88, 100);
         pdf.text(sec.note, currentX() + (secHl ? 1.5 : 0), y);
         y += 4.8;
       }
       pdf.setFont('courier', 'bold');
-      pdf.setFontSize(10);
+      pdf.setFontSize(compactFontSize);
       pdf.setTextColor(20, 24, 31);
       for (const line of sec.chordLines) {
-        advanceSpace(5);
+        advanceSpace(compactStep);
         if (secHl) {
           renderHighlightRect(
             pdf,
             currentX(),
             y,
             colWidth,
-            4.9,
+            compactStep + 0.1,
             secHl.pdfFillRgb,
             secHl.pdfBorderRgb,
           );
         }
         pdf.text(line, currentX() + (secHl ? 1.5 : 0), y);
-        y += 4.8;
+        y += compactStep;
       }
       y += 3;
-    }
+    });
     return;
   }
 
   // Full chart mode
-  for (const section of customized.sections) {
-    if (section.hidden) continue;
+  const visibleSections = customized.sections.filter((s) => !s.hidden);
+  let maxChars = 0;
+  for (const section of visibleSections) {
+    for (const item of section.lines) {
+      if (item.hidden) continue;
+      if (item.line.type === 'tab') {
+        for (const tabLine of item.line.lines) {
+          if (tabLine.length > maxChars) maxChars = tabLine.length;
+        }
+      } else if (item.line.type === 'lyric') {
+        const pair = serializeLineToChordAndLyricPair(item.line.tokens);
+        if (pair.chordLine.length > maxChars) maxChars = pair.chordLine.length;
+        if (pair.lyricLine.length > maxChars) maxChars = pair.lyricLine.length;
+      }
+    }
+  }
+
+  const lyricFontSize =
+    colCount === 2
+      ? Number(
+          Math.max(
+            6.2,
+            Math.min(8.2, maxChars > 0 ? usableColWidth / (maxChars * 0.212) : 8.2),
+          ).toFixed(1),
+        )
+      : 9;
+  const chordFontSize =
+    colCount === 2 ? Number(Math.max(6.0, lyricFontSize - 0.3).toFixed(1)) : 8.5;
+  const scale = lyricFontSize / 9;
+  const chordStep = 3.8 * scale;
+  const lyricStep = 4.5 * scale;
+  const emptyStep = 3 * scale;
+  const commentStep = 4.5 * scale;
+  const tabStep = 3.5 * scale;
+  const sectionGap = 2 * scale;
+
+  const sectionHeights = visibleSections.map((section) => {
+    let h = sectionGap;
+    if (section.label) h += 5;
+    if (section.note) h += 4.8;
+    for (const item of section.lines) {
+      if (item.hidden) continue;
+      if (item.line.type === 'empty') h += emptyStep;
+      else if (item.line.type === 'comment') h += commentStep;
+      else if (item.line.type === 'tab') h += item.line.lines.length * tabStep + 2;
+      else if (item.line.type === 'lyric') {
+        const pair = serializeLineToChordAndLyricPair(item.line.tokens);
+        if (pair.hasChords) h += chordStep;
+        h += pair.lyricLine.trim().length > 0 ? lyricStep : 1;
+      }
+    }
+    return h;
+  });
+
+  const splitIndex =
+    colCount === 2 ? computeBalancedSplitIndex(sectionHeights, firstPageColHeight) : null;
+
+  visibleSections.forEach((section, idx) => {
+    const secHeight = sectionHeights[idx] ?? 10;
+    if (colCount === 2 && colIndex === 0 && splitIndex === idx) {
+      switchToNextColumnOrPage();
+    } else {
+      maybeKeepSectionTogether(secHeight);
+    }
+
     const secHl = getHighlightStyle(section.highlight);
     const padX = secHl ? 1.5 : 0;
 
     if (section.label) {
-      advanceSpace(10);
+      advanceSpace(5.2);
       if (secHl) {
         renderHighlightRect(
           pdf,
@@ -266,14 +430,14 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
         );
       }
       pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(9);
+      pdf.setFontSize(colCount === 2 ? 8.2 : 9);
       pdf.setTextColor(37, 99, 235);
       pdf.text(`[${section.label.toUpperCase()}]`, currentX() + padX, y);
       y += 5;
     }
 
     if (section.note) {
-      advanceSpace(5.5);
+      advanceSpace(5);
       if (secHl) {
         renderHighlightRect(
           pdf,
@@ -286,7 +450,7 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
         );
       }
       pdf.setFont('helvetica', 'italic');
-      pdf.setFontSize(8.5);
+      pdf.setFontSize(colCount === 2 ? 7.8 : 8.5);
       pdf.setTextColor(80, 88, 100);
       pdf.text(section.note, currentX() + padX, y);
       y += 4.8;
@@ -299,44 +463,48 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
       const linePadX = lineHl ? 1.5 : 0;
 
       if (line.type === 'empty') {
-        y += 3;
+        y += emptyStep;
         continue;
       }
       if (line.type === 'comment') {
-        advanceSpace(5);
+        advanceSpace(commentStep + 0.5);
         if (lineHl) {
           renderHighlightRect(
             pdf,
             currentX(),
             y,
             colWidth,
-            4.5,
+            commentStep,
             lineHl.pdfFillRgb,
             lineHl.pdfBorderRgb,
           );
         }
         pdf.setFont('helvetica', 'italic');
-        pdf.setFontSize(8.5);
+        pdf.setFontSize(colCount === 2 ? 7.6 : 8.5);
         pdf.setTextColor(100, 108, 120);
         pdf.text(line.text, currentX() + linePadX, y);
-        y += 4.5;
+        y += commentStep;
         continue;
       }
       if (line.type === 'tab') {
-        advanceSpace(line.lines.length * 3.5 + 3);
+        advanceSpace(line.lines.length * tabStep + 3);
         pdf.setFont('courier', 'normal');
-        pdf.setFontSize(7.5);
+        pdf.setFontSize(colCount === 2 ? Math.max(5.8, lyricFontSize - 1) : 7.5);
         pdf.setTextColor(80, 88, 100);
         for (const tabLine of line.lines) {
           pdf.text(tabLine, currentX() + linePadX, y);
-          y += 3.5;
+          y += tabStep;
         }
         y += 2;
         continue;
       }
       if (line.type === 'lyric') {
         const pair = serializeLineToChordAndLyricPair(line.tokens);
-        const blockHeight = pair.hasChords ? (pair.lyricLine.length > 0 ? 8.6 : 4.8) : 4.8;
+        const blockHeight = pair.hasChords
+          ? pair.lyricLine.length > 0
+            ? chordStep + lyricStep
+            : chordStep + 1
+          : lyricStep;
         advanceSpace(blockHeight + 0.5);
 
         if (lineHl) {
@@ -353,24 +521,24 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
 
         if (pair.hasChords) {
           pdf.setFont('courier', 'bold');
-          pdf.setFontSize(8.5);
+          pdf.setFontSize(chordFontSize);
           pdf.setTextColor(29, 78, 216);
           pdf.text(pair.chordLine, currentX() + linePadX, y);
-          y += 3.8;
+          y += chordStep;
         }
         if (pair.lyricLine.trim().length > 0) {
           pdf.setFont('courier', 'normal');
-          pdf.setFontSize(9);
+          pdf.setFontSize(lyricFontSize);
           pdf.setTextColor(20, 24, 31);
           pdf.text(pair.lyricLine, currentX() + linePadX, y);
-          y += 4.5;
+          y += lyricStep;
         } else {
           y += 1;
         }
       }
     }
-    y += 2;
-  }
+    y += sectionGap;
+  });
 }
 
 export async function exportSongChartPdf(options: ExportSongChartPdfOptions): Promise<string> {

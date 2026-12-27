@@ -222,10 +222,20 @@ describe('SongChartPage', () => {
     expect(screen.queryByText('Trecho repetido')).not.toBeInTheDocument();
     expect(screen.getByText(/atualizada desde sua última personalização/i)).toBeInTheDocument();
 
-    // PDF option appears
+    // PDF options popover appears with columns and personalizations checkbox
+    await user.click(screen.getByRole('button', { name: 'Baixar PDF' }));
+    expect(screen.getByRole('dialog', { name: 'Opções de exportação PDF' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '1 coluna' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '2 colunas' }));
+    expect(screen.getByRole('button', { name: '2 colunas' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(
       screen.getByRole('checkbox', { name: /Incluir minhas personalizações no PDF/i }),
     ).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Gerar PDF' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     // Switch to Original reveals hidden section
     await user.click(screen.getByRole('button', { name: 'Original' }));
