@@ -1,7 +1,9 @@
 import type {
   ImportChordChartUrlInput,
   RestoreWorshipSongChartRevisionInput,
+  UpsertWorshipSongChartCustomizationInput,
   UpsertWorshipSongChartInput,
+  WorshipSongChartDetailResponseDto,
 } from '@comuniva/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { worshipRepertoireKeys } from '@/features/worship-repertoire/worship-repertoire-hooks';
@@ -73,5 +75,45 @@ export function useRestoreSongChartRevisionMutation(songId: string) {
 export function useImportChartUrlMutation() {
   return useMutation({
     mutationFn: (input: ImportChordChartUrlInput) => worshipChordEditorApi.importFromUrl(input),
+  });
+}
+
+export function useUpsertSongChartCustomizationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      songId,
+      input,
+    }: {
+      songId: string;
+      input: UpsertWorshipSongChartCustomizationInput;
+    }) => worshipChordEditorApi.upsertSongChartCustomization(songId, input),
+    onSuccess: (customization, { songId }) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) => (prev ? { ...prev, customization } : prev),
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
+  });
+}
+
+export function useDeleteSongChartCustomizationMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (songId: string) => worshipChordEditorApi.deleteSongChartCustomization(songId),
+    onSuccess: (_data, songId) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) => (prev ? { ...prev, customization: null } : prev),
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
   });
 }

@@ -1,4 +1,9 @@
-import { MUSICAL_KEYS, type MusicalKey } from '@comuniva/shared';
+import {
+  MUSICAL_KEYS,
+  hasActiveChartCustomization,
+  type ChartCustomizationConfig,
+  type MusicalKey,
+} from '@comuniva/shared';
 import {
   ArrowLeft,
   ClipboardPaste,
@@ -26,7 +31,11 @@ import {
   type ChartReadingPreferences,
 } from './preferences';
 import { StageModeView } from './stage-mode-view';
-import { useSongChartQuery } from './worship-chord-editor-hooks';
+import {
+  useDeleteSongChartCustomizationMutation,
+  useSongChartQuery,
+  useUpsertSongChartCustomizationMutation,
+} from './worship-chord-editor-hooks';
 
 function parseQueryKey(raw: string | null): MusicalKey | null {
   if (!raw) return null;
@@ -39,10 +48,15 @@ export function SongChartPage() {
   const queryKeyParam = parseQueryKey(searchParams.get('key'));
 
   const chartQuery = useSongChartQuery(songId);
+  const saveCustomizationMutation = useUpsertSongChartCustomizationMutation();
+  const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
   const [prefs, setPrefs] = useState<ChartReadingPreferences>(() => loadChartPreferences());
   const [targetKey, setTargetKey] = useState<MusicalKey | null>(queryKeyParam);
   const [capoOverride, setCapoOverride] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [useCustomVersion, setUseCustomVersion] = useState(true);
+  const [includeCustomInPdf, setIncludeCustomInPdf] = useState(true);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importInitialTab, setImportInitialTab] = useState<'url' | 'paste' | 'file'>('url');
   const [importedDraft, setImportedDraft] = useState<ImportedChartDraft | null>(null);
@@ -90,9 +104,36 @@ export function SongChartPage() {
     );
   }
 
-  const { song, chart } = chartQuery.data;
+  const { song, chart, customization } = chartQuery.data;
   const activeKey = targetKey ?? queryKeyParam ?? chart?.originalKey ?? song.defaultKey;
   const activeCapo = capoOverride ?? chart?.capo ?? 0;
+  const hasActiveCustom = hasActiveChartCustomization(customization?.config ?? null);
+  const isSavingCustom =
+    saveCustomizationMutation.isPending || deleteCustomizationMutation.isPending;
+
+  async function handleSaveCustomization(config: ChartCustomizationConfig) {
+    if (!songId) return;
+    await saveCustomizationMutation.mutateAsync({ songId, input: { config } });
+    setIsCustomizing(false);
+    setUseCustomVersion(true);
+    setStatusMessage('Personalização salva na sua conta.');
+  }
+
+  async function handleResetCustomization() {
+    if (!songId) return;
+    await deleteCustomizationMutation.mutateAsync(songId);
+    setIsCustomizing(false);
+    setStatusMessage('Personalização removida. Exibindo a cifra original.');
+  }
+
+  async function handleAcknowledgeOutdated() {
+    if (!songId || !customization) return;
+    await saveCustomizationMutation.mutateAsync({
+      songId,
+      input: { config: customization.config },
+    });
+    setStatusMessage('Personalização mantida para a versão atual da cifra.');
+  }
 
   async function handleExportPdf() {
     if (!chart) return;
@@ -111,6 +152,7 @@ export function SongChartPage() {
         columns: prefs.columns,
         accidental: prefs.accidental,
         showTabs: prefs.showTabs,
+        customizationConfig: includeCustomInPdf ? (customization?.config ?? null) : null,
       });
     } finally {
       setIsExportingPdf(false);
@@ -175,6 +217,17 @@ export function SongChartPage() {
                 <History className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Histórico</span>
               </Button>
+              {hasActiveCustom ? (
+                <label className="flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-ink">
+                  <input
+                    type="checkbox"
+                    checked={includeCustomInPdf}
+                    onChange={(e) => setIncludeCustomInPdf(e.target.checked)}
+                    className="h-3.5 w-3.5 accent-primary"
+                  />
+                  <span>Incluir minhas personalizações no PDF</span>
+                </label>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"
@@ -315,6 +368,17 @@ export function SongChartPage() {
             onAccidentalChange={(pref) => updatePref('accidental', pref)}
             showTabs={prefs.showTabs}
             onShowTabsChange={(show) => updatePref('showTabs', show)}
+            customizationConfig={customization?.config ?? null}
+            useCustomVersion={useCustomVersion}
+            onUseCustomVersionChange={setUseCustomVersion}
+            isCustomizing={isCustomizing}
+            onStartCustomizing={() => setIsCustomizing(true)}
+            onSaveCustomization={handleSaveCustomization}
+            onCancelCustomizing={() => setIsCustomizing(false)}
+            onResetCustomization={handleResetCustomization}
+            isSavingCustomization={isSavingCustom}
+            isOutdatedCustomization={Boolean(customization?.isOutdated)}
+            onAcknowledgeOutdated={handleAcknowledgeOutdated}
           />
         )}
       </main>
@@ -348,6 +412,7 @@ export function SongChartPage() {
               originalKey: chart.originalKey,
               targetKey: activeKey,
               capo: activeCapo,
+              customization: customization ?? null,
             },
           ]}
           viewMode={prefs.viewMode}
@@ -358,6 +423,9 @@ export function SongChartPage() {
           autoScrollSpeed={prefs.autoScrollSpeed}
           onFontSizeChange={(size) => updatePref('fontSize', size)}
           onAutoScrollSpeedChange={(speed) => updatePref('autoScrollSpeed', speed)}
+          onSaveCustomization={async (_songId, config) => handleSaveCustomization(config)}
+          onResetCustomization={async () => handleResetCustomization()}
+          isSavingCustomization={isSavingCustom}
           onClose={() => setStageModeOpen(false)}
         />
       ) : null}

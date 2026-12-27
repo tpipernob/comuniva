@@ -484,3 +484,9 @@ Registradas na sessão de alinhamento (`/grill-me` em 2026-12-26):
 8. **Integração com `WorshipSong`:** manter `chordChartUrl` opcional, adicionar `originalKey`, `bpm`, `timeSignature`, `capo`, `sourceUrl` na cifra e oferecer sincronização assistida de `lyrics`/`defaultKey` (auto se vazio, confirmação se preenchido).
 9. **Navegação e preferências:** páginas dedicadas full-screen (`/worship/repertoire/songs/:songId/chart` e `/worship/repertoire/services/:serviceId/charts`) com preferências de leitura em `localStorage`.
 10. **Segurança de edição colaborativa:** histórico leve das últimas 10 revisões com restauração em 1 clique + trava otimista (`version`/`expectedVersion`).
+
+---
+
+## Delta Evoluções (Implemented)
+
+- **Personalizações Pessoais de Cifra e Modo Palco (2026-12-26):** ver [SPEC-worship-chord-stage-customizations.md](./SPEC-worship-chord-stage-customizations.md) — tabela `worship_song_chart_customizations` (RLS, isolada por `churchId + songId + userId`), endpoints `PUT`/`DELETE /api/v1/worship-charts/songs/:songId/customization`, ancoragem resiliente invariante a transposição em `@comuniva/shared`, modo **Personalizar** protegido no `ChartViewer`/`StageModeView`, alternador **Minha versão / Original**, aviso de cifra atualizada (`isOutdated`) e opção de inclusão na exportação PDF.

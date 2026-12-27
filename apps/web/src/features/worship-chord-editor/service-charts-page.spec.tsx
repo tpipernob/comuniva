@@ -7,6 +7,8 @@ import { ServiceChartsPage } from './service-charts-page';
 
 const mockApi = vi.hoisted(() => ({
   getServiceCharts: vi.fn(),
+  upsertSongChartCustomization: vi.fn(),
+  deleteSongChartCustomization: vi.fn(),
 }));
 
 vi.mock('./worship-chord-editor-api', () => ({
@@ -117,5 +119,26 @@ describe('ServiceChartsPage', () => {
     const stageDialog = screen.getByRole('dialog', { name: 'Modo Palco' });
     expect(within(stageDialog).getByText('2 / 2')).toBeInTheDocument();
     expect(within(stageDialog).getByText('2. Santo Pra Sempre')).toBeInTheDocument();
+
+    // Enter Personalizar mode pauses auto-scroll, switching back exits Personalizar
+    await user.click(
+      within(stageDialog).getByRole('button', { name: 'Iniciar rolagem automática' }),
+    );
+    expect(
+      within(stageDialog).getByRole('button', { name: 'Pausar rolagem automática' }),
+    ).toBeInTheDocument();
+
+    await user.click(within(stageDialog).getByRole('button', { name: 'Personalizar' }));
+    expect(
+      within(stageDialog).getByRole('region', { name: 'Barra de personalização' }),
+    ).toBeInTheDocument();
+    expect(
+      within(stageDialog).getByRole('button', { name: 'Iniciar rolagem automática' }),
+    ).toBeDisabled();
+
+    await user.click(within(stageDialog).getByRole('button', { name: 'Anterior' }));
+    expect(
+      within(stageDialog).queryByRole('region', { name: 'Barra de personalização' }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -12,6 +12,8 @@ const mockApi = vi.hoisted(() => ({
   restoreSongChartRevision: vi.fn(),
   getServiceCharts: vi.fn(),
   importFromUrl: vi.fn(),
+  upsertSongChartCustomization: vi.fn(),
+  deleteSongChartCustomization: vi.fn(),
 }));
 
 vi.mock('./worship-chord-editor-api', () => ({
@@ -152,6 +154,101 @@ describe('SongChartPage', () => {
     await user.click(screen.getByRole('button', { name: 'Salvar cifra' }));
     await waitFor(() => {
       expect(mockApi.upsertSongChart).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('hides sections outside Personalizar mode, toggles Original, shows dimmed in Personalizar and saves', async () => {
+    const user = userEvent.setup();
+    const customization = {
+      id: 'cust-1',
+      churchId: 'church-1',
+      songId: 'song-1',
+      userId: 'user-1',
+      baseChartVersion: 1,
+      isOutdated: true,
+      config: {
+        sectionOrder: [],
+        sections: {
+          'refrao#2': { hidden: true },
+          'refrao#1': { highlight: 'amber' as const, note: 'Repetir 2x' },
+        },
+      },
+      createdAt: '2026-12-26T12:00:00.000Z',
+      updatedAt: '2026-12-26T12:00:00.000Z',
+    };
+
+    mockApi.getSongChart.mockResolvedValue({
+      song: {
+        id: 'song-1',
+        title: 'A Casa É Sua',
+        artist: 'Casa Worship',
+        defaultKey: 'G',
+        frequentKeys: ['G'],
+        chordChartUrl: null,
+        referenceUrl: null,
+        lyrics: null,
+        hasLyrics: false,
+      },
+      chart: {
+        id: 'chart-1',
+        churchId: 'church-1',
+        songId: 'song-1',
+        contentChordPro: '[Refrão]\n[G]Primeira parte\n[Refrão]\n[D]Trecho repetido',
+        originalKey: 'G',
+        bpm: 72,
+        timeSignature: '4/4',
+        capo: 0,
+        sourceUrl: null,
+        version: 2,
+        updatedByUserId: 'user-1',
+        updatedByName: 'Membro',
+        createdAt: '2026-12-26T12:00:00.000Z',
+        updatedAt: '2026-12-26T12:00:00.000Z',
+      },
+      customization,
+    });
+
+    mockApi.upsertSongChartCustomization.mockResolvedValueOnce({
+      ...customization,
+      baseChartVersion: 2,
+      isOutdated: false,
+    });
+    mockApi.deleteSongChartCustomization.mockResolvedValueOnce(undefined);
+
+    renderPage();
+
+    // Hidden section is completely absent in default "Minha versão"
+    expect(await screen.findByText('Repetir 2x')).toBeInTheDocument();
+    expect(screen.queryByText('Trecho repetido')).not.toBeInTheDocument();
+    expect(screen.getByText(/atualizada desde sua última personalização/i)).toBeInTheDocument();
+
+    // PDF option appears
+    expect(
+      screen.getByRole('checkbox', { name: /Incluir minhas personalizações no PDF/i }),
+    ).toBeChecked();
+
+    // Switch to Original reveals hidden section
+    await user.click(screen.getByRole('button', { name: 'Original' }));
+    expect(screen.getByText('Trecho repetido')).toBeInTheDocument();
+
+    // Switch back to Minha versão and acknowledge outdated banner ("Manter assim")
+    await user.click(screen.getByRole('button', { name: 'Minha versão' }));
+    await user.click(screen.getByRole('button', { name: 'Manter assim' }));
+    await waitFor(() => {
+      expect(mockApi.upsertSongChartCustomization).toHaveBeenCalledWith('song-1', {
+        config: customization.config,
+      });
+    });
+
+    // Enter Personalizar mode: hidden section shows dimmed label with "Mostrar"
+    await user.click(screen.getByRole('button', { name: 'Personalizar' }));
+    expect(screen.getByText('Oculta na sua visualização')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Barra de personalização' })).toBeInTheDocument();
+
+    // Reset via "Restaurar padrão"
+    await user.click(screen.getByRole('button', { name: 'Restaurar padrão' }));
+    await waitFor(() => {
+      expect(mockApi.deleteSongChartCustomization).toHaveBeenCalledWith('song-1');
     });
   });
 });

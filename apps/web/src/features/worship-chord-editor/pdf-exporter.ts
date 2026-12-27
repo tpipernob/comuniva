@@ -1,16 +1,20 @@
 import {
+  applyChartCustomization,
   computeEffectiveSemitones,
-  extractCompactChart,
-  extractPlainLyrics,
+  extractCompactFromCustomizedChart,
+  extractPlainLyricsFromCustomizedChart,
   parseChordPro,
+  serializeLineToChordAndLyricPair,
   stripTabBlocks,
   transposeChart,
   transposeMusicalKey,
   type AccidentalPreference,
+  type ChartCustomizationConfig,
   type ChordChartViewMode,
   type MusicalKey,
   type WorshipServiceChartsResponseDto,
 } from '@comuniva/shared';
+import { getHighlightStyle } from './chart-customization-styles';
 
 function sanitizeFilename(input: string): string {
   return (
@@ -36,9 +40,25 @@ export interface ExportSongChartPdfOptions {
   columns: 1 | 2;
   accidental: AccidentalPreference;
   showTabs: boolean;
+  customizationConfig?: ChartCustomizationConfig | null;
 }
 
 type JsPdfInstance = InstanceType<(typeof import('jspdf'))['jsPDF']>;
+
+function renderHighlightRect(
+  pdf: JsPdfInstance,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fillRgb: [number, number, number],
+  borderRgb: [number, number, number],
+): void {
+  pdf.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
+  pdf.rect(x - 1, y - 3.6, width + 1, height, 'F');
+  pdf.setFillColor(borderRgb[0], borderRgb[1], borderRgb[2]);
+  pdf.rect(x - 1, y - 3.6, 1.2, height, 'F');
+}
 
 function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOptions): void {
   const pageWidth = pdf.internal.pageSize.getWidth();
@@ -47,9 +67,9 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
   const effectiveKey = options.targetKey ?? options.originalKey;
   const semitones = computeEffectiveSemitones(options.originalKey, effectiveKey, options.capo);
   const parsed = parseChordPro(options.contentChordPro);
-  const processed = options.showTabs
-    ? transposeChart(parsed, semitones, options.accidental)
-    : stripTabBlocks(transposeChart(parsed, semitones, options.accidental));
+  const transposed = transposeChart(parsed, semitones, options.accidental);
+  const processed = options.showTabs ? transposed : stripTabBlocks(transposed);
+  const customized = applyChartCustomization(processed, options.customizationConfig ?? null);
 
   // Header
   pdf.setFont('helvetica', 'bold');
@@ -105,36 +125,120 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
   const currentX = () => margin + (colCount === 2 && colIndex === 1 ? colWidth + gutter : 0);
 
   if (options.viewMode === 'lyrics') {
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(10);
-    pdf.setTextColor(25, 30, 38);
-    const lyrics = extractPlainLyrics(processed) || 'Sem letra disponível.';
-    const wrapped = pdf.splitTextToSize(lyrics, colWidth) as string[];
-    for (const line of wrapped) {
-      advanceSpace(5);
-      pdf.text(line, currentX(), y);
-      y += 4.8;
+    const sections = extractPlainLyricsFromCustomizedChart(customized);
+    if (sections.length === 0) {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.setTextColor(25, 30, 38);
+      pdf.text('Sem letra disponível.', currentX(), y);
+      return;
+    }
+
+    for (const sec of sections) {
+      advanceSpace(10);
+      const secHl = getHighlightStyle(sec.highlight);
+      if (sec.section) {
+        if (secHl) {
+          renderHighlightRect(
+            pdf,
+            currentX(),
+            y,
+            colWidth,
+            5.2,
+            secHl.pdfFillRgb,
+            secHl.pdfBorderRgb,
+          );
+        }
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(9);
+        pdf.setTextColor(37, 99, 235);
+        pdf.text(`[${sec.section.toUpperCase()}]`, currentX() + (secHl ? 1.5 : 0), y);
+        y += 5.2;
+      }
+      if (sec.note) {
+        advanceSpace(5.5);
+        pdf.setFont('helvetica', 'italic');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(80, 88, 100);
+        pdf.text(sec.note, currentX() + (secHl ? 1.5 : 0), y);
+        y += 4.8;
+      }
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.setTextColor(25, 30, 38);
+      for (const line of sec.lines) {
+        const lineHl = getHighlightStyle(line.highlight) ?? secHl;
+        const wrapped = pdf.splitTextToSize(line.text, colWidth - (lineHl ? 2 : 0)) as string[];
+        for (const textPart of wrapped) {
+          advanceSpace(5);
+          if (lineHl) {
+            renderHighlightRect(
+              pdf,
+              currentX(),
+              y,
+              colWidth,
+              4.9,
+              lineHl.pdfFillRgb,
+              lineHl.pdfBorderRgb,
+            );
+          }
+          pdf.text(textPart, currentX() + (lineHl ? 1.5 : 0), y);
+          y += 4.8;
+        }
+      }
+      y += 3;
     }
     return;
   }
 
   if (options.viewMode === 'compact') {
-    const sections = extractCompactChart(processed);
+    const sections = extractCompactFromCustomizedChart(customized);
     for (const sec of sections) {
       advanceSpace(12);
+      const secHl = getHighlightStyle(sec.highlight);
       if (sec.section) {
+        if (secHl) {
+          renderHighlightRect(
+            pdf,
+            currentX(),
+            y,
+            colWidth,
+            5.2,
+            secHl.pdfFillRgb,
+            secHl.pdfBorderRgb,
+          );
+        }
         pdf.setFont('helvetica', 'bold');
         pdf.setFontSize(9);
         pdf.setTextColor(37, 99, 235);
-        pdf.text(`[${sec.section.toUpperCase()}]`, currentX(), y);
+        pdf.text(`[${sec.section.toUpperCase()}]`, currentX() + (secHl ? 1.5 : 0), y);
         y += 5;
+      }
+      if (sec.note) {
+        advanceSpace(5.5);
+        pdf.setFont('helvetica', 'italic');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(80, 88, 100);
+        pdf.text(sec.note, currentX() + (secHl ? 1.5 : 0), y);
+        y += 4.8;
       }
       pdf.setFont('courier', 'bold');
       pdf.setFontSize(10);
       pdf.setTextColor(20, 24, 31);
       for (const line of sec.chordLines) {
         advanceSpace(5);
-        pdf.text(line, currentX(), y);
+        if (secHl) {
+          renderHighlightRect(
+            pdf,
+            currentX(),
+            y,
+            colWidth,
+            4.9,
+            secHl.pdfFillRgb,
+            secHl.pdfBorderRgb,
+          );
+        }
+        pdf.text(line, currentX() + (secHl ? 1.5 : 0), y);
         y += 4.8;
       }
       y += 3;
@@ -143,76 +247,129 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
   }
 
   // Full chart mode
-  for (const line of processed.lines) {
-    if (line.type === 'empty') {
-      y += 3;
-      continue;
-    }
-    if (line.type === 'section') {
+  for (const section of customized.sections) {
+    if (section.hidden) continue;
+    const secHl = getHighlightStyle(section.highlight);
+    const padX = secHl ? 1.5 : 0;
+
+    if (section.label) {
       advanceSpace(10);
+      if (secHl) {
+        renderHighlightRect(
+          pdf,
+          currentX(),
+          y,
+          colWidth,
+          5.2,
+          secHl.pdfFillRgb,
+          secHl.pdfBorderRgb,
+        );
+      }
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(9);
       pdf.setTextColor(37, 99, 235);
-      pdf.text(`[${line.label.toUpperCase()}]`, currentX(), y);
+      pdf.text(`[${section.label.toUpperCase()}]`, currentX() + padX, y);
       y += 5;
-      continue;
     }
-    if (line.type === 'comment') {
-      advanceSpace(5);
+
+    if (section.note) {
+      advanceSpace(5.5);
+      if (secHl) {
+        renderHighlightRect(
+          pdf,
+          currentX(),
+          y,
+          colWidth,
+          4.8,
+          secHl.pdfFillRgb,
+          secHl.pdfBorderRgb,
+        );
+      }
       pdf.setFont('helvetica', 'italic');
       pdf.setFontSize(8.5);
-      pdf.setTextColor(100, 108, 120);
-      pdf.text(line.text, currentX(), y);
-      y += 4.5;
-      continue;
-    }
-    if (line.type === 'tab') {
-      advanceSpace(line.lines.length * 3.5 + 3);
-      pdf.setFont('courier', 'normal');
-      pdf.setFontSize(7.5);
       pdf.setTextColor(80, 88, 100);
-      for (const tabLine of line.lines) {
-        pdf.text(tabLine, currentX(), y);
-        y += 3.5;
-      }
-      y += 2;
-      continue;
+      pdf.text(section.note, currentX() + padX, y);
+      y += 4.8;
     }
-    if (line.type === 'lyric') {
-      let chordLine = '';
-      let lyricLine = '';
-      for (const token of line.tokens) {
-        if (token.chord) {
-          if (chordLine.length < lyricLine.length) {
-            chordLine += ' '.repeat(lyricLine.length - chordLine.length);
-          } else if (chordLine.length > 0 && !chordLine.endsWith(' ')) {
-            chordLine += ' ';
-            lyricLine += ' '.repeat(chordLine.length - lyricLine.length);
-          }
-          chordLine += token.chord;
-        }
-        lyricLine += token.lyrics;
-      }
 
-      const hasChords = chordLine.trim().length > 0;
-      advanceSpace(hasChords ? 9 : 5);
-      pdf.setFont('courier', 'bold');
-      pdf.setFontSize(8.5);
-      if (hasChords) {
-        pdf.setTextColor(29, 78, 216);
-        pdf.text(chordLine.trimEnd(), currentX(), y);
-        y += 3.8;
+    for (const item of section.lines) {
+      if (item.hidden) continue;
+      const line = item.line;
+      const lineHl = getHighlightStyle(item.highlight) ?? secHl;
+      const linePadX = lineHl ? 1.5 : 0;
+
+      if (line.type === 'empty') {
+        y += 3;
+        continue;
       }
-      if (lyricLine.trim().length > 0) {
-        pdf.setFont('courier', 'normal');
-        pdf.setFontSize(9);
-        pdf.setTextColor(20, 24, 31);
-        pdf.text(lyricLine.trimEnd(), currentX(), y);
+      if (line.type === 'comment') {
+        advanceSpace(5);
+        if (lineHl) {
+          renderHighlightRect(
+            pdf,
+            currentX(),
+            y,
+            colWidth,
+            4.5,
+            lineHl.pdfFillRgb,
+            lineHl.pdfBorderRgb,
+          );
+        }
+        pdf.setFont('helvetica', 'italic');
+        pdf.setFontSize(8.5);
+        pdf.setTextColor(100, 108, 120);
+        pdf.text(line.text, currentX() + linePadX, y);
         y += 4.5;
-      } else {
-        y += 1;
+        continue;
+      }
+      if (line.type === 'tab') {
+        advanceSpace(line.lines.length * 3.5 + 3);
+        pdf.setFont('courier', 'normal');
+        pdf.setFontSize(7.5);
+        pdf.setTextColor(80, 88, 100);
+        for (const tabLine of line.lines) {
+          pdf.text(tabLine, currentX() + linePadX, y);
+          y += 3.5;
+        }
+        y += 2;
+        continue;
+      }
+      if (line.type === 'lyric') {
+        const pair = serializeLineToChordAndLyricPair(line.tokens);
+        const blockHeight = pair.hasChords ? (pair.lyricLine.length > 0 ? 8.6 : 4.8) : 4.8;
+        advanceSpace(blockHeight + 0.5);
+
+        if (lineHl) {
+          renderHighlightRect(
+            pdf,
+            currentX(),
+            y,
+            colWidth,
+            blockHeight,
+            lineHl.pdfFillRgb,
+            lineHl.pdfBorderRgb,
+          );
+        }
+
+        if (pair.hasChords) {
+          pdf.setFont('courier', 'bold');
+          pdf.setFontSize(8.5);
+          pdf.setTextColor(29, 78, 216);
+          pdf.text(pair.chordLine, currentX() + linePadX, y);
+          y += 3.8;
+        }
+        if (pair.lyricLine.trim().length > 0) {
+          pdf.setFont('courier', 'normal');
+          pdf.setFontSize(9);
+          pdf.setTextColor(20, 24, 31);
+          pdf.text(pair.lyricLine, currentX() + linePadX, y);
+          y += 4.5;
+        } else {
+          y += 1;
+        }
       }
     }
+    y += 2;
   }
 }
 
@@ -233,6 +390,7 @@ export interface ExportServiceChartsPdfOptions {
   columns: 1 | 2;
   accidental: AccidentalPreference;
   showTabs: boolean;
+  includeCustomizations?: boolean;
 }
 
 export async function exportServiceChartsPdf(
@@ -293,6 +451,9 @@ export async function exportServiceChartsPdf(
       columns: options.columns,
       accidental: options.accidental,
       showTabs: options.showTabs,
+      customizationConfig: options.includeCustomizations
+        ? (item.customization?.config ?? null)
+        : null,
     });
   }
 

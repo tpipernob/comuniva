@@ -1,68 +1,62 @@
-# Todo: Criador e Editor de Cifras Próprio (`worship-chord-editor`) — V1
+# Todo: Personalizações Pessoais de Cifra e Modo Palco (`worship-chord-editor`)
 
-Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-chord-editor.md](../spec/SPEC-worship-chord-editor.md)
+Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-chord-stage-customizations.md](../spec/SPEC-worship-chord-stage-customizations.md)
 
 ---
 
 ## Phase 1: Fundação Compartilhada & Banco de Dados
 
-### Task 1: Motor de cifras e contratos compartilhados (`@comuniva/shared`)
+### Task 1: Motor de ancoragem/aplicação e schemas Zod de personalização (`@comuniva/shared`)
 
-**Description:** Instalar `chord-symbol` (MIT) em `packages/shared`, criar o motor puro de parsing/AST/serializer/transposição (`worship-chord-engine.ts`) com adaptador nativo para notação brasileira, criar os schemas Zod e DTOs (`worship-chord-editor.ts`), adicionar `hasChordChart`/`chartOriginalKey` aditivamente em `worship-repertoire.ts`, registrar os novos entrypoints em `tsup.config.ts` e reexportá-los em `src/index.ts`.
+**Description:** Estender `packages/shared/src/worship-chord-engine.ts` com `buildSectionedChart(doc)` e `applyChartCustomization(doc, config)` (chaves estáveis `sectionKey` e `lineKey` invariantes a transposição e capotraste, ordenação com anexação de novas seções e contagem de órfãos) e estender `packages/shared/src/worship-chord-editor.ts` com os schemas Zod e DTOs de personalização (incluindo campo aditivo `customization` nas respostas de música e culto). Cobrir todos os cenários com testes unitários Vitest.
 
 **Acceptance criteria:**
 
-- [ ] `chord-symbol` (MIT) adicionado em `packages/shared/package.json`; nenhuma dependência GPL/AGPL.
-- [ ] Round-trip `ChordPro ↔ Acordes acima da letra` preserva acordes, seções e blocos `{start_of_tab}...{end_of_tab}`.
-- [ ] Reconhecimento e transposição funcionam para notação brasileira (`7M`, `7+`, `4`, `9`, `m7(b5)`, `°`, `dim`, `aug`, baixos `/F#`), preferência `#`/`b` e cálculo de Capo.
-- [ ] Projeções puras `compact` (mapa de acordes sem letra) e `lyrics` (texto limpo sem acordes/tablaturas) implementadas e testadas.
-- [ ] `WorshipSongDto` e `WorshipServiceRepertoireItemDto` expõem `hasChordChart: boolean` e `chartOriginalKey: string | null`.
-- [ ] `packages/shared/tsup.config.ts` inclui `src/worship-chord-editor.ts` e `src/worship-chord-engine.ts` preservando `bundle: false`.
+- [x] `buildSectionedChart(doc)` gera `sectionKey` (`${normalizeAnchorText(label) || '__intro__'}#${occurrence}`) e `lineKey` (texto da letra sem acordes, `__inst__`, `__comment__`, `__tab__` + ocorrência) de forma determinística e invariante a transposição/capotraste.
+- [x] `applyChartCustomization(doc, config)` aplica `sectionOrder` (anexando novas seções ao final), ocultamento de seções e linhas, cores (`amber`, `emerald`, `sky`, `rose`), anotações e reporta `orphanedSectionKeys` / `orphanedLineCount`.
+- [x] Schemas Zod validam limites: `note <= 160` caracteres, `max 100` seções em `sectionOrder`/`sections`, `max 100` linhas por seção.
+- [x] `WorshipSongChartDetailResponseSchema` e `WorshipServiceChartItemDtoSchema` incluem `customization` opcional/aditivo com `.default(null)`.
 
 **Verification:**
 
-- [ ] Tests pass: `pnpm --filter @comuniva/shared test`
-- [ ] Build succeeds: `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared typecheck`
-- [ ] Lint clean: `pnpm --filter @comuniva/shared lint`
+- [x] Tests pass: `pnpm --filter @comuniva/shared test`
+- [x] Build succeeds: `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared typecheck`
+- [x] Lint clean: `pnpm --filter @comuniva/shared lint`
 
 **Dependencies:** None
 
 **Files likely touched:**
 
-- `packages/shared/package.json`
-- `packages/shared/tsup.config.ts`
-- `packages/shared/src/index.ts`
-- `packages/shared/src/worship-repertoire.ts`
-- `packages/shared/src/worship-chord-editor.ts`
 - `packages/shared/src/worship-chord-engine.ts`
-- `packages/shared/src/worship-chord-editor.spec.ts`
 - `packages/shared/src/worship-chord-engine.spec.ts`
+- `packages/shared/src/worship-chord-editor.ts`
+- `packages/shared/src/worship-chord-editor.spec.ts`
 
-**Estimated scope:** Medium (arquivos isolados no mesmo pacote `@comuniva/shared`)
+**Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 2: Schema Prisma e migration aditiva com RLS e `CHECK` constraints
+### Task 2: Modelo Prisma `WorshipSongChartCustomization` e migration SQL com RLS
 
-**Description:** Adicionar os modelos `WorshipSongChart` (`worship_song_charts`) e `WorshipSongChartRevision` (`worship_song_chart_revisions`) e suas relações inversas (`Church`, `WorshipSong`, `User`) em `apps/api/prisma/schema.prisma`. Criar a migration SQL aditiva `add_worship_chord_editor_module` com `CHECK` constraints (`original_key`, `bpm 30..300`, `capo 0..12`, `time_signature`, `source_url`, `version >= 1`), índices e `ENABLE ROW LEVEL SECURITY` nas 2 tabelas sem políticas permissivas para `anon`/`authenticated`.
+**Description:** Adicionar o modelo `WorshipSongChartCustomization` (`worship_song_chart_customizations`) e relações inversas (`Church`, `WorshipSong`, `User`) em `apps/api/prisma/schema.prisma`. Criar a migration SQL aditiva com `UNIQUE(church_id, song_id, user_id)`, índices, FKs (`ON DELETE RESTRICT` em `church_id`, `ON DELETE CASCADE` em `song_id` e `user_id`), `CHECK` constraints (`base_chart_version >= 1`, `jsonb_typeof("config") = 'object'`) e `ENABLE ROW LEVEL SECURITY` sem políticas permissivas para `anon`/`authenticated`.
 
 **Acceptance criteria:**
 
-- [ ] Modelos `WorshipSongChart` (`1:1` via `songId @unique`) e `WorshipSongChartRevision` (`@@unique([chartId, version])`) criados com `churchId` explícito e FKs corretas.
-- [ ] Migration SQL contém `CHECK` constraints, índices e `ENABLE ROW LEVEL SECURITY` nas 2 tabelas novas.
-- [ ] `prisma generate` gera o cliente sem erros.
+- [x] Modelo `WorshipSongChartCustomization` criado com `@@unique([churchId, songId, userId])` e índices adequados.
+- [x] Migration SQL inclui `CHECK` constraints e `ENABLE ROW LEVEL SECURITY` em `public.worship_song_chart_customizations`.
+- [x] `prisma:generate` conclui sem erros.
 
 **Verification:**
 
-- [ ] Generate succeeds: `pnpm --filter @comuniva/api prisma:generate`
-- [ ] Manual check: revisar SQL da migration para confirmar RLS, FKs (`ON DELETE RESTRICT/CASCADE/SET NULL`) e `CHECK` constraints.
+- [x] Generate succeeds: `pnpm --filter @comuniva/api prisma:generate`
+- [x] Manual check: revisar SQL da migration para confirmar RLS, FKs e `CHECK` constraints.
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
 
 - `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/<timestamp>_add_worship_chord_editor_module/migration.sql`
+- `apps/api/prisma/migrations/<timestamp>_add_worship_song_chart_customizations/migration.sql`
 
 **Estimated scope:** Small (2 files)
 
@@ -70,96 +64,61 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ### Checkpoint 1: Fundação
 
-- [ ] `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/shared typecheck` passam
-- [ ] `pnpm --filter @comuniva/api prisma:generate` conclui sem erros
-- [ ] Schema e migration revisados (RLS + `CHECK` constraints)
+- [x] `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/shared typecheck && pnpm --filter @comuniva/shared lint` passam
+- [x] `pnpm --filter @comuniva/api prisma:generate` conclui sem erros
+- [x] Migration SQL revisada com RLS e `CHECK` constraints
 
 ---
 
 ## Phase 2: Backend API (`apps/api`)
 
-### Task 3: Proteção SSRF e importador de URL com `cheerio`
+### Task 3: Endpoints `PUT`/`DELETE /songs/:songId/customization` e projeção aditiva
 
-**Description:** Instalar `cheerio` (MIT) em `apps/api`, implementar `ssrf-guard.ts` (validação de protocolo `http`/`https`, resolução DNS bloqueando loopback, RFC1918, link-local, IPv6 privado e metadata, máximo 3 redirects revalidados, timeout 8s e corpo máximo 1 MB) e `url-importer.service.ts` (extrator dedicado para Cifra Club + fallback genérico `<pre>` convertendo via motor de `@comuniva/shared` e retornando rascunho editável com `warnings[]`).
-
-**Acceptance criteria:**
-
-- [ ] `cheerio` (MIT) adicionado em `apps/api/package.json`.
-- [ ] `ssrf-guard.ts` bloqueia `file://`, `localhost`, `127.0.0.1`, `10.0.0.1`, `172.16.0.1`, `192.168.1.1`, `169.254.169.254`, `::1`, `fc00::1` e redirects para IPs privados.
-- [ ] `url-importer.service.ts` extrai título, artista, tom, capo e cifra de fixture HTML estilo Cifra Club e faz fallback para `<pre>` genérico.
-- [ ] Timeout, corpo `> 1 MB` e respostas `403`/WAF retornam erro/aviso amigável em `pt-BR` recomendando o Colar Inteligente.
-
-**Verification:**
-
-- [ ] Tests pass: `pnpm --filter @comuniva/api test -- ssrf-guard url-importer`
-- [ ] Typecheck clean: `pnpm --filter @comuniva/api typecheck`
-
-**Dependencies:** Task 1
-
-**Files likely touched:**
-
-- `apps/api/package.json`
-- `apps/api/src/modules/worship-chord-editor/ssrf-guard.ts`
-- `apps/api/src/modules/worship-chord-editor/ssrf-guard.spec.ts`
-- `apps/api/src/modules/worship-chord-editor/url-importer.service.ts`
-- `apps/api/src/modules/worship-chord-editor/url-importer.service.spec.ts`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Task 4: Módulo `WorshipChordEditorModule` e projeção em `worship-repertoire`
-
-**Description:** Criar `worship-chord-editor.module.ts`, `worship-chord-editor.service.ts` e `worship-chord-editor.controller.ts` com os 6 endpoints sob `/api/v1/worship-charts` (`GET/PUT /songs/:songId`, `GET /songs/:songId/revisions`, `POST /songs/:songId/revisions/:revisionId/restore`, `GET /services/:serviceId`, `POST /import-url`), registrá-lo em `AppModule` e atualizar levemente `worship-repertoire.service.ts` (apenas `select` na relação Prisma `chordChart`, sem dependência de módulo) para expor `hasChordChart` e `chartOriginalKey`.
+**Description:** Implementar no `WorshipChordEditorService` e `WorshipChordEditorController` os endpoints `PUT /api/v1/worship-charts/songs/:songId/customization` (`200 OK`, upsert gravando `baseChartVersion = chart.version`) e `DELETE /api/v1/worship-charts/songs/:songId/customization` (`204 No Content`, idempotente). Atualizar `getSongChart` e `getServiceCharts` (1 única query `findMany` em lote) para retornar `customization` do `actor.userId` com `isOutdated = baseChartVersion < chart.version`. Cobrir com testes unitários de serviço e controller.
 
 **Acceptance criteria:**
 
-- [ ] `LEADER`, `MINISTER` e `MEMBER` ativos do louvor podem visualizar, salvar, importar e restaurar cifras; fora do louvor recebe `403 FORBIDDEN`.
-- [ ] `GET /worship-charts/services/:serviceId` retorna metadados do culto + todas as cifras em 1 único round-trip e bloqueia `COLLECTING` para não-gerentes (`403`).
-- [ ] Trava otimista: `expectedVersion` divergente retorna `409 CONFLICT` com `currentVersion`, `updatedAt` e `updatedByName`.
-- [ ] Salvamento e restauração gravam nova revisão e podam excedentes mantendo exatamente as **10 revisões mais recentes** na mesma `$transaction`.
-- [ ] Sincronização assistida atualiza `song.lyrics` / `song.defaultKey` somente quando `syncLyrics` / `syncDefaultKey` forem enviados como `true`.
-- [ ] `worship-repertoire` expõe `hasChordChart` e `chartOriginalKey` sem importar `WorshipChordEditorModule`.
+- [x] `userId` é sempre extraído de `actor.userId` e `churchId` está presente em todas as queries/gravações.
+- [x] `PUT` retorna `404` se a música ou cifra não existir na igreja; `403` para quem não é membro ativo do louvor.
+- [x] `DELETE` é idempotente e retorna `204 No Content` mesmo se não houver personalização salva.
+- [x] `getServiceCharts` carrega todas as personalizações do culto em **1 única query** e calcula `isOutdated` corretamente.
+- [x] Nenhuma rota altera `worship_song_charts`.
 
 **Verification:**
 
-- [ ] Tests pass: `pnpm --filter @comuniva/api test -- worship-chord-editor worship-repertoire`
-- [ ] Build & typecheck: `pnpm --filter @comuniva/api build && pnpm --filter @comuniva/api typecheck`
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- worship-chord-editor`
+- [x] Build & typecheck: `pnpm --filter @comuniva/api build && pnpm --filter @comuniva/api typecheck`
+- [x] Lint clean: `pnpm --filter @comuniva/api lint`
 
-**Dependencies:** Task 1, Task 2, Task 3
+**Dependencies:** Task 1, Task 2
 
 **Files likely touched:**
 
-- `apps/api/src/app.module.ts`
-- `apps/api/src/modules/worship-chord-editor/worship-chord-editor.module.ts`
 - `apps/api/src/modules/worship-chord-editor/worship-chord-editor.service.ts`
 - `apps/api/src/modules/worship-chord-editor/worship-chord-editor.controller.ts`
 - `apps/api/src/modules/worship-chord-editor/worship-chord-editor.service.spec.ts`
 - `apps/api/src/modules/worship-chord-editor/worship-chord-editor.controller.spec.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.ts`
-- `apps/api/src/modules/worship-repertoire/worship-repertoire.service.spec.ts`
 
-**Estimated scope:** Medium (backend do módulo + projeção mínima em `worship-repertoire`)
+**Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 5: Testes E2E de `worship-chord-editor`
+### Task 4: Testes E2E das personalizações de cifra e Modo Palco
 
-**Description:** Criar `apps/api/test/worship-chord-editor.e2e-spec.ts` cobrindo toda a matriz de RBAC, concorrência, poda de 10 revisões, restauração, sync assistida, visibilidade `COLLECTING` vs `PUBLISHED`, SSRF e isolamento multi-igreja (`churchA` vs `churchB`). Atualizar `InMemoryPrismaService` se necessário para suportar os 2 novos modelos.
+**Description:** Estender `apps/api/test/worship-chord-editor.e2e-spec.ts` (incluindo suporte em memória a `worshipSongChartCustomization`) para validar criação/atualização/remoção, isolamento estrito entre usuários da mesma igreja (músico A vs músico B), isolamento multi-igreja (`404`), bloqueio fora do louvor (`403`), cálculo de `isOutdated` após nova versão da cifra oficial e retorno em lote em `GET /services/:serviceId`.
 
 **Acceptance criteria:**
 
-- [ ] RBAC validado para `LEADER`, `MINISTER`, `MEMBER` e usuário fora do louvor (`403`).
-- [ ] Fluxo completo: criar → atualizar (até 12x validando poda em 10 revisões) → conflito `409` → restaurar revisão criando nova `version`.
-- [ ] Culto em `COLLECTING` retorna `403` para não-gerentes e `200` após `PUBLISHED`.
-- [ ] `POST /worship-charts/import-url` rejeita URLs privadas/SSRF.
-- [ ] Isolamento multi-igreja retorna `404` sem vazamento.
+- [x] Músico A não visualiza nem modifica a personalização do músico B na mesma igreja.
+- [x] `PUT` após edição da cifra oficial atualiza `baseChartVersion` e zera `isOutdated` para `false`.
+- [x] `DELETE` idempotente remove apenas o registro do usuário autenticado.
+- [x] `GET /services/:serviceId` retorna as personalizações corretas do músico logado por item.
 
 **Verification:**
 
-- [ ] E2E passes: `pnpm --filter @comuniva/api test:e2e -- worship-chord-editor`
+- [x] E2E passes: `pnpm --filter @comuniva/api test:e2e -- worship-chord-editor`
 
-**Dependencies:** Task 4
+**Dependencies:** Task 3
 
 **Files likely touched:**
 
@@ -171,188 +130,129 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ### Checkpoint 2: Backend
 
-- [ ] `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:e2e && pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint` passam
+- [x] `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:e2e && pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint` passam
 
 ---
 
-## Phase 3: Frontend — Visualização, Editor Híbrido & Importação (`apps/web`)
+## Phase 3: Frontend — Visualização, Modo Palco & PDF (`apps/web`)
 
-### Task 6: Cliente API, hooks, preferências `localStorage` e Colar Inteligente
+### Task 5: Cliente API, hooks, estilos de destaque e modo **Personalizar** no `ChartViewer`
 
-**Description:** Implementar a camada de dados (`worship-chord-editor-api.ts` e `worship-chord-editor-hooks.ts`), persistência de preferências pessoais de leitura (`preferences.ts` em `localStorage`) e parser de clipboard (`clipboard-importer.ts`) lendo `text/html` (`<b>`/`<pre>` do Cifra Club) com fallback heurístico para `text/plain` e testes unitários.
+**Description:** Adicionar `upsertSongChartCustomization` e `deleteSongChartCustomization` em `worship-chord-editor-api.ts` e os respectivos hooks TanStack Query em `worship-chord-editor-hooks.ts` (com invalidação segmentada). Criar `chart-customization-styles.ts` com a paleta de 4 cores (`amber`, `emerald`, `sky`, `rose`) de alto contraste para claro, palco escuro e PDF. Evoluir `chart-viewer.tsx` para suportar `customizationConfig`, `isCustomizing`, ocultamento completo fora do modo Personalizar, exibição esmaecida com botão **Mostrar** dentro do modo, controles **Subir/Descer**, cor de destaque, anotação por seção, ações por linha e barra **Salvar / Cancelar / Restaurar padrão**.
 
 **Acceptance criteria:**
 
-- [ ] API client tipado usando schemas `@comuniva/shared` e hooks TanStack Query com invalidações segmentadas.
-- [ ] `preferences.ts` salva e carrega fonte, colunas (`1`/`2`), tema palco, exibir tablaturas e preferência `#`/`b` com fallback seguro quando `localStorage` não está disponível.
-- [ ] `clipboard-importer.ts` extrai acordes de tags `<b>` em `<pre>` sem confundir artigos `"A"`/`"E"` da letra com acordes e faz fallback limpo para `text/plain`.
+- [x] Hooks atualizam/invalidam o cache de música e cultos corretamente após `PUT` e `DELETE`.
+- [x] Fora do modo **Personalizar**, seções e linhas ocultas somem completamente e nenhum controle de edição é renderizado sobre a cifra.
+- [x] Dentro do modo **Personalizar**, trechos ocultos aparecem esmaecidos com **Mostrar**, e todas as 5 ações (ocultar seção, cor, anotação, reordenar Subir/Descer, ocultar/destacar linha) funcionam via toque e teclado.
+- [x] Cores `amber`, `emerald`, `sky` e `rose` têm contraste legível tanto em modo claro quanto no tema escuro do Modo Palco.
 
 **Verification:**
 
-- [ ] Tests pass: `pnpm --filter @comuniva/web test -- clipboard-importer`
-- [ ] Typecheck clean: `pnpm --filter @comuniva/web typecheck`
+- [x] Typecheck & lint: `pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
 
-**Dependencies:** Task 1, Task 4
+**Dependencies:** Task 1, Task 3
 
 **Files likely touched:**
 
 - `apps/web/src/features/worship-chord-editor/worship-chord-editor-api.ts`
 - `apps/web/src/features/worship-chord-editor/worship-chord-editor-hooks.ts`
-- `apps/web/src/features/worship-chord-editor/preferences.ts`
-- `apps/web/src/features/worship-chord-editor/clipboard-importer.ts`
-- `apps/web/src/features/worship-chord-editor/clipboard-importer.spec.ts`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Task 7: Visualizador multimodo (`ChartViewer`), rota lazy e atalhos no Repertório
-
-**Description:** Construir `chart-viewer.tsx` (modos `Cifra completa` 1/2 colunas, `Compacto / Mapa de acordes` e `Somente letra`, controles de tom `-1`/`+1`, seletor direto, `#`/`b`, Capo, fonte `A-`/`A+` e toggle de tablaturas) e `song-chart-page.tsx` (visualização full-screen com empty state). Registrar as rotas lazy em `App.tsx` e adicionar atalhos **"Ver cifra"** / **"Criar cifra"** e **"Cifras do culto / Modo Palco"** em `worship-repertoire-page.tsx`.
-
-**Acceptance criteria:**
-
-- [ ] Rotas `/worship/repertoire/songs/:songId/chart` e `/worship/repertoire/services/:serviceId/charts` configuradas com `React.lazy` em `App.tsx`.
-- [ ] `ChartViewer` alterna instantaneamente entre `full` (1/2 col), `compact` e `lyrics`, transpondo acordes brasileiros e respeitando `#`/`b`, Capo e tablaturas.
-- [ ] Cards do catálogo em `worship-repertoire-page.tsx` mostram "Ver cifra" ou "Criar cifra"; itens do culto passam `?key=<musicalKey>` ao abrir a cifra.
-- [ ] Preferências de leitura aplicadas e persistidas em `localStorage`.
-
-**Verification:**
-
-- [ ] Typecheck & lint: `pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint`
-
-**Dependencies:** Task 6
-
-**Files likely touched:**
-
-- `apps/web/src/App.tsx`
-- `apps/web/src/features/worship-repertoire/worship-repertoire-page.tsx`
+- `apps/web/src/features/worship-chord-editor/chart-customization-styles.ts`
 - `apps/web/src/features/worship-chord-editor/chart-viewer.tsx`
-- `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
 
 **Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 8: Editor híbrido, modal de importação, histórico e testes RTL
+### Task 6: Integração em `SongChartPage`, `ServiceChartsPage`, `StageModeView` e testes RTL
 
-**Description:** Implementar `chart-editor.tsx` (alternância **Acordes acima da letra ↔ ChordPro**, toolbar de seções/transposição/remover tablaturas, metadados, preview ao vivo, diálogo de sync assistida de `lyrics`/`defaultKey` e aviso claro de conflito `409`), `chart-import-modal.tsx` (URL com pré-preenchimento de `chordChartUrl`, Colar Inteligente, upload `.cho`/`.pro`/`.txt`), `chart-revisions-sheet.tsx` (10 revisões + restaurar em 1 clique), integrá-los em `song-chart-page.tsx` e cobrir os fluxos com testes RTL.
+**Description:** Integrar o modo **Personalizar** (desligado por padrão), o alternador **"Minha versão / Original"** e o aviso discreto de cifra atualizada (`isOutdated === true`, com ações **Revisar**, **Manter assim** e **Restaurar padrão**) em `song-chart-page.tsx`, `service-charts-page.tsx` e `stage-mode-view.tsx`. No `StageModeView`, pausar auto-scroll automaticamente ao ativar **Personalizar** e sair do modo ao trocar de música. Cobrir os principais fluxos com testes RTL.
 
 **Acceptance criteria:**
 
-- [ ] Alternância Cifra Club ↔ ChordPro mantém conteúdo sincronizado e atualiza preview ao vivo.
-- [ ] Importação (URL, Colar Inteligente, arquivo) sempre carrega como rascunho editável antes de salvar.
-- [ ] Sync assistida pré-marca quando `lyrics`/`defaultKey` estão vazios e pede confirmação antes de sobrescrever quando já preenchidos.
-- [ ] Conflito `409` exibe mensagem clara com opção de recarregar a versão atual.
-- [ ] Histórico lista revisões e permite restaurar qualquer uma em 1 clique.
+- [x] Botão **Personalizar** começa desligado por padrão em todas as telas.
+- [x] No `StageModeView`, entrar em **Personalizar** pausa o auto-scroll e trocar de música desativa o modo.
+- [x] Alternador **"Minha versão / Original"** aparece quando há personalização ativa e alterna corretamente a exibição.
+- [x] Aviso discreto para `isOutdated` exibe **Revisar**, **Manter assim** (`PUT`) e **Restaurar padrão** (`DELETE`).
+- [x] Testes RTL validam visibilidade oculta fora/dentro do modo, alternador, aviso `isOutdated` e comportamento de auto-scroll no Modo Palco.
 
 **Verification:**
 
-- [ ] Tests pass: `pnpm --filter @comuniva/web test -- song-chart-page`
-- [ ] Typecheck clean: `pnpm --filter @comuniva/web typecheck`
+- [x] Tests pass: `pnpm --filter @comuniva/web test -- song-chart-page service-charts-page`
+- [x] Typecheck clean: `pnpm --filter @comuniva/web typecheck`
 
-**Dependencies:** Task 7
+**Dependencies:** Task 5
 
 **Files likely touched:**
 
-- `apps/web/src/features/worship-chord-editor/chart-editor.tsx`
-- `apps/web/src/features/worship-chord-editor/chart-import-modal.tsx`
-- `apps/web/src/features/worship-chord-editor/chart-revisions-sheet.tsx`
 - `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
+- `apps/web/src/features/worship-chord-editor/service-charts-page.tsx`
+- `apps/web/src/features/worship-chord-editor/stage-mode-view.tsx`
 - `apps/web/src/features/worship-chord-editor/song-chart-page.spec.tsx`
+- `apps/web/src/features/worship-chord-editor/service-charts-page.spec.tsx`
 
 **Estimated scope:** Medium (5 files)
 
 ---
 
-### Checkpoint 3: Editor & Visualizador de Música
+### Task 7: Exportação PDF personalizada com opção de inclusão
 
-- [ ] `pnpm --filter @comuniva/web test -- worship-chord-editor` passa
-- [ ] Criação, edição híbrida, importação, visualização multimodo, sync assistida e restauração de revisões funcionando
-
----
-
-## Phase 4: Modo Palco, Caderno do Culto & Exportação PDF (`apps/web`)
-
-### Task 9: Página de cifras do culto e Modo Palco (`StageModeView`)
-
-**Description:** Implementar `service-charts-page.tsx` (consumindo `GET /worship-charts/services/:serviceId` em 1 único round-trip, com índice clicável e cada música já transposta automaticamente para seu `musicalKey` do culto) e `stage-mode-view.tsx` (tela cheia, fundo escuro/alto contraste, fonte grande, auto-scroll Play/Pause + slider de velocidade, navegação anterior/próxima via botões, swipe horizontal e setas do teclado, indicador `X / N`). Cobrir com testes RTL.
+**Description:** Estender `pdf-exporter.ts` para aceitar `customizationConfig` opcional em `exportSongChartPdf` e por item em `exportServiceChartsPdf`, aplicando ordenação, ocultamento de seções e linhas, cores de destaque (bordas/fundos suaves adequados à impressão) e anotações de seção quando habilitado. Adicionar a opção **"Incluir minhas personalizações no PDF"** em `song-chart-page.tsx` e `service-charts-page.tsx` e cobrir com testes unitários em `pdf-exporter.spec.ts`.
 
 **Acceptance criteria:**
 
-- [ ] Músicas do culto abrem automaticamente transpostas para o `musicalKey` definido no repertório do culto.
-- [ ] Modo Palco oferece auto-scroll com controle de velocidade e navegação por botões, swipe e teclado (`ArrowLeft`/`ArrowRight`/`Escape`).
-- [ ] Funciona em viewport mobile (`390px+`) e desktop/tablet.
+- [x] `pdf-exporter.ts` mantém `await import('jspdf')` dinâmico (0 impacto no bundle inicial).
+- [x] Quando `includeCustomizations` está ativo, seções/linhas ocultas não são impressas, a ordem personalizada é respeitada e destaques/anotações aparecem no PDF.
+- [x] Quando desativado, o PDF imprime fielmente a cifra original da igreja.
+- [x] Checkbox/toggle **"Incluir minhas personalizações no PDF"** disponível quando houver personalização ativa na música ou em itens do culto.
 
 **Verification:**
 
-- [ ] Tests pass: `pnpm --filter @comuniva/web test -- service-charts-page`
-- [ ] Typecheck clean: `pnpm --filter @comuniva/web typecheck`
+- [x] Tests pass: `pnpm --filter @comuniva/web test -- pdf-exporter`
+- [x] Bundle budget: `pnpm --filter @comuniva/web build && pnpm perf:budget`
 
-**Dependencies:** Task 7
-
-**Files likely touched:**
-
-- `apps/web/src/features/worship-chord-editor/stage-mode-view.tsx`
-- `apps/web/src/features/worship-chord-editor/service-charts-page.tsx`
-- `apps/web/src/features/worship-chord-editor/service-charts-page.spec.tsx`
-
-**Estimated scope:** Medium (3 files)
-
----
-
-### Task 10: Exportação PDF lazy-loaded (`jspdf` dinâmico)
-
-**Description:** Instalar `jspdf` (MIT) em `apps/web` e criar `pdf-exporter.ts` carregando a biblioteca exclusivamente via dynamic `import('jspdf')` ao acionar o download. Suportar exportação de **1 música** (respeitando tom transposto, Capo, modo `full`/`compact`/`lyrics`, `1`/`2` colunas e toggle de tablaturas) e **caderno completo do culto** (capa/índice com culto, data, horário, ministros e músicas com seus tons + 1 música por início de página). Conectar os botões em `song-chart-page.tsx` e `service-charts-page.tsx`.
-
-**Acceptance criteria:**
-
-- [ ] `jspdf` (MIT) adicionado em `apps/web/package.json` e importado **apenas** via `await import('jspdf')`.
-- [ ] Botão "Baixar PDF" funciona em `SongChartPage` (música individual) e `ServiceChartsPage` (caderno completo do culto).
-- [ ] Testes unitários verificam geração de PDF sem erros para 1 música e caderno do culto (1 e 2 colunas).
-- [ ] `pnpm perf:budget` confirma bundle inicial `≤ 200.00 kB gzip`.
-
-**Verification:**
-
-- [ ] Tests pass: `pnpm --filter @comuniva/web test -- pdf-exporter`
-- [ ] Bundle budget: `pnpm --filter @comuniva/web build && pnpm perf:budget`
-
-**Dependencies:** Task 7, Task 9
+**Dependencies:** Task 5, Task 6
 
 **Files likely touched:**
 
-- `apps/web/package.json`
 - `apps/web/src/features/worship-chord-editor/pdf-exporter.ts`
 - `apps/web/src/features/worship-chord-editor/pdf-exporter.spec.ts`
 - `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
 - `apps/web/src/features/worship-chord-editor/service-charts-page.tsx`
 
-**Estimated scope:** Medium (5 files)
+**Estimated scope:** Medium (4 files)
 
 ---
 
-## Phase 5: Verificação Final Integrada
+### Checkpoint 3: Frontend & Performance
 
-### Task 11: Verificação completa e fechamento da spec
+- [x] `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint` passam
+- [x] `pnpm --filter @comuniva/web build && pnpm perf:budget` confirmam bundle inicial `≤ 200.00 kB gzip`
 
-**Description:** Executar toda a suíte de qualidade do monorepo, conferir cobertura do módulo `worship-chord-editor`, orçamento de bundle, formatação Prettier e atualizar os checkboxes de `spec/SPEC-worship-chord-editor.md` após validação completa.
+---
+
+## Phase 4: Verificação Final Integrada & Fechamento
+
+### Task 8: Verificação completa do monorepo e atualização das specs
+
+**Description:** Executar toda a suíte de qualidade (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm perf:budget` e `prettier --check`), marcar os critérios de sucesso em `spec/SPEC-worship-chord-stage-customizations.md` (`Status: implemented`) e consolidar a mudança em `spec/SPEC-worship-chord-editor.md`.
 
 **Acceptance criteria:**
 
-- [ ] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm perf:budget` e `pnpm exec prettier --check` nos arquivos alterados passam com código `0`.
-- [ ] `docs/backlog.md` permanece inalterado (mudança local pré-existente).
-- [ ] Status e Success Criteria atualizados em `spec/SPEC-worship-chord-editor.md`.
+- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e` e `pnpm perf:budget` passam com código `0`.
+- [x] Prettier limpo nos arquivos modificados/criados.
+- [x] `SPEC-worship-chord-stage-customizations.md` marcado como `implemented` e resumo consolidado em `SPEC-worship-chord-editor.md`.
 
 **Verification:**
 
-- [ ] `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e && pnpm perf:budget`
+- [x] `pnpm build && pnpm lint && pnpm typecheck && pnpm test && pnpm --filter @comuniva/api test:e2e && pnpm perf:budget`
 
-**Dependencies:** Task 1–10
+**Dependencies:** Task 1–7
 
 **Files likely touched:**
 
+- `spec/SPEC-worship-chord-stage-customizations.md`
 - `spec/SPEC-worship-chord-editor.md`
-- `spec/capability-map.md`
 - `tasks/plan.md`
 - `tasks/todo.md`
 
@@ -362,6 +262,6 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ### Checkpoint 4: Pronto para entrega
 
-- [ ] Todos os critérios de sucesso atendidos
-- [ ] Bundle inicial dentro do budget (`≤ 200.00 kB gzip`)
-- [ ] Pronto para revisão humana e commit/PR na branch `feat/worship-chord-editor`
+- [x] Todos os critérios de sucesso atendidos
+- [x] Bundle inicial dentro do budget (`≤ 200.00 kB gzip`)
+- [x] Pronto para revisão humana e commit/PR na branch `feat/worship-chord-stage-customizations`

@@ -1,6 +1,23 @@
-import type { AccidentalPreference, ChordChartViewMode, MusicalKey } from '@comuniva/shared';
-import { ChevronLeft, ChevronRight, Minus, Pause, Play, Plus, X } from 'lucide-react';
+import {
+  hasActiveChartCustomization,
+  type AccidentalPreference,
+  type ChartCustomizationConfig,
+  type ChordChartViewMode,
+  type MusicalKey,
+  type WorshipSongChartCustomizationDto,
+} from '@comuniva/shared';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Pause,
+  Play,
+  Plus,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { cn } from '@/lib/cn';
 import { ChartViewer } from './chart-viewer';
 
 export interface StageModeItem {
@@ -11,6 +28,7 @@ export interface StageModeItem {
   originalKey: MusicalKey | null;
   targetKey: MusicalKey | null;
   capo: number;
+  customization?: WorshipSongChartCustomizationDto | null;
 }
 
 export interface StageModeViewProps {
@@ -24,6 +42,9 @@ export interface StageModeViewProps {
   autoScrollSpeed: number;
   onFontSizeChange: (size: number) => void;
   onAutoScrollSpeedChange: (speed: number) => void;
+  onSaveCustomization?: (songId: string, config: ChartCustomizationConfig) => Promise<void>;
+  onResetCustomization?: (songId: string) => Promise<void>;
+  isSavingCustomization?: boolean;
   onClose: () => void;
 }
 
@@ -38,22 +59,45 @@ export function StageModeView({
   autoScrollSpeed,
   onFontSizeChange,
   onAutoScrollSpeedChange,
+  onSaveCustomization,
+  onResetCustomization,
+  isSavingCustomization = false,
   onClose,
 }: StageModeViewProps) {
   const [currentIndex, setCurrentIndex] = useState(
     Math.min(Math.max(0, initialIndex), Math.max(0, items.length - 1)),
   );
   const [isScrolling, setIsScrolling] = useState(false);
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [useCustomVersion, setUseCustomVersion] = useState(true);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const currentItem = items[currentIndex] ?? null;
+  const hasActiveCustom = hasActiveChartCustomization(currentItem?.customization?.config ?? null);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const isTypingTarget =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.tagName === 'SELECT';
+
       if (event.key === 'Escape') {
-        onClose();
-      } else if (event.key === 'ArrowRight' && currentIndex < items.length - 1) {
+        if (isCustomizing) {
+          setIsCustomizing(false);
+        } else {
+          onClose();
+        }
+        return;
+      }
+
+      if (isCustomizing || isTypingTarget) {
+        return;
+      }
+
+      if (event.key === 'ArrowRight' && currentIndex < items.length - 1) {
         setIsScrolling(false);
         setCurrentIndex((i) => i + 1);
       } else if (event.key === 'ArrowLeft' && currentIndex > 0) {
@@ -66,7 +110,7 @@ export function StageModeView({
     }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentIndex, items.length, onClose]);
+  }, [currentIndex, isCustomizing, items.length, onClose]);
 
   useEffect(() => {
     if (!isScrolling) return;
@@ -96,10 +140,34 @@ export function StageModeView({
     if (scrollContainerRef.current) {
       scrollContainerRef.current.scrollTop = 0;
     }
+    setIsCustomizing(false);
   }, [currentIndex]);
 
   if (!currentItem) {
     return null;
+  }
+
+  function handleStartCustomizing() {
+    setIsScrolling(false);
+    setIsCustomizing(true);
+  }
+
+  async function handleSave(config: ChartCustomizationConfig) {
+    if (!currentItem || !onSaveCustomization) return;
+    await onSaveCustomization(currentItem.id, config);
+    setIsCustomizing(false);
+    setUseCustomVersion(true);
+  }
+
+  async function handleReset() {
+    if (!currentItem || !onResetCustomization) return;
+    await onResetCustomization(currentItem.id);
+    setIsCustomizing(false);
+  }
+
+  async function handleAcknowledgeOutdated() {
+    if (!currentItem?.customization || !onSaveCustomization) return;
+    await onSaveCustomization(currentItem.id, currentItem.customization.config);
   }
 
   return (
@@ -109,10 +177,11 @@ export function StageModeView({
       aria-label="Modo Palco"
       className="fixed inset-0 z-50 flex flex-col bg-neutral-950 text-neutral-50"
       onTouchStart={(e) => {
+        if (isCustomizing) return;
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}
       onTouchEnd={(e) => {
-        if (touchStartX.current === null) return;
+        if (isCustomizing || touchStartX.current === null) return;
         const endX = e.changedTouches[0]?.clientX ?? touchStartX.current;
         const delta = endX - touchStartX.current;
         touchStartX.current = null;
@@ -136,7 +205,56 @@ export function StageModeView({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!isCustomizing && hasActiveCustom ? (
+            <div
+              role="group"
+              aria-label="Versão exibida no palco"
+              className="flex items-center rounded border border-neutral-700 bg-neutral-800 p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setUseCustomVersion(true)}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  useCustomVersion
+                    ? 'bg-amber-400 text-neutral-950'
+                    : 'text-neutral-200 hover:bg-neutral-700',
+                )}
+              >
+                Minha versão
+              </button>
+              <button
+                type="button"
+                onClick={() => setUseCustomVersion(false)}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  !useCustomVersion
+                    ? 'bg-amber-400 text-neutral-950'
+                    : 'text-neutral-200 hover:bg-neutral-700',
+                )}
+              >
+                Original
+              </button>
+            </div>
+          ) : null}
+
+          {onSaveCustomization && !isCustomizing ? (
+            <button
+              type="button"
+              onClick={handleStartCustomizing}
+              className={cn(
+                'inline-flex h-8 items-center gap-1 rounded border px-2.5 text-xs font-medium transition-colors',
+                hasActiveCustom
+                  ? 'border-amber-400/50 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25'
+                  : 'border-neutral-700 bg-neutral-800 text-neutral-100 hover:bg-neutral-700',
+              )}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Personalizar</span>
+            </button>
+          ) : null}
+
           {items.length > 1 ? (
             <span className="rounded bg-neutral-800 px-2 py-0.5 text-xs font-medium text-neutral-200">
               {currentIndex + 1} / {items.length}
@@ -187,6 +305,20 @@ export function StageModeView({
             showTabs={showTabs}
             hideToolbar
             dark
+            customizationConfig={currentItem.customization?.config ?? null}
+            useCustomVersion={useCustomVersion}
+            isCustomizing={isCustomizing}
+            onStartCustomizing={onSaveCustomization ? handleStartCustomizing : undefined}
+            onSaveCustomization={onSaveCustomization ? handleSave : undefined}
+            onCancelCustomizing={() => setIsCustomizing(false)}
+            onResetCustomization={onResetCustomization ? handleReset : undefined}
+            isSavingCustomization={isSavingCustomization}
+            isOutdatedCustomization={Boolean(currentItem.customization?.isOutdated)}
+            onAcknowledgeOutdated={
+              onSaveCustomization && currentItem.customization
+                ? handleAcknowledgeOutdated
+                : undefined
+            }
           />
         </div>
       </div>
@@ -196,9 +328,10 @@ export function StageModeView({
         <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={isCustomizing}
             aria-label={isScrolling ? 'Pausar rolagem automática' : 'Iniciar rolagem automática'}
             onClick={() => setIsScrolling((prev) => !prev)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-400 px-3 text-xs font-semibold text-neutral-950 hover:bg-amber-300"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-amber-400 px-3 text-xs font-semibold text-neutral-950 hover:bg-amber-300 disabled:opacity-45"
           >
             {isScrolling ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
             <span>{isScrolling ? 'Pausar' : 'Auto-scroll'}</span>

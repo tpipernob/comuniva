@@ -1,13 +1,16 @@
 import {
   ImportChordChartUrlResponseSchema,
   WorshipServiceChartsResponseSchema,
+  WorshipSongChartCustomizationDtoSchema,
   WorshipSongChartDetailResponseSchema,
   WorshipSongChartRevisionsResponseSchema,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type RestoreWorshipSongChartRevisionInput,
+  type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
   type WorshipServiceChartsResponseDto,
+  type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
   type WorshipSongChartRevisionsResponseDto,
 } from '@comuniva/shared';
@@ -58,6 +61,21 @@ export function createWorshipChordEditorApi(client: ApiClient = getApiClient()) 
 
     importFromUrl(input: ImportChordChartUrlInput): Promise<ImportChordChartUrlResponseDto> {
       return client.post('/worship-charts/import-url', input, ImportChordChartUrlResponseSchema);
+    },
+
+    upsertSongChartCustomization(
+      songId: string,
+      input: UpsertWorshipSongChartCustomizationInput,
+    ): Promise<WorshipSongChartCustomizationDto> {
+      return client.put(
+        `/worship-charts/songs/${songId}/customization`,
+        input,
+        WorshipSongChartCustomizationDtoSchema,
+      );
+    },
+
+    deleteSongChartCustomization(songId: string): Promise<void> {
+      return client.delete(`/worship-charts/songs/${songId}/customization`);
     },
   };
 }

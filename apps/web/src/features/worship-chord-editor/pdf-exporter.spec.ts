@@ -5,6 +5,8 @@ const mockSave = vi.fn();
 const mockAddPage = vi.fn();
 const mockText = vi.fn();
 const mockLine = vi.fn();
+const mockSetFillColor = vi.fn();
+const mockRect = vi.fn();
 
 vi.mock('jspdf', () => ({
   jsPDF: class MockJsPdf {
@@ -18,6 +20,8 @@ vi.mock('jspdf', () => ({
     setFontSize = vi.fn();
     setTextColor = vi.fn();
     setDrawColor = vi.fn();
+    setFillColor = mockSetFillColor;
+    rect = mockRect;
     splitTextToSize = (text: string) => text.split('\n');
     text = mockText;
     line = mockLine;
@@ -85,6 +89,7 @@ describe('pdf-exporter', () => {
               createdAt: '2026-12-26T12:00:00.000Z',
               updatedAt: '2026-12-26T12:00:00.000Z',
             },
+            customization: null,
           },
         ],
       },
@@ -97,5 +102,40 @@ describe('pdf-exporter', () => {
     expect(filename).toBe('repertorio-2026-12-27-culto-domingo.pdf');
     expect(mockAddPage).toHaveBeenCalledTimes(1);
     expect(mockSave).toHaveBeenCalledWith('repertorio-2026-12-27-culto-domingo.pdf');
+  });
+
+  it('applies personal customization (hidden sections, highlights, notes) when provided', async () => {
+    mockText.mockClear();
+    mockSetFillColor.mockClear();
+    mockRect.mockClear();
+
+    await exportSongChartPdf({
+      title: 'Teste Custom',
+      artist: null,
+      contentChordPro: '[Verso]\n[G]Parte oculta\n[Refrão]\n[D]Parte destacada',
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'full',
+      columns: 1,
+      accidental: 'sharp',
+      showTabs: true,
+      customizationConfig: {
+        sectionOrder: ['refrao#1'],
+        sections: {
+          'verso#1': { hidden: true },
+          'refrao#1': { highlight: 'amber', note: 'Repetir 2x' },
+        },
+      },
+    });
+
+    const printedTexts = mockText.mock.calls.map((c) => String(c[0]));
+    expect(printedTexts.some((t) => t.includes('Parte oculta'))).toBe(false);
+    expect(printedTexts.some((t) => t.includes('Repetir 2x'))).toBe(true);
+    expect(printedTexts.some((t) => t.includes('Parte destacada'))).toBe(true);
+    expect(mockSetFillColor).toHaveBeenCalled();
+    expect(mockRect).toHaveBeenCalled();
   });
 });

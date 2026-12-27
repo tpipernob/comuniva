@@ -1,3 +1,4 @@
+import { hasActiveChartCustomization, type ChartCustomizationConfig } from '@comuniva/shared';
 import { ArrowLeft, Download, Maximize2, Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -13,19 +14,32 @@ import {
   type ChartReadingPreferences,
 } from './preferences';
 import { StageModeView } from './stage-mode-view';
-import { useServiceChartsQuery } from './worship-chord-editor-hooks';
+import {
+  useDeleteSongChartCustomizationMutation,
+  useServiceChartsQuery,
+  useUpsertSongChartCustomizationMutation,
+} from './worship-chord-editor-hooks';
 
 export function ServiceChartsPage() {
   const { serviceId } = useParams<{ serviceId: string }>();
   const serviceQuery = useServiceChartsQuery(serviceId);
+  const saveCustomizationMutation = useUpsertSongChartCustomizationMutation();
+  const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
   const [prefs, setPrefs] = useState<ChartReadingPreferences>(() => loadChartPreferences());
   const [activeIndex, setActiveIndex] = useState(0);
   const [stageModeOpen, setStageModeOpen] = useState(false);
+  const [isCustomizing, setIsCustomizing] = useState(false);
+  const [useCustomVersion, setUseCustomVersion] = useState(true);
+  const [includeCustomInPdf, setIncludeCustomInPdf] = useState(true);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
     saveChartPreferences(prefs);
   }, [prefs]);
+
+  useEffect(() => {
+    setIsCustomizing(false);
+  }, [activeIndex]);
 
   const updatePref = <K extends keyof ChartReadingPreferences>(
     key: K,
@@ -63,6 +77,12 @@ export function ServiceChartsPage() {
 
   const service = serviceQuery.data;
   const activeItem = service.items[activeIndex] ?? service.items[0] ?? null;
+  const anyItemHasCustom = service.items.some((item) =>
+    hasActiveChartCustomization(item.customization?.config ?? null),
+  );
+  const isSavingCustom =
+    saveCustomizationMutation.isPending || deleteCustomizationMutation.isPending;
+
   const stageItems = service.items
     .filter((item) => item.chart !== null)
     .map((item) => ({
@@ -73,6 +93,7 @@ export function ServiceChartsPage() {
       originalKey: item.chart!.originalKey,
       targetKey: item.musicalKey ?? item.chart!.originalKey,
       capo: item.chart!.capo,
+      customization: item.customization ?? null,
     }));
 
   const stageInitialIndex = activeItem
@@ -81,6 +102,17 @@ export function ServiceChartsPage() {
         stageItems.findIndex((s) => s.id === activeItem.songId),
       )
     : 0;
+
+  async function handleSaveCustomization(songId: string, config: ChartCustomizationConfig) {
+    await saveCustomizationMutation.mutateAsync({ songId, input: { config } });
+    setIsCustomizing(false);
+    setUseCustomVersion(true);
+  }
+
+  async function handleResetCustomization(songId: string) {
+    await deleteCustomizationMutation.mutateAsync(songId);
+    setIsCustomizing(false);
+  }
 
   async function handleExportBooklet() {
     setIsExportingPdf(true);
@@ -91,6 +123,7 @@ export function ServiceChartsPage() {
         columns: prefs.columns,
         accidental: prefs.accidental,
         showTabs: prefs.showTabs,
+        includeCustomizations: includeCustomInPdf,
       });
     } finally {
       setIsExportingPdf(false);
@@ -121,6 +154,17 @@ export function ServiceChartsPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {anyItemHasCustom ? (
+              <label className="flex items-center gap-1.5 rounded-md border border-border bg-bg px-2.5 py-1.5 text-xs text-ink">
+                <input
+                  type="checkbox"
+                  checked={includeCustomInPdf}
+                  onChange={(e) => setIncludeCustomInPdf(e.target.checked)}
+                  className="h-3.5 w-3.5 accent-primary"
+                />
+                <span>Incluir minhas personalizações no PDF</span>
+              </label>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -209,6 +253,27 @@ export function ServiceChartsPage() {
                     onAccidentalChange={(pref) => updatePref('accidental', pref)}
                     showTabs={prefs.showTabs}
                     onShowTabsChange={(show) => updatePref('showTabs', show)}
+                    customizationConfig={activeItem.customization?.config ?? null}
+                    useCustomVersion={useCustomVersion}
+                    onUseCustomVersionChange={setUseCustomVersion}
+                    isCustomizing={isCustomizing}
+                    onStartCustomizing={() => setIsCustomizing(true)}
+                    onSaveCustomization={(config) =>
+                      handleSaveCustomization(activeItem.songId, config)
+                    }
+                    onCancelCustomizing={() => setIsCustomizing(false)}
+                    onResetCustomization={() => handleResetCustomization(activeItem.songId)}
+                    isSavingCustomization={isSavingCustom}
+                    isOutdatedCustomization={Boolean(activeItem.customization?.isOutdated)}
+                    onAcknowledgeOutdated={
+                      activeItem.customization
+                        ? () =>
+                            handleSaveCustomization(
+                              activeItem.songId,
+                              activeItem.customization!.config,
+                            )
+                        : undefined
+                    }
                   />
                 </div>
               ) : (
@@ -246,6 +311,9 @@ export function ServiceChartsPage() {
           autoScrollSpeed={prefs.autoScrollSpeed}
           onFontSizeChange={(size) => updatePref('fontSize', size)}
           onAutoScrollSpeedChange={(speed) => updatePref('autoScrollSpeed', speed)}
+          onSaveCustomization={handleSaveCustomization}
+          onResetCustomization={handleResetCustomization}
+          isSavingCustomization={isSavingCustom}
           onClose={() => setStageModeOpen(false)}
         />
       ) : null}
