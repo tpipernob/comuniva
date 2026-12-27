@@ -14,7 +14,9 @@ import {
   MONTH_NAMES_PT_BR,
   WEEKDAY_NAMES_PT_BR,
   formatMonthYearPtBr,
+  formatShortDayMonth,
   getSchedulingErrorMessage,
+  getWeekdayDatesInMonth,
   isoToLocalDateTimeInput,
   localDateTimeInputToIso,
 } from './worship-scheduling-helpers';
@@ -26,7 +28,7 @@ import {
 export interface ScheduleCreateSheetProps {
   isOpen: boolean;
   schedule: WorshipScheduleSummaryDto | null;
-  existingSchedules: WorshipScheduleSummaryDto[];
+  hasDefaultSlots?: boolean;
   onClose: () => void;
   onSaved: (scheduleId: string, message: string) => void;
 }
@@ -39,7 +41,7 @@ function getDefaultNextMonth(): { year: number; month: number } {
 
 function InnerScheduleForm({
   schedule,
-  existingSchedules,
+  hasDefaultSlots = true,
   onClose,
   onSaved,
 }: Omit<ScheduleCreateSheetProps, 'isOpen'>) {
@@ -54,14 +56,13 @@ function InnerScheduleForm({
     isoToLocalDateTimeInput(schedule?.constraintDeadlineAt ?? null),
   );
   const [notes, setNotes] = useState(schedule?.notes ?? '');
-  const [slotSource, setSlotSource] = useState<ScheduleSlotSource>(ScheduleSlotSource.DEFAULT);
-  const [previousScheduleId, setPreviousScheduleId] = useState(existingSchedules[0]?.id ?? '');
   const [recurrences, setRecurrences] = useState<RecurrenceRuleInput[]>([
     { weekday: 0, startTime: '19:00', title: 'Culto Domingo Noite', notes: null },
   ]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  const monthLabel = formatMonthYearPtBr(Number(year), Number(month));
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -75,11 +76,8 @@ function InnerScheduleForm({
         month: Number(month),
         constraintDeadlineAt: deadlineIso,
         notes: notes.trim() || null,
-        slotSource,
-        previousScheduleId:
-          slotSource === ScheduleSlotSource.PREVIOUS_SCHEDULE && previousScheduleId
-            ? previousScheduleId
-            : null,
+        slotSource: ScheduleSlotSource.DEFAULT,
+        previousScheduleId: null,
         recurrences: recurrences.length > 0 ? recurrences : undefined,
       });
 
@@ -109,7 +107,7 @@ function InnerScheduleForm({
 
     try {
       const updated = await updateMutation.mutateAsync(parsed.data);
-      onSaved(updated.schedule.id, 'Configurações da escala atualizadas.');
+      onSaved(updated.schedule.id, 'Detalhes do mês atualizados.');
     } catch (error) {
       setErrorMessage(getSchedulingErrorMessage(error));
     }
@@ -200,55 +198,23 @@ function InnerScheduleForm({
 
       {!isEditing ? (
         <>
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="schedule-slot-source" className="text-sm font-medium text-ink">
-              Vagas iniciais dos cultos
-            </label>
-            <select
-              id="schedule-slot-source"
-              value={slotSource}
-              onChange={(event) => setSlotSource(event.target.value as ScheduleSlotSource)}
-              disabled={isSubmitting}
-              className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <option value={ScheduleSlotSource.DEFAULT}>Usar vagas padrão da igreja</option>
-              {existingSchedules.length > 0 ? (
-                <option value={ScheduleSlotSource.PREVIOUS_SCHEDULE}>
-                  Copiar vagas de um mês anterior
-                </option>
-              ) : null}
-              <option value={ScheduleSlotSource.NONE}>Configurar vagas depois</option>
-            </select>
-          </div>
-
-          {slotSource === ScheduleSlotSource.PREVIOUS_SCHEDULE && existingSchedules.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="schedule-prev-source" className="text-sm font-medium text-ink">
-                Mês de referência
-              </label>
-              <select
-                id="schedule-prev-source"
-                value={previousScheduleId}
-                onChange={(event) => setPreviousScheduleId(event.target.value)}
-                disabled={isSubmitting}
-                className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-              >
-                {existingSchedules.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {formatMonthYearPtBr(item.year, item.month)}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {!hasDefaultSlots ? (
+            <Alert variant="neutral">
+              <p className="text-xs leading-relaxed">
+                A Formação padrão ainda está vazia — os cultos serão criados sem vagas até você
+                configurá-la em <strong>Formação padrão</strong>.
+              </p>
+            </Alert>
           ) : null}
 
           <div className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted/40 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium text-ink">Gerar cultos semanais iniciais</span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-medium text-ink">Cultos semanais</span>
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={isSubmitting}
                 onClick={() =>
                   setRecurrences((prev) => [
                     ...prev,
@@ -257,74 +223,91 @@ function InnerScheduleForm({
                 }
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Adicionar regra</span>
+                <span>Adicionar dia semanal</span>
               </Button>
             </div>
 
             {recurrences.length === 0 ? (
               <p className="text-xs text-muted">
-                Nenhuma recorrência selecionada; você poderá cadastrar cultos depois.
+                Nenhum dia semanal selecionado; você poderá cadastrar cultos depois.
               </p>
             ) : (
               <div className="flex flex-col gap-2">
-                {recurrences.map((rule, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-1 gap-2 rounded-md border border-border bg-surface p-2.5 sm:grid-cols-[1fr_92px_1.3fr_auto]"
-                  >
-                    <select
-                      aria-label={`Dia da semana regra ${idx + 1}`}
-                      value={rule.weekday}
-                      onChange={(event) =>
-                        setRecurrences((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, weekday: Number(event.target.value) } : r,
-                          ),
-                        )
-                      }
-                      className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-ink"
+                {recurrences.map((rule, idx) => {
+                  const previewDates = getWeekdayDatesInMonth(
+                    Number(year),
+                    Number(month),
+                    rule.weekday,
+                  );
+                  return (
+                    <div
+                      key={idx}
+                      className="flex flex-col gap-1.5 rounded-md border border-border bg-surface p-2.5"
                     >
-                      {WEEKDAY_NAMES_PT_BR.map((wd, wIdx) => (
-                        <option key={wd} value={wIdx}>
-                          {wd}
-                        </option>
-                      ))}
-                    </select>
-                    <Input
-                      aria-label={`Horário regra ${idx + 1}`}
-                      type="time"
-                      value={rule.startTime}
-                      onChange={(event) =>
-                        setRecurrences((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, startTime: event.target.value } : r,
-                          ),
-                        )
-                      }
-                      className="h-9 text-xs"
-                    />
-                    <Input
-                      aria-label={`Título regra ${idx + 1}`}
-                      value={rule.title}
-                      onChange={(event) =>
-                        setRecurrences((prev) =>
-                          prev.map((r, i) => (i === idx ? { ...r, title: event.target.value } : r)),
-                        )
-                      }
-                      placeholder="Título do culto"
-                      className="h-9 text-xs"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={`Remover regra ${idx + 1}`}
-                      onClick={() => setRecurrences((prev) => prev.filter((_, i) => i !== idx))}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </Button>
-                  </div>
-                ))}
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_92px_1.3fr_auto]">
+                        <select
+                          aria-label={`Dia da semana ${idx + 1}`}
+                          value={rule.weekday}
+                          onChange={(event) =>
+                            setRecurrences((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, weekday: Number(event.target.value) } : r,
+                              ),
+                            )
+                          }
+                          className="h-9 rounded-md border border-border bg-surface px-2 text-xs text-ink"
+                        >
+                          {WEEKDAY_NAMES_PT_BR.map((wd, wIdx) => (
+                            <option key={wd} value={wIdx}>
+                              {wd}
+                            </option>
+                          ))}
+                        </select>
+                        <Input
+                          aria-label={`Horário ${idx + 1}`}
+                          type="time"
+                          value={rule.startTime}
+                          onChange={(event) =>
+                            setRecurrences((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, startTime: event.target.value } : r,
+                              ),
+                            )
+                          }
+                          className="h-9 text-xs"
+                        />
+                        <Input
+                          aria-label={`Título ${idx + 1}`}
+                          value={rule.title}
+                          onChange={(event) =>
+                            setRecurrences((prev) =>
+                              prev.map((r, i) =>
+                                i === idx ? { ...r, title: event.target.value } : r,
+                              ),
+                            )
+                          }
+                          placeholder="Título do culto"
+                          className="h-9 text-xs"
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remover dia semanal ${idx + 1}`}
+                          onClick={() => setRecurrences((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </Button>
+                      </div>
+                      {previewDates.length > 0 ? (
+                        <p className="text-[11px] text-muted">
+                          {previewDates.length} {previewDates.length === 1 ? 'data' : 'datas'} em{' '}
+                          {monthLabel}: {previewDates.map(formatShortDayMonth).join(', ')}
+                        </p>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -346,7 +329,7 @@ function InnerScheduleForm({
 export function ScheduleCreateSheet({
   isOpen,
   schedule,
-  existingSchedules,
+  hasDefaultSlots = true,
   onClose,
   onSaved,
 }: ScheduleCreateSheetProps) {
@@ -378,7 +361,7 @@ export function ScheduleCreateSheet({
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id="schedule-create-title" className="text-base font-semibold text-ink">
-            {schedule ? 'Editar configurações do mês' : 'Nova escala mensal'}
+            {schedule ? 'Editar detalhes do mês' : 'Nova escala mensal'}
           </h2>
           <Button
             type="button"
@@ -395,7 +378,7 @@ export function ScheduleCreateSheet({
           <InnerScheduleForm
             key={schedule ? `${schedule.id}-${schedule.updatedAt}` : 'new-schedule'}
             schedule={schedule}
-            existingSchedules={existingSchedules}
+            hasDefaultSlots={hasDefaultSlots}
             onClose={onClose}
             onSaved={onSaved}
           />

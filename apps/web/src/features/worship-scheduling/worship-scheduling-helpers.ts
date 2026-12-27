@@ -1,12 +1,141 @@
 import {
   WorshipConstraintSeverity,
   WorshipConstraintType,
+  WorshipFunctionCategory,
   WorshipPairMode,
   WorshipScheduleStatus,
   WorshipSlotGender,
   type WorshipConstraintDto,
+  type WorshipFunctionDto,
+  type WorshipSlotInput,
 } from '@comuniva/shared';
 import { ApiClientError } from '@/lib/api-client';
+
+export const FUNCTION_CATEGORY_LABELS: Record<WorshipFunctionCategory, string> = {
+  [WorshipFunctionCategory.MINISTER]: 'Ministro',
+  [WorshipFunctionCategory.VOCAL]: 'Vocal',
+  [WorshipFunctionCategory.INSTRUMENT]: 'Instrumentos',
+  [WorshipFunctionCategory.SUPPORT]: 'Apoio',
+};
+
+export const FUNCTION_CATEGORY_ORDER: readonly WorshipFunctionCategory[] = [
+  WorshipFunctionCategory.MINISTER,
+  WorshipFunctionCategory.VOCAL,
+  WorshipFunctionCategory.INSTRUMENT,
+  WorshipFunctionCategory.SUPPORT,
+];
+
+export function buildSlotMap(
+  functions: WorshipFunctionDto[],
+  initialSlots: WorshipSlotInput[],
+): Record<string, number> {
+  const map: Record<string, number> = {};
+  for (const fn of functions) {
+    if (fn.category === WorshipFunctionCategory.VOCAL) {
+      map[`${fn.id}:${WorshipSlotGender.MALE}`] = 0;
+      map[`${fn.id}:${WorshipSlotGender.FEMALE}`] = 0;
+      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
+    } else {
+      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
+    }
+  }
+  for (const slot of initialSlots) {
+    map[`${slot.functionId}:${slot.vocalGender}`] = slot.requiredCount;
+  }
+  return map;
+}
+
+export function slotMapToInputs(
+  functions: WorshipFunctionDto[],
+  slotMap: Record<string, number>,
+): WorshipSlotInput[] {
+  const result: WorshipSlotInput[] = [];
+  for (const fn of functions) {
+    if (fn.category === WorshipFunctionCategory.VOCAL) {
+      for (const gender of [
+        WorshipSlotGender.MALE,
+        WorshipSlotGender.FEMALE,
+        WorshipSlotGender.ANY,
+      ]) {
+        const count = slotMap[`${fn.id}:${gender}`] ?? 0;
+        if (count > 0) {
+          result.push({ functionId: fn.id, vocalGender: gender, requiredCount: count });
+        }
+      }
+    } else {
+      const count = slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0;
+      if (count > 0) {
+        result.push({
+          functionId: fn.id,
+          vocalGender: WorshipSlotGender.ANY,
+          requiredCount: count,
+        });
+      }
+    }
+  }
+  return result;
+}
+
+export interface FormationSummary {
+  totalPeople: number;
+  ministerCount: number;
+  vocalCount: number;
+  nonVocalCount: number;
+}
+
+export function calculateFormationSummary(
+  functions: WorshipFunctionDto[],
+  slotMap: Record<string, number>,
+): FormationSummary {
+  let ministerCount = 0;
+  let vocalCount = 0;
+  let nonVocalCount = 0;
+
+  for (const fn of functions) {
+    if (fn.category === WorshipFunctionCategory.VOCAL) {
+      vocalCount +=
+        (slotMap[`${fn.id}:${WorshipSlotGender.MALE}`] ?? 0) +
+        (slotMap[`${fn.id}:${WorshipSlotGender.FEMALE}`] ?? 0) +
+        (slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0);
+    } else if (fn.category === WorshipFunctionCategory.MINISTER) {
+      ministerCount += slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0;
+    } else {
+      nonVocalCount += slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0;
+    }
+  }
+
+  return {
+    totalPeople: nonVocalCount + Math.max(ministerCount, vocalCount),
+    ministerCount,
+    vocalCount,
+    nonVocalCount,
+  };
+}
+
+export function getWeekdayDatesInMonth(year: number, month: number, weekday: number): string[] {
+  if (month < 1 || month > 12 || year < 2020 || year > 2100) {
+    return [];
+  }
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mm = String(month).padStart(2, '0');
+  const dates: string[] = [];
+
+  for (let day = 1; day <= daysInMonth; day += 1) {
+    if (new Date(Date.UTC(year, month - 1, day)).getUTCDay() === weekday) {
+      dates.push(`${year}-${mm}-${String(day).padStart(2, '0')}`);
+    }
+  }
+
+  return dates;
+}
+
+export function formatShortDayMonth(isoDate: string): string {
+  const [, mStr, dStr] = isoDate.split('-');
+  if (!mStr || !dStr) {
+    return isoDate;
+  }
+  return `${dStr}/${mStr}`;
+}
 
 export const SCHEDULE_STATUS_LABELS: Record<WorshipScheduleStatus, string> = {
   [WorshipScheduleStatus.COLLECTING]: 'Em coleta',

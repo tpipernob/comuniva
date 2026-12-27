@@ -732,4 +732,288 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
     await user.click(within(editDialog).getByRole('button', { name: 'Atualizar' }));
     await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
   });
+
+  it('uses simplified BL-005 labels and supports stepper formation with selective apply to month, unified add services, and simplified schedule creation', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: MEMBERS[0]!, canManage: true };
+
+    const SVC_1 = '550e8400-e29b-41d4-a716-446655440221';
+    const SVC_2 = '550e8400-e29b-41d4-a716-446655440222';
+    const FN_VOCAL_ID = '550e8400-e29b-41d4-a716-446655440303';
+
+    const allFunctions: WorshipFunctionDto[] = [
+      ...FUNCTIONS,
+      {
+        id: FN_VOCAL_ID,
+        churchId: CHURCH_ID,
+        name: 'Backing Vocal',
+        slug: 'backing-vocal',
+        category: WorshipFunctionCategory.VOCAL,
+        displayOrder: 20,
+        isActive: true,
+        createdAt: '2026-04-01T12:00:00.000Z',
+        updatedAt: '2026-04-01T12:00:00.000Z',
+      },
+    ];
+
+    const defaultSlotsData = [
+      {
+        id: '550e8400-e29b-41d4-a716-446655440811',
+        churchId: CHURCH_ID,
+        functionId: FN_MINISTER_ID,
+        functionName: 'Ministro de Louvor',
+        functionCategory: WorshipFunctionCategory.MINISTER,
+        functionDisplayOrder: 10,
+        vocalGender: WorshipSlotGender.ANY,
+        requiredCount: 1,
+        createdAt: '2026-04-01T12:00:00.000Z',
+        updatedAt: '2026-04-01T12:00:00.000Z',
+      },
+    ];
+
+    const detailData: WorshipScheduleDetailDto = {
+      schedule: {
+        ...makeScheduleSummary(WorshipScheduleStatus.COLLECTING),
+        serviceCount: 2,
+        requiredSlotCount: 2,
+      },
+      services: [
+        {
+          id: SVC_1,
+          scheduleId: SCHEDULE_ID,
+          title: 'Culto Domingo 03',
+          serviceDate: '2026-05-03',
+          startTime: '19:00',
+          notes: null,
+          slots: [
+            {
+              id: '550e8400-e29b-41d4-a716-446655440821',
+              functionId: FN_GUITAR_ID,
+              functionName: 'Violão',
+              functionCategory: WorshipFunctionCategory.INSTRUMENT,
+              functionDisplayOrder: 30,
+              vocalGender: WorshipSlotGender.ANY,
+              requiredCount: 2,
+            },
+          ],
+          assignments: [],
+        },
+        {
+          id: SVC_2,
+          scheduleId: SCHEDULE_ID,
+          title: 'Culto Domingo 10',
+          serviceDate: '2026-05-10',
+          startTime: '19:00',
+          notes: null,
+          slots: [],
+          assignments: [],
+        },
+      ],
+      constraints: [],
+      diagnostics: null,
+    };
+
+    const putMock = vi.fn(async (path: string) => {
+      if (path === '/worship-scheduling/default-slots') {
+        return { data: defaultSlotsData } as never;
+      }
+      throw new Error(`Unexpected PUT ${path}`);
+    });
+
+    const postMock = vi.fn(async (path: string) => {
+      if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/apply-default-slots`) {
+        return detailData as never;
+      }
+      if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/services/batch`) {
+        return detailData as never;
+      }
+      if (path === '/worship-scheduling/schedules') {
+        return detailData as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const patchMock = vi.fn(async (path: string) => {
+      if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/services/${SVC_1}`) {
+        return {
+          service: detailData.services[0]!,
+          diagnostics: {
+            unfilledSlots: [],
+            hardViolations: [],
+            softViolations: [],
+            warnings: [],
+            suggestions: [],
+            memberWorkloads: [],
+          },
+        } as never;
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/worship-team/me') return myRes as never;
+        if (path === '/worship-team/functions?isActive=true')
+          return { data: allFunctions } as never;
+        if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
+        if (path === '/worship-scheduling/default-slots')
+          return { data: defaultSlotsData } as never;
+        if (
+          path === '/worship-scheduling/schedules' ||
+          path === '/worship-scheduling/schedules?includeLatestDetail=true'
+        ) {
+          return { data: [detailData.schedule] } as never;
+        }
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          return detailData as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      put: putMock as ApiClient['put'],
+      patch: patchMock as ApiClient['patch'],
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    // 1. Labels and layout on manager view
+    expect(await screen.findByRole('button', { name: 'Formação padrão' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Nova escala' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: 'Editar detalhes do mês' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Adicionar cultos' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Gerar em lote' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aplicar vagas padrão' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Copiar mês p/ WhatsApp' }),
+    ).not.toBeInTheDocument();
+
+    // 2. Formação padrão: steppers + selective apply to current month
+    await user.click(screen.getByRole('button', { name: 'Formação padrão' }));
+    const defaultDialog = await screen.findByRole('dialog');
+    expect(
+      within(defaultDialog).getByRole('heading', { name: 'Formação padrão dos cultos' }),
+    ).toBeInTheDocument();
+
+    // Increment Backing Vocal (Feminino) -> 1 (Minister 1 + Vocal 1 => still 1 person due to deduction)
+    await user.click(
+      within(defaultDialog).getByRole('button', { name: 'Aumentar Backing Vocal (Feminino)' }),
+    );
+    expect(within(defaultDialog).getByText('1 vaga na formação')).toBeInTheDocument();
+    expect(
+      within(defaultDialog).getByText('Ministro já contado na cota de Vocal.'),
+    ).toBeInTheDocument();
+
+    // Apply checkbox starts unchecked
+    const applyCheckbox = within(defaultDialog).getByRole('checkbox', {
+      name: /Atualizar também os cultos de Maio\/2026/i,
+    });
+    expect(applyCheckbox).not.toBeChecked();
+
+    await user.click(applyCheckbox);
+    // Uncheck SVC_2 so only SVC_1 is updated
+    await user.click(within(defaultDialog).getByRole('checkbox', { name: /Culto Domingo 10/i }));
+    await user.click(
+      within(defaultDialog).getByRole('button', { name: 'Salvar e atualizar 1 culto' }),
+    );
+
+    await waitFor(() =>
+      expect(putMock).toHaveBeenCalledWith(
+        '/worship-scheduling/default-slots',
+        expect.objectContaining({
+          slots: expect.arrayContaining([
+            { functionId: FN_MINISTER_ID, vocalGender: WorshipSlotGender.ANY, requiredCount: 1 },
+            { functionId: FN_VOCAL_ID, vocalGender: WorshipSlotGender.FEMALE, requiredCount: 1 },
+          ]),
+        }),
+        expect.anything(),
+      ),
+    );
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/apply-default-slots`,
+        { serviceIds: [SVC_1] },
+        expect.anything(),
+      ),
+    );
+    expect(
+      await screen.findByText('Formação padrão atualizada e aplicada a 1 culto de Maio/2026.'),
+    ).toBeInTheDocument();
+
+    // 3. Unified "Adicionar cultos" -> "Cultos semanais" with live date preview
+    await user.click(screen.getByRole('button', { name: 'Adicionar cultos' }));
+    const addDialog = await screen.findByRole('dialog');
+    await user.click(within(addDialog).getByRole('tab', { name: 'Cultos semanais' }));
+    expect(
+      within(addDialog).getByText(/5 datas em Maio\/2026: 03\/05, 10\/05, 17\/05, 24\/05, 31\/05/),
+    ).toBeInTheDocument();
+    await user.click(within(addDialog).getByRole('button', { name: 'Adicionar dia semanal' }));
+    await user.click(within(addDialog).getByRole('button', { name: 'Criar cultos semanais' }));
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/services/batch`,
+        expect.objectContaining({
+          recurrences: expect.arrayContaining([
+            expect.objectContaining({ weekday: 0, startTime: '19:00' }),
+            expect.objectContaining({ weekday: 3, startTime: '20:00' }),
+          ]),
+        }),
+        expect.anything(),
+      ),
+    );
+
+    // 4. Editing a service offers "Restaurar formação padrão"
+    const editButtons = screen.getAllByRole('button', { name: 'Editar' });
+    await user.click(editButtons[0]!);
+    const editServiceDialog = await screen.findByRole('dialog');
+    await user.click(
+      within(editServiceDialog).getByRole('button', { name: 'Restaurar formação padrão' }),
+    );
+    await user.click(within(editServiceDialog).getByRole('button', { name: 'Salvar culto' }));
+    await waitFor(() =>
+      expect(patchMock).toHaveBeenCalledWith(
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/services/${SVC_1}`,
+        expect.objectContaining({
+          slots: [
+            { functionId: FN_MINISTER_ID, vocalGender: WorshipSlotGender.ANY, requiredCount: 1 },
+          ],
+        }),
+        expect.anything(),
+      ),
+    );
+
+    // 5. "Nova escala" hides slotSource select and submits DEFAULT
+    await user.click(screen.getByRole('button', { name: 'Nova escala' }));
+    const createDialog = await screen.findByRole('dialog');
+    expect(
+      within(createDialog).queryByLabelText('Vagas iniciais dos cultos'),
+    ).not.toBeInTheDocument();
+    expect(within(createDialog).getByText('Cultos semanais')).toBeInTheDocument();
+    await user.click(within(createDialog).getByRole('button', { name: 'Criar escala mensal' }));
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        '/worship-scheduling/schedules',
+        expect.objectContaining({
+          slotSource: 'DEFAULT',
+          previousScheduleId: null,
+        }),
+        expect.anything(),
+      ),
+    );
+
+    // 6. "Copiar mês p/ WhatsApp" lives inside "Montar Escala" tab for managers
+    await user.click(screen.getByRole('tab', { name: 'Montar Escala' }));
+    expect(
+      await screen.findByRole('button', { name: 'Copiar mês p/ WhatsApp' }),
+    ).toBeInTheDocument();
+  });
 });

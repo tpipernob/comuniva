@@ -10,17 +10,7 @@ import {
   type WorshipScheduleServiceDto,
   type WorshipSolverOptionDto,
 } from '@comuniva/shared';
-import {
-  Calendar,
-  Check,
-  Clock,
-  Copy,
-  Edit3,
-  Plus,
-  Settings,
-  Sparkles,
-  Trash2,
-} from 'lucide-react';
+import { Check, Clock, Copy, Edit3, Plus, Settings, Sparkles, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -55,7 +45,6 @@ import {
 } from './worship-scheduling-helpers';
 import {
   useAddServiceAssignmentMutation,
-  useApplyDefaultSlotsMutation,
   useDefaultWorshipSlotsQuery,
   useDeleteWorshipConstraintMutation,
   useDeleteWorshipScheduleMutation,
@@ -99,7 +88,6 @@ export function WorshipSchedulingPage() {
   const updateScheduleMutation = useUpdateWorshipScheduleMutation(activeScheduleId);
   const deleteScheduleMutation = useDeleteWorshipScheduleMutation();
   const deleteServiceMutation = useDeleteWorshipServiceMutation(activeScheduleId);
-  const applyDefaultSlotsMutation = useApplyDefaultSlotsMutation(activeScheduleId);
   const deleteConstraintMutation = useDeleteWorshipConstraintMutation(activeScheduleId);
   const generateOptionsMutation = useGenerateScheduleOptionsMutation(activeScheduleId);
   const replaceAssignmentsMutation = useReplaceScheduleAssignmentsMutation(activeScheduleId);
@@ -118,9 +106,8 @@ export function WorshipSchedulingPage() {
   const [isDefaultSlotsOpen, setIsDefaultSlotsOpen] = useState(false);
   const [serviceSheetState, setServiceSheetState] = useState<{
     open: boolean;
-    mode: 'single' | 'batch';
     service: WorshipScheduleServiceDto | null;
-  }>({ open: false, mode: 'single', service: null });
+  }>({ open: false, service: null });
   const [constraintSheetState, setConstraintSheetState] = useState<{
     open: boolean;
     constraint: WorshipConstraintDto | null;
@@ -322,7 +309,7 @@ export function WorshipSchedulingPage() {
                 onClick={() => setIsDefaultSlotsOpen(true)}
               >
                 <Settings className="h-4 w-4" aria-hidden="true" />
-                <span>Vagas padrão</span>
+                <span>Formação padrão</span>
               </Button>
               <Button
                 type="button"
@@ -333,7 +320,7 @@ export function WorshipSchedulingPage() {
                 }}
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Novo mês</span>
+                <span>Nova escala</span>
               </Button>
             </div>
           ) : null}
@@ -369,7 +356,7 @@ export function WorshipSchedulingPage() {
                   }}
                 >
                   <Plus className="h-4 w-4" aria-hidden="true" />
-                  <span>Criar primeiro mês</span>
+                  <span>Criar primeira escala</span>
                 </Button>
               </CardContent>
             ) : null}
@@ -408,8 +395,7 @@ export function WorshipSchedulingPage() {
 
                   {detail ? (
                     <div className="flex flex-wrap gap-2">
-                      {(canManage ||
-                        detail.schedule.status === WorshipScheduleStatus.PUBLISHED) && (
+                      {!canManage && detail.schedule.status === WorshipScheduleStatus.PUBLISHED ? (
                         <Button
                           type="button"
                           variant="outline"
@@ -428,7 +414,7 @@ export function WorshipSchedulingPage() {
                           )}
                           <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
                         </Button>
-                      )}
+                      ) : null}
 
                       {canManage ? (
                         <>
@@ -442,7 +428,7 @@ export function WorshipSchedulingPage() {
                             }}
                           >
                             <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Configurar mês</span>
+                            <span>Editar detalhes do mês</span>
                           </Button>
                           <Button
                             type="button"
@@ -550,58 +536,19 @@ export function WorshipSchedulingPage() {
                     <div className="flex flex-wrap gap-2">
                       <Button
                         type="button"
-                        variant="outline"
                         size="sm"
-                        onClick={() =>
-                          setServiceSheetState({ open: true, mode: 'batch', service: null })
-                        }
-                      >
-                        <Calendar className="h-4 w-4" aria-hidden="true" />
-                        <span>Gerar em lote</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() =>
-                          setServiceSheetState({ open: true, mode: 'single', service: null })
-                        }
+                        onClick={() => setServiceSheetState({ open: true, service: null })}
                       >
                         <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Novo culto</span>
+                        <span>Adicionar cultos</span>
                       </Button>
-                      {detail.services.length > 0 ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={applyDefaultSlotsMutation.isPending}
-                          onClick={() => {
-                            void applyDefaultSlotsMutation
-                              .mutateAsync({})
-                              .then(() =>
-                                setFeedback({
-                                  variant: 'success',
-                                  message: 'Vagas padrão aplicadas a todos os cultos do mês.',
-                                }),
-                              )
-                              .catch((err) =>
-                                setFeedback({
-                                  variant: 'danger',
-                                  message: getSchedulingErrorMessage(err),
-                                }),
-                              );
-                          }}
-                        >
-                          <span>Aplicar vagas padrão</span>
-                        </Button>
-                      ) : null}
                     </div>
 
                     {detail.services.length === 0 ? (
                       <Card>
                         <CardContent className="py-6 text-center text-sm text-muted">
-                          Nenhum culto neste mês. Use &quot;Gerar em lote&quot; ou &quot;Novo
-                          culto&quot;.
+                          Nenhum culto neste mês. Clique em &quot;Adicionar cultos&quot; para criar
+                          um culto avulso ou cultos semanais.
                         </CardContent>
                       </Card>
                     ) : (
@@ -626,9 +573,7 @@ export function WorshipSchedulingPage() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                onClick={() =>
-                                  setServiceSheetState({ open: true, mode: 'single', service })
-                                }
+                                onClick={() => setServiceSheetState({ open: true, service })}
                               >
                                 Editar
                               </Button>
@@ -818,20 +763,42 @@ export function WorshipSchedulingPage() {
                         Gere sugestões A/B/C com explicação de conflitos ou ajuste qualquer vaga
                         manualmente.
                       </p>
-                      <Button
-                        type="button"
-                        disabled={generateOptionsMutation.isPending}
-                        onClick={() => {
-                          void handleGenerateOptions();
-                        }}
-                      >
-                        <Sparkles className="h-4 w-4" aria-hidden="true" />
-                        <span>
-                          {generateOptionsMutation.isPending
-                            ? 'Gerando...'
-                            : 'Gerar opções (A / B / C)'}
-                        </span>
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        {detail.services.length > 0 ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void copyToClipboard(formatScheduleForWhatsApp(detail), () => {
+                                setCopiedMonth(true);
+                                window.setTimeout(() => setCopiedMonth(false), 2000);
+                              });
+                            }}
+                          >
+                            {copiedMonth ? (
+                              <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          disabled={generateOptionsMutation.isPending}
+                          onClick={() => {
+                            void handleGenerateOptions();
+                          }}
+                        >
+                          <Sparkles className="h-4 w-4" aria-hidden="true" />
+                          <span>
+                            {generateOptionsMutation.isPending
+                              ? 'Gerando...'
+                              : 'Gerar opções (A / B / C)'}
+                          </span>
+                        </Button>
+                      </div>
                     </div>
 
                     <SolverOptionsPanel
@@ -1009,7 +976,7 @@ export function WorshipSchedulingPage() {
           <ScheduleCreateSheet
             isOpen={isScheduleSheetOpen}
             schedule={editingScheduleMeta && detail ? detail.schedule : null}
-            existingSchedules={schedulesList}
+            hasDefaultSlots={defaultSlots.length > 0}
             onClose={() => setIsScheduleSheetOpen(false)}
             onSaved={(scheduleId, msg) => {
               setIsScheduleSheetOpen(false);
@@ -1022,6 +989,16 @@ export function WorshipSchedulingPage() {
             isOpen={isDefaultSlotsOpen}
             functions={activeFunctions}
             currentDefaults={defaultSlots}
+            activeSchedule={
+              detail
+                ? {
+                    id: detail.schedule.id,
+                    year: detail.schedule.year,
+                    month: detail.schedule.month,
+                    services: detail.services,
+                  }
+                : null
+            }
             onClose={() => setIsDefaultSlotsOpen(false)}
             onSaved={(msg) => {
               setIsDefaultSlotsOpen(false);
@@ -1032,7 +1009,6 @@ export function WorshipSchedulingPage() {
           {detail ? (
             <ServiceEditorSheet
               isOpen={serviceSheetState.open}
-              mode={serviceSheetState.mode}
               scheduleId={detail.schedule.id}
               year={detail.schedule.year}
               month={detail.schedule.month}
@@ -1043,9 +1019,9 @@ export function WorshipSchedulingPage() {
                 vocalGender: d.vocalGender,
                 requiredCount: d.requiredCount,
               }))}
-              onClose={() => setServiceSheetState({ open: false, mode: 'single', service: null })}
+              onClose={() => setServiceSheetState({ open: false, service: null })}
               onSaved={(msg) => {
-                setServiceSheetState({ open: false, mode: 'single', service: null });
+                setServiceSheetState({ open: false, service: null });
                 setFeedback({ variant: 'success', message: msg });
               }}
             />

@@ -1,101 +1,126 @@
 import {
   ReplaceDefaultSlotsSchema,
-  WorshipFunctionCategory,
-  WorshipSlotGender,
   type WorshipDefaultSlotDto,
   type WorshipFunctionDto,
-  type WorshipSlotInput,
+  type WorshipScheduleServiceDto,
 } from '@comuniva/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { getSchedulingErrorMessage } from './worship-scheduling-helpers';
-import { useReplaceDefaultSlotsMutation } from './worship-scheduling-hooks';
+import { SlotStepperEditor } from './slot-stepper-editor';
+import {
+  buildSlotMap,
+  formatMonthYearPtBr,
+  formatServiceDatePtBr,
+  getSchedulingErrorMessage,
+  slotMapToInputs,
+} from './worship-scheduling-helpers';
+import {
+  useApplyDefaultSlotsMutation,
+  useReplaceDefaultSlotsMutation,
+} from './worship-scheduling-hooks';
+
+export interface DefaultSlotsActiveSchedule {
+  id: string;
+  year: number;
+  month: number;
+  services: WorshipScheduleServiceDto[];
+}
 
 export interface DefaultSlotsSheetProps {
   isOpen: boolean;
   functions: WorshipFunctionDto[];
   currentDefaults: WorshipDefaultSlotDto[];
+  activeSchedule?: DefaultSlotsActiveSchedule | null;
   onClose: () => void;
   onSaved: (message: string) => void;
-}
-
-function buildInitialDefaultMap(
-  functions: WorshipFunctionDto[],
-  currentDefaults: WorshipDefaultSlotDto[],
-): Record<string, number> {
-  const map: Record<string, number> = {};
-  for (const fn of functions) {
-    if (fn.category === WorshipFunctionCategory.VOCAL) {
-      map[`${fn.id}:${WorshipSlotGender.MALE}`] = 0;
-      map[`${fn.id}:${WorshipSlotGender.FEMALE}`] = 0;
-      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
-    } else {
-      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
-    }
-  }
-  for (const slot of currentDefaults) {
-    map[`${slot.functionId}:${slot.vocalGender}`] = slot.requiredCount;
-  }
-  return map;
 }
 
 function InnerDefaultSlotsForm({
   functions,
   currentDefaults,
+  activeSchedule = null,
   onClose,
   onSaved,
 }: Omit<DefaultSlotsSheetProps, 'isOpen'>) {
-  const mutation = useReplaceDefaultSlotsMutation();
+  const replaceMutation = useReplaceDefaultSlotsMutation();
+  const applyMutation = useApplyDefaultSlotsMutation(activeSchedule?.id ?? 'none');
   const [slotMap, setSlotMap] = useState<Record<string, number>>(() =>
-    buildInitialDefaultMap(functions, currentDefaults),
+    buildSlotMap(
+      functions,
+      currentDefaults.map((slot) => ({
+        functionId: slot.functionId,
+        vocalGender: slot.vocalGender,
+        requiredCount: slot.requiredCount,
+      })),
+    ),
+  );
+  const [applyToMonth, setApplyToMonth] = useState(false);
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>(() =>
+    activeSchedule ? activeSchedule.services.map((svc) => svc.id) : [],
   );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isSubmitting = replaceMutation.isPending || applyMutation.isPending;
+  const monthServices = activeSchedule?.services ?? [];
+  const monthLabel = activeSchedule
+    ? formatMonthYearPtBr(activeSchedule.year, activeSchedule.month)
+    : '';
+
+  function toggleService(serviceId: string) {
+    setSelectedServiceIds((prev) =>
+      prev.includes(serviceId) ? prev.filter((id) => id !== serviceId) : [...prev, serviceId],
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
 
-    const slots: WorshipSlotInput[] = [];
-    for (const fn of functions) {
-      if (fn.category === WorshipFunctionCategory.VOCAL) {
-        for (const gender of [
-          WorshipSlotGender.MALE,
-          WorshipSlotGender.FEMALE,
-          WorshipSlotGender.ANY,
-        ]) {
-          const count = slotMap[`${fn.id}:${gender}`] ?? 0;
-          if (count > 0) {
-            slots.push({ functionId: fn.id, vocalGender: gender, requiredCount: count });
-          }
-        }
-      } else {
-        const count = slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0;
-        if (count > 0) {
-          slots.push({
-            functionId: fn.id,
-            vocalGender: WorshipSlotGender.ANY,
-            requiredCount: count,
-          });
-        }
-      }
+    if (applyToMonth && activeSchedule && selectedServiceIds.length === 0) {
+      setErrorMessage(
+        'Selecione ao menos um culto para atualizar ou desmarque a opção de atualizar o mês.',
+      );
+      return;
     }
 
+    const slots = slotMapToInputs(functions, slotMap);
     const parsed = ReplaceDefaultSlotsSchema.safeParse({ slots });
     if (!parsed.success) {
-      setErrorMessage(parsed.error.issues[0]?.message ?? 'Configuração de vagas inválida.');
+      setErrorMessage(parsed.error.issues[0]?.message ?? 'Configuração de formação inválida.');
       return;
     }
 
     try {
-      await mutation.mutateAsync(parsed.data);
-      onSaved('Vagas padrão da igreja atualizadas com sucesso.');
+      await replaceMutation.mutateAsync(parsed.data);
     } catch (error) {
       setErrorMessage(getSchedulingErrorMessage(error));
+      return;
     }
+
+    if (applyToMonth && activeSchedule && selectedServiceIds.length > 0) {
+      try {
+        await applyMutation.mutateAsync({ serviceIds: selectedServiceIds });
+        onSaved(
+          `Formação padrão atualizada e aplicada a ${selectedServiceIds.length} ${selectedServiceIds.length === 1 ? 'culto' : 'cultos'} de ${monthLabel}.`,
+        );
+      } catch (error) {
+        setErrorMessage(
+          `A formação padrão foi salva, mas não foi possível aplicar aos cultos de ${monthLabel}: ${getSchedulingErrorMessage(error)}`,
+        );
+      }
+      return;
+    }
+
+    onSaved('Formação padrão atualizada com sucesso.');
   }
+
+  const submitLabel = isSubmitting
+    ? 'Salvando...'
+    : applyToMonth && selectedServiceIds.length > 0
+      ? `Salvar e atualizar ${selectedServiceIds.length} ${selectedServiceIds.length === 1 ? 'culto' : 'cultos'}`
+      : 'Salvar formação padrão';
 
   return (
     <form
@@ -107,89 +132,80 @@ function InnerDefaultSlotsForm({
       {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
       <p className="text-xs leading-relaxed text-muted">
-        Essas vagas serão pré-preenchidas nos novos cultos. Em funções de Vocal, o Ministro escalado
-        abate automaticamente 1 vaga do respectivo gênero.
+        Defina a formação padrão de instrumentos e vozes usada automaticamente ao criar novos
+        cultos.
       </p>
 
-      <div className="flex flex-col gap-2.5">
-        {functions.map((fn) => {
-          if (fn.category === WorshipFunctionCategory.VOCAL) {
-            return (
-              <div key={fn.id} className="rounded-lg border border-border bg-surface-muted/40 p-3">
-                <p className="mb-2 text-sm font-medium text-ink">{fn.name}</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { gender: WorshipSlotGender.MALE, label: 'Masculino' },
-                    { gender: WorshipSlotGender.FEMALE, label: 'Feminino' },
-                    { gender: WorshipSlotGender.ANY, label: 'Indiferente' },
-                  ].map((item) => (
-                    <div key={item.gender} className="flex flex-col gap-1">
-                      <label
-                        htmlFor={`default-slot-${fn.id}-${item.gender}`}
-                        className="text-xs text-muted"
-                      >
-                        {item.label}
-                      </label>
-                      <Input
-                        id={`default-slot-${fn.id}-${item.gender}`}
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={slotMap[`${fn.id}:${item.gender}`] ?? 0}
-                        onChange={(event) =>
-                          setSlotMap((prev) => ({
-                            ...prev,
-                            [`${fn.id}:${item.gender}`]: Math.max(
-                              0,
-                              Math.min(20, Number(event.target.value) || 0),
-                            ),
-                          }))
-                        }
-                        className="h-9 text-sm"
-                      />
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          }
+      <SlotStepperEditor
+        functions={functions}
+        slotMap={slotMap}
+        idPrefix="default-slot"
+        disabled={isSubmitting}
+        onChange={(key, nextValue) =>
+          setSlotMap((prev) => ({
+            ...prev,
+            [key]: nextValue,
+          }))
+        }
+      />
 
-          return (
-            <div
-              key={fn.id}
-              className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2"
-            >
-              <label htmlFor={`default-slot-${fn.id}-ANY`} className="text-sm text-ink">
-                {fn.name}
-              </label>
-              <Input
-                id={`default-slot-${fn.id}-ANY`}
-                type="number"
-                min={0}
-                max={20}
-                value={slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0}
-                onChange={(event) =>
-                  setSlotMap((prev) => ({
-                    ...prev,
-                    [`${fn.id}:${WorshipSlotGender.ANY}`]: Math.max(
-                      0,
-                      Math.min(20, Number(event.target.value) || 0),
-                    ),
-                  }))
+      {activeSchedule && monthServices.length > 0 ? (
+        <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface-muted/30 p-3">
+          <label className="flex cursor-pointer items-start gap-2.5 text-sm font-medium text-ink">
+            <input
+              type="checkbox"
+              checked={applyToMonth}
+              disabled={isSubmitting}
+              onChange={(event) => {
+                const checked = event.target.checked;
+                setApplyToMonth(checked);
+                if (checked && selectedServiceIds.length === 0) {
+                  setSelectedServiceIds(monthServices.map((svc) => svc.id));
                 }
-                className="h-9 w-20 text-sm"
-              />
+              }}
+              className="mt-0.5 h-4 w-4 rounded border-border text-primary focus:ring-primary"
+            />
+            <span>Atualizar também os cultos de {monthLabel}</span>
+          </label>
+
+          {applyToMonth ? (
+            <div className="flex flex-col gap-2 pl-6">
+              <p className="text-xs text-muted">
+                As vagas dos cultos marcados serão substituídas pela formação acima (atribuições já
+                feitas não são apagadas).
+              </p>
+
+              <div className="flex flex-col gap-1.5">
+                {monthServices.map((svc) => (
+                  <label
+                    key={svc.id}
+                    className="flex cursor-pointer items-center gap-2 rounded-md border border-border bg-surface px-2.5 py-2 text-xs text-ink"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedServiceIds.includes(svc.id)}
+                      disabled={isSubmitting}
+                      onChange={() => toggleService(svc.id)}
+                      className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary"
+                    />
+                    <span className="truncate font-medium">{svc.title}</span>
+                    <span className="shrink-0 text-muted">
+                      — {formatServiceDatePtBr(svc.serviceDate)} às {svc.startTime}
+                    </span>
+                  </label>
+                ))}
+              </div>
             </div>
-          );
-        })}
-      </div>
+          ) : null}
+        </div>
+      ) : null}
 
       <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="outline" onClick={onClose} disabled={mutation.isPending}>
+        <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={mutation.isPending}>
-          {mutation.isPending ? 'Salvando...' : 'Salvar vagas padrão'}
+        <Button type="submit" disabled={isSubmitting}>
+          {submitLabel}
         </Button>
       </div>
     </form>
@@ -200,6 +216,7 @@ export function DefaultSlotsSheet({
   isOpen,
   functions,
   currentDefaults,
+  activeSchedule = null,
   onClose,
   onSaved,
 }: DefaultSlotsSheetProps) {
@@ -231,13 +248,13 @@ export function DefaultSlotsSheet({
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id="default-slots-title" className="text-base font-semibold text-ink">
-            Vagas padrão da igreja
+            Formação padrão dos cultos
           </h2>
           <Button
             type="button"
             variant="ghost"
             size="sm"
-            aria-label="Fechar vagas padrão"
+            aria-label="Fechar formação padrão"
             onClick={onClose}
           >
             <X className="h-4 w-4" aria-hidden="true" />
@@ -246,9 +263,10 @@ export function DefaultSlotsSheet({
 
         <div className="overflow-y-auto px-5 py-4">
           <InnerDefaultSlotsForm
-            key={currentDefaults.map((d) => `${d.id}:${d.requiredCount}`).join(',')}
+            key={`${currentDefaults.map((d) => `${d.id}:${d.requiredCount}`).join(',')}-${activeSchedule?.id ?? 'none'}-${activeSchedule?.services.length ?? 0}`}
             functions={functions}
             currentDefaults={currentDefaults}
+            activeSchedule={activeSchedule}
             onClose={onClose}
             onSaved={onSaved}
           />

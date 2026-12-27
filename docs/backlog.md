@@ -19,7 +19,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                        | 2026-12-21 | `kids-checkin`       | Correção            | Exibir apenas crianças na lista de check-in do infantil                        | A definir  | Concluído |
 | [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                         | 2026-12-21 | `kids-checkin`       | Melhoria            | Permitir excluir ou editar check-in feito erroneamente                         | A definir  | Concluído |
 | [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)  | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir escolher o único culto disponível nas restrições da escala do louvor  | A definir  | Concluído |
-| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria            | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Novo      |
+| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria            | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Concluído |
 | [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir  | Concluído |
 | [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                | 2026-12-26 | `worship-repertoire` | Ajuste              | Melhorar o nome Tag das músicas                                                | A definir  | Concluído |
 | [BL-008](#bl-008--ocultar-agenda-do-louvor-na-tela-inicial-para-quem-não-é-do-louvor)             | 2026-12-26 | `worship-scheduling` | Correção            | Ocultar agenda do louvor na tela inicial para quem não é do louvor             | A definir  | Concluído |
@@ -77,8 +77,8 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Módulo:** `worship-scheduling`
 - **Tipo:** Melhoria
 - **Prioridade:** A definir
-- **Status:** Novo
-- **Descrição:** Aprimorar o fluxo e a usabilidade da gestão de configuração de vagas para o Ministério de Louvor na escala do mês, facilitando o ajuste e a manutenção das vagas padrão e das vagas por culto.
+- **Status:** Concluído
+- **Descrição:** Aprimorar o fluxo e a usabilidade da gestão de configuração de vagas para o Ministério de Louvor na escala do mês, facilitando o ajuste e a manutenção das vagas padrão e das vagas por culto. Implementado no frontend com nomenclatura revisada (**"Formação padrão"**, **"Nova escala"**, **"Editar detalhes do mês"**), botão único **"+ Adicionar cultos"** unificando _Culto avulso_ e _Cultos semanais_ (com prévia ao vivo das datas do mês), steppers **`− / +`** agrupados por categoria com total da formação descontando a sobreposição Ministro/Vocal, opção opcional (desmarcada por padrão) de aplicar a Formação padrão aos cultos do mês selecionado ao salvar (removendo o botão solto _"Aplicar vagas padrão"_), atalho **"Restaurar formação padrão"** na edição de um culto, remoção do select técnico _"Vagas iniciais dos cultos"_ em Nova escala e movimentação de **"Copiar mês p/ WhatsApp"** para a aba _Montar Escala_ na visão de gerentes.
 
 ### BL-006 — Permitir selecionar mais de um dia de uma vez como restrição de comparecimento
 
@@ -118,7 +118,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Tipo:** Nova funcionalidade
 - **Prioridade:** A definir
 - **Status:** Novo
-- **Descrição:** Criar uma Central de Eventos no aplicativo para que as pessoas possam consultar a agenda geral da igreja de forma centralizada.
+- **Descrição:** Criar uma Central de Eventos no aplicativo para cadastrar os próximos eventos da igreja e permitir que as pessoas consultem a agenda geral de forma centralizada. Os eventos cadastrados devem aparecer na tela inicial (primeira página) como um calendário de próximos eventos. Como evolução futura, permitir que os usuários se inscrevam nos eventos.
 
 ### BL-010 — Criar ícone do aplicativo e adicionar favicon
 

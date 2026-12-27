@@ -2,19 +2,27 @@ import {
   BatchCreateWorshipServicesSchema,
   CreateWorshipServiceSchema,
   UpdateWorshipServiceSchema,
-  WorshipFunctionCategory,
-  WorshipSlotGender,
   type RecurrenceRuleInput,
   type WorshipFunctionDto,
   type WorshipScheduleServiceDto,
   type WorshipSlotInput,
 } from '@comuniva/shared';
-import { Plus, Trash2, X } from 'lucide-react';
+import { Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { WEEKDAY_NAMES_PT_BR, getSchedulingErrorMessage } from './worship-scheduling-helpers';
+import { cn } from '@/lib/cn';
+import { SlotStepperEditor } from './slot-stepper-editor';
+import {
+  WEEKDAY_NAMES_PT_BR,
+  buildSlotMap,
+  formatMonthYearPtBr,
+  formatShortDayMonth,
+  getSchedulingErrorMessage,
+  getWeekdayDatesInMonth,
+  slotMapToInputs,
+} from './worship-scheduling-helpers';
 import {
   useBatchCreateWorshipServicesMutation,
   useCreateWorshipServiceMutation,
@@ -23,7 +31,7 @@ import {
 
 export interface ServiceEditorSheetProps {
   isOpen: boolean;
-  mode: 'single' | 'batch';
+  initialMode?: 'single' | 'batch';
   scheduleId: string;
   year: number;
   month: number;
@@ -34,59 +42,8 @@ export interface ServiceEditorSheetProps {
   onSaved: (message: string) => void;
 }
 
-function buildSlotMap(
-  functions: WorshipFunctionDto[],
-  initialSlots: WorshipSlotInput[],
-): Record<string, number> {
-  const map: Record<string, number> = {};
-  for (const fn of functions) {
-    if (fn.category === WorshipFunctionCategory.VOCAL) {
-      map[`${fn.id}:${WorshipSlotGender.MALE}`] = 0;
-      map[`${fn.id}:${WorshipSlotGender.FEMALE}`] = 0;
-      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
-    } else {
-      map[`${fn.id}:${WorshipSlotGender.ANY}`] = 0;
-    }
-  }
-  for (const slot of initialSlots) {
-    map[`${slot.functionId}:${slot.vocalGender}`] = slot.requiredCount;
-  }
-  return map;
-}
-
-function slotMapToInputs(
-  functions: WorshipFunctionDto[],
-  slotMap: Record<string, number>,
-): WorshipSlotInput[] {
-  const result: WorshipSlotInput[] = [];
-  for (const fn of functions) {
-    if (fn.category === WorshipFunctionCategory.VOCAL) {
-      for (const gender of [
-        WorshipSlotGender.MALE,
-        WorshipSlotGender.FEMALE,
-        WorshipSlotGender.ANY,
-      ]) {
-        const count = slotMap[`${fn.id}:${gender}`] ?? 0;
-        if (count > 0) {
-          result.push({ functionId: fn.id, vocalGender: gender, requiredCount: count });
-        }
-      }
-    } else {
-      const count = slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0;
-      if (count > 0) {
-        result.push({
-          functionId: fn.id,
-          vocalGender: WorshipSlotGender.ANY,
-          requiredCount: count,
-        });
-      }
-    }
-  }
-  return result;
-}
-
 function InnerServiceForm({
-  mode,
+  initialMode = 'single',
   scheduleId,
   year,
   month,
@@ -101,6 +58,7 @@ function InnerServiceForm({
   const updateMutation = useUpdateWorshipServiceMutation(scheduleId);
   const batchMutation = useBatchCreateWorshipServicesMutation(scheduleId);
 
+  const [mode, setMode] = useState<'single' | 'batch'>(isEditing ? 'single' : initialMode);
   const defaultDate = `${year}-${String(month).padStart(2, '0')}-01`;
   const [title, setTitle] = useState(service?.title ?? '');
   const [serviceDate, setServiceDate] = useState(service?.serviceDate ?? defaultDate);
@@ -125,20 +83,21 @@ function InnerServiceForm({
 
   const isSubmitting =
     createMutation.isPending || updateMutation.isPending || batchMutation.isPending;
+  const monthLabel = formatMonthYearPtBr(year, month);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
 
-    if (mode === 'batch') {
+    if (!isEditing && mode === 'batch') {
       const parsed = BatchCreateWorshipServicesSchema.safeParse({ recurrences });
       if (!parsed.success) {
-        setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique as regras semanais.');
+        setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique os dias semanais.');
         return;
       }
       try {
         await batchMutation.mutateAsync(parsed.data);
-        onSaved('Cultos gerados em lote com sucesso.');
+        onSaved('Cultos semanais criados com sucesso.');
       } catch (error) {
         setErrorMessage(getSchedulingErrorMessage(error));
       }
@@ -196,17 +155,50 @@ function InnerServiceForm({
     >
       {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
-      {mode === 'batch' ? (
+      {!isEditing ? (
+        <div
+          role="tablist"
+          aria-label="Modo de criação de cultos"
+          className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-surface-muted/50 p-1"
+        >
+          {[
+            { key: 'single' as const, label: 'Culto avulso' },
+            { key: 'batch' as const, label: 'Cultos semanais' },
+          ].map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              role="tab"
+              aria-selected={mode === option.key}
+              disabled={isSubmitting}
+              onClick={() => {
+                setMode(option.key);
+                setErrorMessage(null);
+              }}
+              className={cn(
+                'min-h-9 cursor-pointer rounded-md px-3 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+                mode === option.key
+                  ? 'bg-surface font-medium text-ink shadow-xs'
+                  : 'text-muted hover:text-ink',
+              )}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {!isEditing && mode === 'batch' ? (
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-sm text-muted">
-              Gera automaticamente todas as datas do mês para cada regra semanal (usando as vagas
-              padrão atuais).
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs leading-relaxed text-muted">
+              Cria todas as datas do mês para os dias escolhidos usando a Formação padrão atual.
             </p>
             <Button
               type="button"
               variant="outline"
               size="sm"
+              disabled={isSubmitting}
               onClick={() =>
                 setRecurrences((prev) => [
                   ...prev,
@@ -215,67 +207,76 @@ function InnerServiceForm({
               }
             >
               <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Regra</span>
+              <span>Adicionar dia semanal</span>
             </Button>
           </div>
 
-          {recurrences.map((rule, idx) => (
-            <div
-              key={idx}
-              className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted/40 p-3"
-            >
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px_auto]">
-                <select
-                  aria-label={`Dia da semana lote ${idx + 1}`}
-                  value={rule.weekday}
-                  onChange={(event) =>
-                    setRecurrences((prev) =>
-                      prev.map((r, i) =>
-                        i === idx ? { ...r, weekday: Number(event.target.value) } : r,
-                      ),
-                    )
-                  }
-                  className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
-                >
-                  {WEEKDAY_NAMES_PT_BR.map((wd, wIdx) => (
-                    <option key={wd} value={wIdx}>
-                      {wd}
-                    </option>
-                  ))}
-                </select>
+          {recurrences.map((rule, idx) => {
+            const previewDates = getWeekdayDatesInMonth(year, month, rule.weekday);
+            return (
+              <div
+                key={idx}
+                className="flex flex-col gap-2 rounded-lg border border-border bg-surface-muted/40 p-3"
+              >
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_110px_auto]">
+                  <select
+                    aria-label={`Dia da semana ${idx + 1}`}
+                    value={rule.weekday}
+                    onChange={(event) =>
+                      setRecurrences((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, weekday: Number(event.target.value) } : r,
+                        ),
+                      )
+                    }
+                    className="h-9 rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
+                  >
+                    {WEEKDAY_NAMES_PT_BR.map((wd, wIdx) => (
+                      <option key={wd} value={wIdx}>
+                        {wd}
+                      </option>
+                    ))}
+                  </select>
+                  <Input
+                    aria-label={`Horário ${idx + 1}`}
+                    type="time"
+                    value={rule.startTime}
+                    onChange={(event) =>
+                      setRecurrences((prev) =>
+                        prev.map((r, i) =>
+                          i === idx ? { ...r, startTime: event.target.value } : r,
+                        ),
+                      )
+                    }
+                    className="h-9"
+                  />
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={`Remover dia semanal ${idx + 1}`}
+                    onClick={() => setRecurrences((prev) => prev.filter((_, i) => i !== idx))}
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden="true" />
+                  </Button>
+                </div>
                 <Input
-                  aria-label={`Horário lote ${idx + 1}`}
-                  type="time"
-                  value={rule.startTime}
+                  aria-label={`Título ${idx + 1}`}
+                  value={rule.title}
                   onChange={(event) =>
                     setRecurrences((prev) =>
-                      prev.map((r, i) => (i === idx ? { ...r, startTime: event.target.value } : r)),
+                      prev.map((r, i) => (i === idx ? { ...r, title: event.target.value } : r)),
                     )
                   }
-                  className="h-9"
+                  placeholder="Ex.: Culto Domingo Noite"
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  aria-label={`Remover regra lote ${idx + 1}`}
-                  onClick={() => setRecurrences((prev) => prev.filter((_, i) => i !== idx))}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </Button>
+                <p className="text-[11px] text-muted">
+                  {previewDates.length} {previewDates.length === 1 ? 'data' : 'datas'} em{' '}
+                  {monthLabel}: {previewDates.map(formatShortDayMonth).join(', ')}
+                </p>
               </div>
-              <Input
-                aria-label={`Título lote ${idx + 1}`}
-                value={rule.title}
-                onChange={(event) =>
-                  setRecurrences((prev) =>
-                    prev.map((r, i) => (i === idx ? { ...r, title: event.target.value } : r)),
-                  )
-                }
-                placeholder="Ex.: Culto Domingo Noite"
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <>
@@ -337,84 +338,34 @@ function InnerServiceForm({
             />
           </div>
 
-          <div className="flex flex-col gap-2 rounded-lg border border-border p-3">
-            <div>
-              <p className="text-sm font-medium text-ink">Vagas do culto</p>
-              <p className="text-xs text-muted">
-                Em Vocal, informe o total de vozes M/F desejado no culto (o Ministro escalado abate
-                automaticamente 1 vaga do seu gênero).
-              </p>
-            </div>
-
-            <div className="flex flex-col gap-2.5">
-              {functions.map((fn) => {
-                if (fn.category === WorshipFunctionCategory.VOCAL) {
-                  return (
-                    <div key={fn.id} className="rounded-md bg-surface-muted/40 p-2.5">
-                      <p className="mb-2 text-xs font-semibold text-ink">{fn.name}</p>
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { gender: WorshipSlotGender.MALE, label: 'Masc.' },
-                          { gender: WorshipSlotGender.FEMALE, label: 'Fem.' },
-                          { gender: WorshipSlotGender.ANY, label: 'Indif.' },
-                        ].map((g) => (
-                          <div key={g.gender} className="flex flex-col gap-1">
-                            <label
-                              htmlFor={`slot-${fn.id}-${g.gender}`}
-                              className="text-[11px] text-muted"
-                            >
-                              {g.label}
-                            </label>
-                            <Input
-                              id={`slot-${fn.id}-${g.gender}`}
-                              type="number"
-                              min={0}
-                              max={20}
-                              value={slotMap[`${fn.id}:${g.gender}`] ?? 0}
-                              onChange={(event) =>
-                                setSlotMap((prev) => ({
-                                  ...prev,
-                                  [`${fn.id}:${g.gender}`]: Math.max(
-                                    0,
-                                    Math.min(20, Number(event.target.value) || 0),
-                                  ),
-                                }))
-                              }
-                              className="h-8 text-xs"
-                            />
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                }
-
-                return (
-                  <div key={fn.id} className="flex items-center justify-between gap-3">
-                    <label htmlFor={`slot-${fn.id}-ANY`} className="text-sm text-ink">
-                      {fn.name}
-                    </label>
-                    <Input
-                      id={`slot-${fn.id}-ANY`}
-                      type="number"
-                      min={0}
-                      max={20}
-                      value={slotMap[`${fn.id}:${WorshipSlotGender.ANY}`] ?? 0}
-                      onChange={(event) =>
-                        setSlotMap((prev) => ({
-                          ...prev,
-                          [`${fn.id}:${WorshipSlotGender.ANY}`]: Math.max(
-                            0,
-                            Math.min(20, Number(event.target.value) || 0),
-                          ),
-                        }))
-                      }
-                      className="h-8 w-20 text-xs"
-                    />
-                  </div>
-                );
-              })}
-            </div>
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium text-ink">Vagas do culto</p>
+            <SlotStepperEditor
+              functions={functions}
+              slotMap={slotMap}
+              idPrefix="slot"
+              disabled={isSubmitting}
+              onChange={(key, nextValue) =>
+                setSlotMap((prev) => ({
+                  ...prev,
+                  [key]: nextValue,
+                }))
+              }
+              headerAction={
+                isEditing && defaultSlots.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isSubmitting}
+                    onClick={() => setSlotMap(buildSlotMap(functions, defaultSlots))}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Restaurar formação padrão</span>
+                  </Button>
+                ) : undefined
+              }
+            />
           </div>
         </>
       )}
@@ -426,8 +377,8 @@ function InnerServiceForm({
         <Button type="submit" disabled={isSubmitting}>
           {isSubmitting
             ? 'Salvando...'
-            : mode === 'batch'
-              ? 'Gerar cultos'
+            : !isEditing && mode === 'batch'
+              ? 'Criar cultos semanais'
               : isEditing
                 ? 'Salvar culto'
                 : 'Adicionar culto'}
@@ -439,7 +390,7 @@ function InnerServiceForm({
 
 export function ServiceEditorSheet({
   isOpen,
-  mode,
+  initialMode = 'single',
   scheduleId,
   year,
   month,
@@ -477,11 +428,7 @@ export function ServiceEditorSheet({
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id="service-editor-title" className="text-base font-semibold text-ink">
-            {mode === 'batch'
-              ? 'Gerar cultos em lote'
-              : service
-                ? 'Editar culto e vagas'
-                : 'Novo culto'}
+            {service ? 'Editar culto e vagas' : 'Adicionar cultos'}
           </h2>
           <Button
             type="button"
@@ -496,8 +443,8 @@ export function ServiceEditorSheet({
 
         <div className="overflow-y-auto px-5 py-4">
           <InnerServiceForm
-            key={`${mode}-${service ? `${service.id}-${service.title}-${service.serviceDate}-${service.startTime}-${service.slots.length}` : 'new'}`}
-            mode={mode}
+            key={`${initialMode}-${service ? `${service.id}-${service.title}-${service.serviceDate}-${service.startTime}-${service.slots.length}` : 'new'}`}
+            initialMode={initialMode}
             scheduleId={scheduleId}
             year={year}
             month={month}
