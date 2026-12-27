@@ -523,4 +523,213 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
     await user.click(screen.getByRole('button', { name: 'Publicar escala' }));
     expect(await screen.findByText('Publicada')).toBeInTheDocument();
   });
+
+  it('supports multi-select unavailable services with invert/select-all/clear, disabled already-registered items, owner switch reset, and individual edit', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: MEMBERS[0]!, canManage: true };
+
+    const SVC_1 = '550e8400-e29b-41d4-a716-446655440211';
+    const SVC_2 = '550e8400-e29b-41d4-a716-446655440212';
+    const SVC_3 = '550e8400-e29b-41d4-a716-446655440213';
+    const EXISTING_CONSTRAINT_ID = '550e8400-e29b-41d4-a716-446655440910';
+
+    const multiServices = [
+      {
+        id: SVC_1,
+        scheduleId: SCHEDULE_ID,
+        title: 'Culto Domingo 03',
+        serviceDate: '2026-05-03',
+        startTime: '19:00',
+        notes: null,
+        slots: [],
+        assignments: [],
+      },
+      {
+        id: SVC_2,
+        scheduleId: SCHEDULE_ID,
+        title: 'Culto Domingo 10',
+        serviceDate: '2026-05-10',
+        startTime: '19:00',
+        notes: null,
+        slots: [],
+        assignments: [],
+      },
+      {
+        id: SVC_3,
+        scheduleId: SCHEDULE_ID,
+        title: 'Culto Domingo 17',
+        serviceDate: '2026-05-17',
+        startTime: '19:00',
+        notes: null,
+        slots: [],
+        assignments: [],
+      },
+    ];
+
+    const constraints: WorshipConstraintDto[] = [
+      {
+        id: EXISTING_CONSTRAINT_ID,
+        scheduleId: SCHEDULE_ID,
+        teamMemberId: MEMBER_LEADER_ID,
+        memberName: 'Carlão',
+        type: WorshipConstraintType.UNAVAILABLE_SERVICE,
+        severity: WorshipConstraintSeverity.HARD,
+        serviceId: SVC_1,
+        serviceTitle: 'Culto Domingo 03',
+        serviceDate: '2026-05-03',
+        startTime: '19:00',
+        maxServices: null,
+        targetTeamMemberId: null,
+        targetMemberName: null,
+        pairMode: null,
+        reason: 'Já marcado',
+        createdAt: '2026-04-02T12:00:00.000Z',
+        updatedAt: '2026-04-02T12:00:00.000Z',
+      },
+    ];
+
+    const postMock = vi.fn(async (path: string, body: unknown) => {
+      if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}/constraints/batch`) {
+        const payload = body as {
+          teamMemberId?: string;
+          severity: WorshipConstraintSeverity;
+          serviceIds: string[];
+          reason?: string | null;
+        };
+        const created = payload.serviceIds.map((svcId, idx) => ({
+          id: `550e8400-e29b-41d4-a716-44665544092${idx}`,
+          scheduleId: SCHEDULE_ID,
+          teamMemberId: payload.teamMemberId ?? MEMBER_LEADER_ID,
+          memberName: payload.teamMemberId === MEMBER_GUITAR_ID ? 'Lucas' : 'Carlão',
+          type: WorshipConstraintType.UNAVAILABLE_SERVICE,
+          severity: payload.severity,
+          serviceId: svcId,
+          serviceTitle: multiServices.find((s) => s.id === svcId)?.title ?? '',
+          serviceDate: multiServices.find((s) => s.id === svcId)?.serviceDate ?? null,
+          startTime: '19:00',
+          maxServices: null,
+          targetTeamMemberId: null,
+          targetMemberName: null,
+          pairMode: null,
+          reason: payload.reason ?? null,
+          createdAt: '2026-04-03T12:00:00.000Z',
+          updatedAt: '2026-04-03T12:00:00.000Z',
+        }));
+        constraints.push(...created);
+        return { data: created } as never;
+      }
+      throw new Error(`Unexpected POST ${path}`);
+    });
+
+    const patchMock = vi.fn(async (path: string) => {
+      if (
+        path ===
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/constraints/${EXISTING_CONSTRAINT_ID}`
+      ) {
+        return constraints[0] as never;
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/worship-team/me') return myRes as never;
+        if (path === '/worship-team/functions?isActive=true') return { data: FUNCTIONS } as never;
+        if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
+        if (path === '/worship-scheduling/default-slots') return { data: [] } as never;
+        if (
+          path === '/worship-scheduling/schedules' ||
+          path === '/worship-scheduling/schedules?includeLatestDetail=true'
+        ) {
+          return { data: [makeScheduleSummary(WorshipScheduleStatus.COLLECTING)] } as never;
+        }
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          return {
+            schedule: {
+              ...makeScheduleSummary(WorshipScheduleStatus.COLLECTING),
+              serviceCount: multiServices.length,
+              constraintCount: constraints.length,
+            },
+            services: multiServices,
+            constraints: [...constraints],
+            diagnostics: null,
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: postMock as ApiClient['post'],
+      put: vi.fn(),
+      patch: patchMock as ApiClient['patch'],
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/worship/schedules'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    await user.click(await screen.findByRole('tab', { name: /Restrições da Equipe/i }));
+    await user.click(screen.getByRole('button', { name: 'Adicionar para membro' }));
+
+    const dialog = await screen.findByRole('dialog');
+    const cb1 = within(dialog).getByRole('checkbox', { name: /Culto Domingo 03/i });
+    const cb2 = within(dialog).getByRole('checkbox', { name: /Culto Domingo 10/i });
+    const cb3 = within(dialog).getByRole('checkbox', { name: /Culto Domingo 17/i });
+
+    // Already registered service for leader is disabled with badge
+    expect(cb1).toBeDisabled();
+    expect(within(dialog).getByText('Já cadastrado')).toBeInTheDocument();
+
+    // "Selecionar todos" selects only eligible services (ignores already registered)
+    await user.click(within(dialog).getByRole('button', { name: 'Selecionar todos' }));
+    expect(cb1).not.toBeChecked();
+    expect(cb2).toBeChecked();
+    expect(cb3).toBeChecked();
+
+    // "Limpar" clears selection
+    await user.click(within(dialog).getByRole('button', { name: 'Limpar' }));
+    expect(cb2).not.toBeChecked();
+    expect(cb3).not.toBeChecked();
+
+    // Switch owner -> clears selection and enables SVC_1 for Lucas
+    await user.click(cb2);
+    await user.selectOptions(within(dialog).getByLabelText('Membro da equipe *'), MEMBER_GUITAR_ID);
+    expect(within(dialog).getByRole('checkbox', { name: /Culto Domingo 03/i })).toBeEnabled();
+    expect(within(dialog).getByRole('checkbox', { name: /Culto Domingo 10/i })).not.toBeChecked();
+
+    // BL-004 flow: mark the only available service (SVC_1) and click "Inverter seleção"
+    await user.click(within(dialog).getByRole('checkbox', { name: /Culto Domingo 03/i }));
+    await user.click(within(dialog).getByRole('button', { name: 'Inverter seleção' }));
+    expect(within(dialog).getByRole('checkbox', { name: /Culto Domingo 03/i })).not.toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: /Culto Domingo 10/i })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: /Culto Domingo 17/i })).toBeChecked();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Salvar 2 restrições' }));
+    await waitFor(() =>
+      expect(postMock).toHaveBeenCalledWith(
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/constraints/batch`,
+        expect.objectContaining({
+          teamMemberId: MEMBER_GUITAR_ID,
+          severity: WorshipConstraintSeverity.HARD,
+          serviceIds: [SVC_2, SVC_3],
+        }),
+        expect.anything(),
+      ),
+    );
+    expect(
+      await screen.findByText('2 restrições/preferências salvas com sucesso.'),
+    ).toBeInTheDocument();
+
+    // Individual edit still uses single select and PATCH
+    const editButtons = screen.getAllByRole('button', { name: 'Editar' });
+    await user.click(editButtons[0]!);
+    const editDialog = await screen.findByRole('dialog');
+    expect(within(editDialog).getByLabelText('Culto *')).toBeInTheDocument();
+    await user.click(within(editDialog).getByRole('button', { name: 'Atualizar' }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalledTimes(1));
+  });
 });

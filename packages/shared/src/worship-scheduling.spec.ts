@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PersonGender } from './people';
 import { WorshipFunctionCategory } from './worship-team';
 import {
+  BatchCreateWorshipConstraintsSchema,
   CreateWorshipConstraintSchema,
   CreateWorshipScheduleSchema,
   CreateWorshipServiceSchema,
@@ -124,6 +125,56 @@ describe('worship-scheduling shared contracts', () => {
     ).toBe(true);
 
     expect(UpdateWorshipConstraintSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('validates BatchCreateWorshipConstraintsSchema for multiple unavailable services', () => {
+    const SERVICE_2 = '44444444-4444-4444-8444-444444444445';
+
+    const single = BatchCreateWorshipConstraintsSchema.parse({
+      severity: WorshipConstraintSeverity.HARD,
+      serviceIds: [SERVICE_1],
+      reason: '   ',
+    });
+    expect(single.serviceIds).toEqual([SERVICE_1]);
+    expect(single.reason).toBeNull();
+
+    const multiple = BatchCreateWorshipConstraintsSchema.parse({
+      teamMemberId: MEMBER_1,
+      severity: WorshipConstraintSeverity.SOFT,
+      serviceIds: [SERVICE_1, SERVICE_2],
+      reason: 'Viagem em família',
+    });
+    expect(multiple.serviceIds).toEqual([SERVICE_1, SERVICE_2]);
+    expect(multiple.reason).toBe('Viagem em família');
+
+    expect(
+      BatchCreateWorshipConstraintsSchema.safeParse({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BatchCreateWorshipConstraintsSchema.safeParse({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: ['not-a-uuid'],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BatchCreateWorshipConstraintsSchema.safeParse({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [SERVICE_1, SERVICE_1],
+      }).success,
+    ).toBe(false);
+
+    expect(
+      BatchCreateWorshipConstraintsSchema.safeParse({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [SERVICE_1],
+        reason: 'a'.repeat(241),
+      }).success,
+    ).toBe(false);
   });
 
   it('rejects duplicate assignments in ReplaceScheduleAssignmentsSchema', () => {

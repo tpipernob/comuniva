@@ -1016,8 +1016,24 @@ class InMemorySchedulingPrismaService {
       if (where.scheduleId !== undefined && svc.scheduleId !== where.scheduleId) return null;
       return svc;
     },
-    findMany: async ({ where }: { where: { churchId: string } }) => {
-      return [...this.scheduleServices.values()].filter((s) => s.churchId === where.churchId);
+    findMany: async ({
+      where,
+    }: {
+      where: { churchId: string; scheduleId?: string; id?: { in: string[] } };
+    }) => {
+      return [...this.scheduleServices.values()]
+        .filter((s) => {
+          if (s.churchId !== where.churchId) return false;
+          if (where.scheduleId !== undefined && s.scheduleId !== where.scheduleId) return false;
+          if (where.id?.in && !where.id.in.includes(s.id)) return false;
+          return true;
+        })
+        .sort(
+          (a, b) =>
+            a.serviceDate.getTime() - b.serviceDate.getTime() ||
+            a.startTime.localeCompare(b.startTime) ||
+            a.id.localeCompare(b.id),
+        );
     },
     create: async ({
       data,
@@ -1109,6 +1125,7 @@ class InMemorySchedulingPrismaService {
         teamMemberId?: string;
         type?: PrismaWorshipConstraintType;
         severity?: PrismaWorshipConstraintSeverity;
+        serviceId?: string | { in: string[] };
       };
     }) => {
       return [...this.scheduleConstraints.values()]
@@ -1117,6 +1134,13 @@ class InMemorySchedulingPrismaService {
           if (where.teamMemberId && c.teamMemberId !== where.teamMemberId) return false;
           if (where.type && c.type !== where.type) return false;
           if (where.severity && c.severity !== where.severity) return false;
+          if (where.serviceId !== undefined) {
+            if (typeof where.serviceId === 'string') {
+              if (c.serviceId !== where.serviceId) return false;
+            } else if (!c.serviceId || !where.serviceId.in.includes(c.serviceId)) {
+              return false;
+            }
+          }
           return true;
         })
         .map((c) => this.hydrateConstraint(c));
@@ -1508,6 +1532,85 @@ describe('WorshipSchedulingModule (E2E)', () => {
         type: WorshipConstraintType.MAX_SERVICES_PER_MONTH,
         severity: WorshipConstraintSeverity.HARD,
         maxServices: 1,
+      })
+      .expect(404);
+  });
+
+  it('supports batch creation of UNAVAILABLE_SERVICE constraints with RBAC, 409 conflict, and 404 isolation', async () => {
+    const createRes = await request(app.getHttpServer())
+      .post('/api/v1/worship-scheduling/schedules')
+      .set('Authorization', 'Bearer token-worship-leader')
+      .send({
+        year: 2026,
+        month: 6,
+        slotSource: ScheduleSlotSource.DEFAULT,
+        recurrences: [{ weekday: 0, startTime: '19:00', title: 'Culto Domingo' }],
+      })
+      .expect(201);
+
+    const scheduleId = createRes.body.schedule.id as string;
+    const services = createRes.body.services as Array<{ id: string }>;
+    expect(services.length).toBeGreaterThanOrEqual(3);
+
+    // 1. Common member creates batch unavailability for multiple services (201)
+    const memberBatchRes = await request(app.getHttpServer())
+      .post(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints/batch`)
+      .set('Authorization', 'Bearer token-worship-member')
+      .send({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [services[0]!.id, services[1]!.id],
+        reason: 'Viagem',
+      })
+      .expect(201);
+    expect(memberBatchRes.body.data).toHaveLength(2);
+
+    // 2. Common member trying to create batch for another member -> 403
+    await request(app.getHttpServer())
+      .post(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints/batch`)
+      .set('Authorization', 'Bearer token-worship-member')
+      .send({
+        teamMemberId: MEMBER_LEADER_ID,
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [services[2]!.id],
+      })
+      .expect(403);
+
+    // 3. Re-sending a mix of existing + new service -> 409 with NO partial creation
+    await request(app.getHttpServer())
+      .post(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints/batch`)
+      .set('Authorization', 'Bearer token-worship-member')
+      .send({
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [services[1]!.id, services[2]!.id],
+      })
+      .expect(409);
+
+    const listAfterConflict = await request(app.getHttpServer())
+      .get(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints`)
+      .set('Authorization', 'Bearer token-worship-member')
+      .expect(200);
+    expect(listAfterConflict.body.data).toHaveLength(2);
+
+    // 4. Leader creates batch for another member (201)
+    const leaderBatchRes = await request(app.getHttpServer())
+      .post(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints/batch`)
+      .set('Authorization', 'Bearer token-worship-leader')
+      .send({
+        teamMemberId: MEMBER_VOCAL_F_ID,
+        severity: WorshipConstraintSeverity.SOFT,
+        serviceIds: [services[0]!.id, services[2]!.id],
+      })
+      .expect(201);
+    expect(leaderBatchRes.body.data).toHaveLength(2);
+
+    // 5. Foreign church serviceId -> 404
+    await request(app.getHttpServer())
+      .post(`/api/v1/worship-scheduling/schedules/${scheduleId}/constraints/batch`)
+      .set('Authorization', 'Bearer token-worship-leader')
+      .send({
+        teamMemberId: MEMBER_VOCAL_F_ID,
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [CHURCH_B_SERVICE_ID],
       })
       .expect(404);
   });

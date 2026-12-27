@@ -1,4 +1,5 @@
 import {
+  BatchCreateWorshipConstraintsSchema,
   CreateWorshipConstraintSchema,
   UpdateWorshipConstraintSchema,
   WorshipConstraintSeverity,
@@ -9,8 +10,9 @@ import {
   type WorshipTeamMemberPublicDto,
 } from '@comuniva/shared';
 import { X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -21,6 +23,7 @@ import {
   getSchedulingErrorMessage,
 } from './worship-scheduling-helpers';
 import {
+  useBatchCreateWorshipConstraintsMutation,
   useCreateWorshipConstraintMutation,
   useUpdateWorshipConstraintMutation,
 } from './worship-scheduling-hooks';
@@ -33,6 +36,7 @@ export interface ConstraintSheetProps {
   constraint: WorshipConstraintDto | null;
   services: WorshipScheduleServiceDto[];
   teamMembers: WorshipTeamMemberPublicDto[];
+  existingConstraints?: WorshipConstraintDto[];
   onClose: () => void;
   onSaved: (message: string) => void;
 }
@@ -49,11 +53,13 @@ function InnerConstraintForm({
   constraint,
   services,
   teamMembers,
+  existingConstraints = [],
   onClose,
   onSaved,
 }: Omit<ConstraintSheetProps, 'isOpen'>) {
   const isEditing = constraint !== null;
   const createMutation = useCreateWorshipConstraintMutation(scheduleId);
+  const batchCreateMutation = useBatchCreateWorshipConstraintsMutation(scheduleId);
   const updateMutation = useUpdateWorshipConstraintMutation(scheduleId);
 
   const [teamMemberId, setTeamMemberId] = useState(
@@ -66,6 +72,7 @@ function InnerConstraintForm({
     constraint?.severity ?? WorshipConstraintSeverity.HARD,
   );
   const [serviceId, setServiceId] = useState(constraint?.serviceId ?? services[0]?.id ?? '');
+  const [selectedServiceIds, setSelectedServiceIds] = useState<string[]>([]);
   const [maxServices, setMaxServices] = useState<number>(constraint?.maxServices ?? 2);
   const [targetTeamMemberId, setTargetTeamMemberId] = useState(
     constraint?.targetTeamMemberId ?? '',
@@ -76,12 +83,70 @@ function InnerConstraintForm({
   const [reason, setReason] = useState(constraint?.reason ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  const isSubmitting =
+    createMutation.isPending || batchCreateMutation.isPending || updateMutation.isPending;
   const eligibleTargets = teamMembers.filter((m) => m.id !== teamMemberId);
+
+  const activeOwnerTeamMemberId = canManage ? teamMemberId : myTeamMemberId;
+  const alreadyRegisteredServiceIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of existingConstraints) {
+      if (
+        item.type === WorshipConstraintType.UNAVAILABLE_SERVICE &&
+        item.teamMemberId === activeOwnerTeamMemberId &&
+        item.serviceId
+      ) {
+        ids.add(item.serviceId);
+      }
+    }
+    return ids;
+  }, [existingConstraints, activeOwnerTeamMemberId]);
+
+  const selectableServiceIds = useMemo(
+    () => services.filter((svc) => !alreadyRegisteredServiceIds.has(svc.id)).map((svc) => svc.id),
+    [services, alreadyRegisteredServiceIds],
+  );
+
+  const isBatchUnavailableCreate = !isEditing && type === WorshipConstraintType.UNAVAILABLE_SERVICE;
+
+  function toggleServiceSelection(targetServiceId: string) {
+    setSelectedServiceIds((prev) =>
+      prev.includes(targetServiceId)
+        ? prev.filter((id) => id !== targetServiceId)
+        : [...prev, targetServiceId],
+    );
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage(null);
+
+    if (isBatchUnavailableCreate) {
+      const parsed = BatchCreateWorshipConstraintsSchema.safeParse({
+        ...(canManage ? { teamMemberId } : {}),
+        severity,
+        serviceIds: selectedServiceIds,
+        reason: reason.trim() || null,
+      });
+
+      if (!parsed.success) {
+        setErrorMessage(parsed.error.issues[0]?.message ?? 'Selecione ao menos um culto.');
+        return;
+      }
+
+      try {
+        const res = await batchCreateMutation.mutateAsync(parsed.data);
+        const count = res.data.length;
+        onSaved(
+          count === 1
+            ? 'Restrição/preferência salva com sucesso.'
+            : `${count} restrições/preferências salvas com sucesso.`,
+        );
+      } catch (error) {
+        setErrorMessage(getSchedulingErrorMessage(error));
+      }
+      return;
+    }
 
     if (!isEditing) {
       const payload = {
@@ -157,6 +222,8 @@ function InnerConstraintForm({
             onChange={(event) => {
               const nextOwner = event.target.value;
               setTeamMemberId(nextOwner);
+              setSelectedServiceIds([]);
+              setErrorMessage(null);
               if (targetTeamMemberId === nextOwner) {
                 setTargetTeamMemberId('');
               }
@@ -213,24 +280,126 @@ function InnerConstraintForm({
       </div>
 
       {type === WorshipConstraintType.UNAVAILABLE_SERVICE ? (
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="constraint-service" className="text-sm font-medium text-ink">
-            Culto *
-          </label>
-          <select
-            id="constraint-service"
-            value={serviceId}
-            onChange={(event) => setServiceId(event.target.value)}
-            disabled={isSubmitting}
-            className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink"
-          >
-            {services.map((svc) => (
-              <option key={svc.id} value={svc.id}>
-                {svc.title} — {formatServiceDatePtBr(svc.serviceDate)} às {svc.startTime}
-              </option>
-            ))}
-          </select>
-        </div>
+        isEditing ? (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="constraint-service" className="text-sm font-medium text-ink">
+              Culto *
+            </label>
+            <select
+              id="constraint-service"
+              value={serviceId}
+              onChange={(event) => setServiceId(event.target.value)}
+              disabled={isSubmitting}
+              className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink"
+            >
+              {services.map((svc) => (
+                <option key={svc.id} value={svc.id}>
+                  {svc.title} — {formatServiceDatePtBr(svc.serviceDate)} às {svc.startTime}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          <fieldset className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <legend className="text-sm font-medium text-ink">Cultos indisponíveis *</legend>
+              <span className="text-xs text-muted">
+                {selectedServiceIds.length}{' '}
+                {selectedServiceIds.length === 1 ? 'selecionado' : 'selecionados'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting || selectableServiceIds.length === 0}
+                onClick={() => setSelectedServiceIds(selectableServiceIds)}
+              >
+                Selecionar todos
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting || selectableServiceIds.length === 0}
+                onClick={() =>
+                  setSelectedServiceIds((prev) =>
+                    selectableServiceIds.filter((id) => !prev.includes(id)),
+                  )
+                }
+              >
+                Inverter seleção
+              </Button>
+              {selectedServiceIds.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isSubmitting}
+                  onClick={() => setSelectedServiceIds([])}
+                >
+                  Limpar
+                </Button>
+              ) : null}
+            </div>
+
+            <p className="text-xs text-muted">
+              Dica: se puder servir em apenas 1 culto, marque-o e clique em Inverter seleção.
+            </p>
+
+            {services.length === 0 ? (
+              <p className="rounded-md border border-border px-3 py-3 text-xs text-muted">
+                Nenhum culto cadastrado neste mês.
+              </p>
+            ) : (
+              <div className="max-h-56 divide-y divide-border overflow-y-auto rounded-md border border-border">
+                {services.map((svc) => {
+                  const isAlreadyRegistered = alreadyRegisteredServiceIds.has(svc.id);
+                  const isChecked = selectedServiceIds.includes(svc.id);
+                  return (
+                    <label
+                      key={svc.id}
+                      className={`flex min-h-10 items-center justify-between gap-2 px-3 py-2 text-sm transition-colors ${
+                        isAlreadyRegistered
+                          ? 'cursor-not-allowed opacity-60'
+                          : 'cursor-pointer hover:bg-surface-alt'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          disabled={isSubmitting || isAlreadyRegistered}
+                          onChange={() => toggleServiceSelection(svc.id)}
+                          className="h-4 w-4 shrink-0 rounded border-border accent-primary"
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium text-ink">{svc.title}</span>
+                          <span className="block text-xs text-muted">
+                            {formatServiceDatePtBr(svc.serviceDate)} às {svc.startTime}
+                          </span>
+                        </span>
+                      </span>
+                      {isAlreadyRegistered ? (
+                        <Badge variant="secondary" className="shrink-0">
+                          Já cadastrado
+                        </Badge>
+                      ) : null}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+
+            {services.length > 0 && selectableServiceIds.length === 0 ? (
+              <Alert variant="neutral">
+                Todos os cultos deste mês já possuem indisponibilidade registrada para este membro.
+              </Alert>
+            ) : null}
+          </fieldset>
+        )
       ) : null}
 
       {type === WorshipConstraintType.MAX_SERVICES_PER_MONTH ? (
@@ -312,8 +481,17 @@ function InnerConstraintForm({
         <Button type="button" variant="outline" onClick={onClose} disabled={isSubmitting}>
           Cancelar
         </Button>
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Salvando...' : isEditing ? 'Atualizar' : 'Salvar restrição'}
+        <Button
+          type="submit"
+          disabled={isSubmitting || (isBatchUnavailableCreate && selectableServiceIds.length === 0)}
+        >
+          {isSubmitting
+            ? 'Salvando...'
+            : isEditing
+              ? 'Atualizar'
+              : isBatchUnavailableCreate && selectedServiceIds.length > 1
+                ? `Salvar ${selectedServiceIds.length} restrições`
+                : 'Salvar restrição'}
         </Button>
       </div>
     </form>
@@ -328,6 +506,7 @@ export function ConstraintSheet({
   constraint,
   services,
   teamMembers,
+  existingConstraints = [],
   onClose,
   onSaved,
 }: ConstraintSheetProps) {
@@ -381,6 +560,7 @@ export function ConstraintSheet({
             constraint={constraint}
             services={services}
             teamMembers={teamMembers}
+            existingConstraints={existingConstraints}
             onClose={onClose}
             onSaved={onSaved}
           />

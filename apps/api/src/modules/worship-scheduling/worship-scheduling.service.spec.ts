@@ -831,4 +831,172 @@ describe('WorshipSchedulingService', () => {
     expect(listCtx).toHaveLength(1);
     expect(listCtx[0]?.serviceDate).toBe('2026-05-03');
   });
+
+  describe('batchCreateUnavailableConstraints', () => {
+    const SERVICE_2 = '00000000-0000-4000-8000-000000000201';
+
+    it('creates multiple UNAVAILABLE_SERVICE constraints atomically in chronological order for member and leader', async () => {
+      const now = new Date('2026-04-20T12:00:00.000Z');
+      worshipTeamService.resolveActorAccess.mockResolvedValueOnce(MEMBER_ACCESS);
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({
+        id: MEMBER_2,
+        isActive: true,
+        person: { isActive: true },
+      });
+      prisma.worshipScheduleService.findMany.mockResolvedValue([
+        {
+          id: SERVICE_ID,
+          title: 'Culto 1',
+          serviceDate: new Date(Date.UTC(2026, 4, 3)),
+          startTime: '19:00',
+        },
+        {
+          id: SERVICE_2,
+          title: 'Culto 2',
+          serviceDate: new Date(Date.UTC(2026, 4, 10)),
+          startTime: '19:00',
+        },
+      ]);
+      prisma.worshipScheduleConstraint.findMany.mockResolvedValue([]);
+      prisma.worshipScheduleConstraint.create
+        .mockResolvedValueOnce({
+          ...createFullScheduleRecord().constraints[1]!,
+          id: 'c-batch-1',
+          serviceId: SERVICE_ID,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .mockResolvedValueOnce({
+          ...createFullScheduleRecord().constraints[1]!,
+          id: 'c-batch-2',
+          serviceId: SERVICE_2,
+          service: {
+            id: SERVICE_2,
+            title: 'Culto 2',
+            serviceDate: new Date(Date.UTC(2026, 4, 10)),
+            startTime: '19:00',
+          },
+          createdAt: now,
+          updatedAt: now,
+        });
+
+      const res = await service.batchCreateUnavailableConstraints(MEMBER_ACTOR, SCHEDULE_ID, {
+        severity: WorshipConstraintSeverity.HARD,
+        serviceIds: [SERVICE_2, SERVICE_ID],
+        reason: 'Viagem',
+      });
+
+      expect(res.data).toHaveLength(2);
+      expect(res.data[0]?.serviceId).toBe(SERVICE_ID);
+      expect(res.data[1]?.serviceId).toBe(SERVICE_2);
+      expect(prisma.worshipScheduleConstraint.create).toHaveBeenCalledTimes(2);
+
+      // Leader creating on behalf of MEMBER_2
+      worshipTeamService.resolveActorAccess.mockResolvedValueOnce(LEADER_ACCESS);
+      prisma.worshipScheduleConstraint.create.mockResolvedValueOnce({
+        ...createFullScheduleRecord().constraints[1]!,
+        id: 'c-batch-3',
+        serviceId: SERVICE_ID,
+        createdByUserId: USER_LEADER,
+      });
+      prisma.worshipScheduleService.findMany.mockResolvedValueOnce([
+        {
+          id: SERVICE_ID,
+          title: 'Culto 1',
+          serviceDate: new Date(Date.UTC(2026, 4, 3)),
+          startTime: '19:00',
+        },
+      ]);
+      const leaderRes = await service.batchCreateUnavailableConstraints(LEADER_ACTOR, SCHEDULE_ID, {
+        teamMemberId: MEMBER_2,
+        severity: WorshipConstraintSeverity.SOFT,
+        serviceIds: [SERVICE_ID],
+      });
+      expect(leaderRes.data).toHaveLength(1);
+    });
+
+    it('rejects common member creating batch constraints for another member with 403', async () => {
+      worshipTeamService.resolveActorAccess.mockResolvedValueOnce(MEMBER_ACCESS);
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+
+      await expect(
+        service.batchCreateUnavailableConstraints(MEMBER_ACTOR, SCHEDULE_ID, {
+          teamMemberId: MEMBER_1,
+          severity: WorshipConstraintSeverity.HARD,
+          serviceIds: [SERVICE_ID],
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.FORBIDDEN,
+        code: ErrorCode.FORBIDDEN,
+      });
+    });
+
+    it('rejects with 404 when any service is not found in the schedule', async () => {
+      worshipTeamService.resolveActorAccess.mockResolvedValueOnce(MEMBER_ACCESS);
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({
+        id: MEMBER_2,
+        isActive: true,
+        person: { isActive: true },
+      });
+      prisma.worshipScheduleService.findMany.mockResolvedValue([
+        {
+          id: SERVICE_ID,
+          title: 'Culto 1',
+          serviceDate: new Date(Date.UTC(2026, 4, 3)),
+          startTime: '19:00',
+        },
+      ]);
+
+      await expect(
+        service.batchCreateUnavailableConstraints(MEMBER_ACTOR, SCHEDULE_ID, {
+          severity: WorshipConstraintSeverity.HARD,
+          serviceIds: [SERVICE_ID, SERVICE_2],
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+      });
+      expect(prisma.worshipScheduleConstraint.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects with 409 without partial creation when any service already has unavailability', async () => {
+      worshipTeamService.resolveActorAccess.mockResolvedValueOnce(MEMBER_ACCESS);
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({
+        id: MEMBER_2,
+        isActive: true,
+        person: { isActive: true },
+      });
+      prisma.worshipScheduleService.findMany.mockResolvedValue([
+        {
+          id: SERVICE_ID,
+          title: 'Culto 1',
+          serviceDate: new Date(Date.UTC(2026, 4, 3)),
+          startTime: '19:00',
+        },
+        {
+          id: SERVICE_2,
+          title: 'Culto 2',
+          serviceDate: new Date(Date.UTC(2026, 4, 10)),
+          startTime: '19:00',
+        },
+      ]);
+      prisma.worshipScheduleConstraint.findMany.mockResolvedValue([
+        { id: 'existing-1', serviceId: SERVICE_ID },
+      ]);
+
+      await expect(
+        service.batchCreateUnavailableConstraints(MEMBER_ACTOR, SCHEDULE_ID, {
+          severity: WorshipConstraintSeverity.HARD,
+          serviceIds: [SERVICE_ID, SERVICE_2],
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+      });
+      expect(prisma.worshipScheduleConstraint.create).not.toHaveBeenCalled();
+    });
+  });
 });

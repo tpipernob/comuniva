@@ -10,6 +10,7 @@ import {
   WorshipScheduleStatus,
   WorshipSlotGender,
   type ApplyDefaultSlotsInput,
+  type BatchCreateWorshipConstraintsInput,
   type BatchCreateWorshipServicesInput,
   type CreateServiceAssignmentInput,
   type CreateWorshipConstraintInput,
@@ -836,6 +837,128 @@ export class WorshipSchedulingService {
     };
   }
 
+  private resolveConstraintOwnerTeamMemberId(
+    access: WorshipActorAccess,
+    requestedTeamMemberId?: string,
+  ): string {
+    if (access.canManageWorshipTeam) {
+      if (requestedTeamMemberId) {
+        return requestedTeamMemberId;
+      }
+      if (access.teamMemberId) {
+        return access.teamMemberId;
+      }
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Selecione o membro da equipe para esta restrição.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    if (requestedTeamMemberId && requestedTeamMemberId !== access.teamMemberId) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Você só pode cadastrar restrições para você mesmo.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    if (!access.teamMemberId) {
+      throw new AppException(
+        ErrorCode.FORBIDDEN,
+        'Membro da equipe de louvor não identificado.',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return access.teamMemberId;
+  }
+
+  async batchCreateUnavailableConstraints(
+    actor: AuthenticatedContext,
+    scheduleId: string,
+    input: BatchCreateWorshipConstraintsInput,
+  ): Promise<WorshipConstraintsResponseDto> {
+    const access = await this.requireCanViewTeam(actor, { includeTeamMember: true });
+    await this.findScheduleOrThrow(actor.churchId, scheduleId);
+
+    const ownerTeamMemberId = this.resolveConstraintOwnerTeamMemberId(access, input.teamMemberId);
+    await this.assertActiveTeamMemberInChurch(actor.churchId, ownerTeamMemberId);
+
+    try {
+      const createdRows = await this.prisma.$transaction(async (tx) => {
+        const services = await tx.worshipScheduleService.findMany({
+          where: {
+            churchId: actor.churchId,
+            scheduleId,
+            id: { in: input.serviceIds },
+          },
+          orderBy: [{ serviceDate: 'asc' }, { startTime: 'asc' }, { id: 'asc' }],
+        });
+
+        if (services.length !== input.serviceIds.length) {
+          throw new AppException(
+            ErrorCode.NOT_FOUND,
+            'Um ou mais cultos informados não foram encontrados nesta escala.',
+            HttpStatus.NOT_FOUND,
+          );
+        }
+
+        const existingConflicts = await tx.worshipScheduleConstraint.findMany({
+          where: {
+            churchId: actor.churchId,
+            scheduleId,
+            teamMemberId: ownerTeamMemberId,
+            type: PrismaWorshipConstraintType.UNAVAILABLE_SERVICE,
+            serviceId: { in: input.serviceIds },
+          },
+        });
+
+        if (existingConflicts.length > 0) {
+          throw new AppException(
+            ErrorCode.CONFLICT,
+            'Um ou mais cultos selecionados já possuem indisponibilidade cadastrada para este membro.',
+            HttpStatus.CONFLICT,
+          );
+        }
+
+        const rows: FullConstraintRecord[] = [];
+        for (const svc of services) {
+          const created = await tx.worshipScheduleConstraint.create({
+            data: {
+              churchId: actor.churchId,
+              scheduleId,
+              teamMemberId: ownerTeamMemberId,
+              type: PrismaWorshipConstraintType.UNAVAILABLE_SERVICE,
+              severity: input.severity as PrismaWorshipConstraintSeverity,
+              serviceId: svc.id,
+              maxServices: null,
+              targetTeamMemberId: null,
+              pairMode: null,
+              reason: input.reason ?? null,
+              createdByUserId: actor.userId,
+            },
+            include: CONSTRAINT_INCLUDE,
+          });
+          rows.push(created);
+        }
+
+        return rows;
+      });
+
+      return {
+        data: createdRows.map((row) => this.toConstraintDto(row)),
+      };
+    } catch (error) {
+      if (this.isPrismaUniqueViolation(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Um ou mais cultos selecionados já possuem indisponibilidade cadastrada para este membro.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+  }
+
   async createConstraint(
     actor: AuthenticatedContext,
     scheduleId: string,
@@ -844,36 +967,7 @@ export class WorshipSchedulingService {
     const access = await this.requireCanViewTeam(actor, { includeTeamMember: true });
     await this.findScheduleOrThrow(actor.churchId, scheduleId);
 
-    let ownerTeamMemberId: string;
-    if (access.canManageWorshipTeam) {
-      if (input.teamMemberId) {
-        ownerTeamMemberId = input.teamMemberId;
-      } else if (access.teamMemberId) {
-        ownerTeamMemberId = access.teamMemberId;
-      } else {
-        throw new AppException(
-          ErrorCode.VALIDATION_ERROR,
-          'Selecione o membro da equipe para esta restrição.',
-          HttpStatus.UNPROCESSABLE_ENTITY,
-        );
-      }
-    } else {
-      if (input.teamMemberId && input.teamMemberId !== access.teamMemberId) {
-        throw new AppException(
-          ErrorCode.FORBIDDEN,
-          'Você só pode cadastrar restrições para você mesmo.',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      if (!access.teamMemberId) {
-        throw new AppException(
-          ErrorCode.FORBIDDEN,
-          'Membro da equipe de louvor não identificado.',
-          HttpStatus.FORBIDDEN,
-        );
-      }
-      ownerTeamMemberId = access.teamMemberId;
-    }
+    const ownerTeamMemberId = this.resolveConstraintOwnerTeamMemberId(access, input.teamMemberId);
 
     await this.assertActiveTeamMemberInChurch(actor.churchId, ownerTeamMemberId);
 

@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   ApplyDefaultSlotsSchema,
+  BatchCreateWorshipConstraintsSchema,
   BatchCreateWorshipServicesSchema,
   CreateServiceAssignmentSchema,
   CreateWorshipConstraintSchema,
@@ -28,6 +29,7 @@ import {
   UpdateWorshipServiceSchema,
   UuidParamSchema,
   type ApplyDefaultSlotsInput,
+  type BatchCreateWorshipConstraintsInput,
   type BatchCreateWorshipServicesInput,
   type CreateServiceAssignmentInput,
   type CreateWorshipConstraintInput,
@@ -234,6 +236,26 @@ export class WorshipSchedulingController {
     query: ListWorshipConstraintsQuery,
   ): Promise<WorshipConstraintsResponseDto> {
     return this.worshipSchedulingService.listConstraints(actor, id, query);
+  }
+
+  @Post('schedules/:id/constraints/batch')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary:
+      'Cadastra indisponibilidades em lote para múltiplos cultos (próprias ou em nome de membro)',
+  })
+  @ApiResponse({ status: 201, description: 'Indisponibilidades cadastradas com sucesso' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente para este membro' })
+  @ApiResponse({ status: 404, description: 'Escala, membro ou culto não encontrado' })
+  @ApiResponse({ status: 409, description: 'Um ou mais cultos já possuem indisponibilidade' })
+  @ApiResponse({ status: 422, description: 'Dados de restrição inválidos' })
+  async batchCreateConstraints(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Body(new ZodValidationPipe(BatchCreateWorshipConstraintsSchema))
+    input: BatchCreateWorshipConstraintsInput,
+  ): Promise<WorshipConstraintsResponseDto> {
+    return this.worshipSchedulingService.batchCreateUnavailableConstraints(actor, id, input);
   }
 
   @Post('schedules/:id/constraints')

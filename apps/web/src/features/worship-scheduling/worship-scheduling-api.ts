@@ -10,6 +10,7 @@ import {
   WorshipSchedulesListResponseSchema,
   WorshipServiceMutationResponseSchema,
   type ApplyDefaultSlotsInput,
+  type BatchCreateWorshipConstraintsInput,
   type BatchCreateWorshipServicesInput,
   type CreateServiceAssignmentInput,
   type CreateWorshipConstraintInput,
@@ -204,6 +205,18 @@ export function createWorshipConstraint(
     `/worship-scheduling/schedules/${scheduleId}/constraints`,
     input,
     WorshipConstraintDtoSchema,
+  );
+}
+
+export function batchCreateWorshipConstraints(
+  apiClient: ApiClient,
+  scheduleId: string,
+  input: BatchCreateWorshipConstraintsInput,
+): Promise<WorshipConstraintsResponseDto> {
+  return apiClient.post(
+    `/worship-scheduling/schedules/${scheduleId}/constraints/batch`,
+    input,
+    WorshipConstraintsResponseSchema,
   );
 }
 

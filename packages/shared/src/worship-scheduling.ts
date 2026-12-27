@@ -504,6 +504,37 @@ export const CreateWorshipConstraintSchema = z
 
 export type CreateWorshipConstraintInput = z.infer<typeof CreateWorshipConstraintSchema>;
 
+export const BatchCreateWorshipConstraintsSchema = z
+  .object({
+    teamMemberId: z.preprocess(
+      emptyToUndefined,
+      z.string().uuid('Selecione um membro válido da equipe.').optional(),
+    ),
+    severity: WorshipConstraintSeveritySchema,
+    serviceIds: z
+      .array(z.string().uuid('Selecione um culto válido.'))
+      .min(1, 'Selecione ao menos um culto.')
+      .max(62, 'Limite máximo de 62 cultos por envio.'),
+    reason: optionalNullableTrimmedString(240, 'O motivo deve ter no máximo 240 caracteres.'),
+  })
+  .superRefine((data, ctx) => {
+    const seen = new Set<string>();
+    data.serviceIds.forEach((serviceId, index) => {
+      if (seen.has(serviceId)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['serviceIds', index],
+          message: 'Não repita o mesmo culto na seleção.',
+        });
+      }
+      seen.add(serviceId);
+    });
+  });
+
+export type BatchCreateWorshipConstraintsInput = z.infer<
+  typeof BatchCreateWorshipConstraintsSchema
+>;
+
 export const UpdateWorshipConstraintSchema = z
   .object({
     severity: WorshipConstraintSeveritySchema.optional(),

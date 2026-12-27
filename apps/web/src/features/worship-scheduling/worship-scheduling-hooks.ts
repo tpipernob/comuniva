@@ -1,5 +1,6 @@
 import type {
   ApplyDefaultSlotsInput,
+  BatchCreateWorshipConstraintsInput,
   BatchCreateWorshipServicesInput,
   CreateServiceAssignmentInput,
   CreateWorshipConstraintInput,
@@ -17,6 +18,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import {
   addServiceAssignment,
   applyDefaultWorshipSlots,
+  batchCreateWorshipConstraints,
   batchCreateWorshipServices,
   createWorshipConstraint,
   createWorshipSchedule,
@@ -195,6 +197,18 @@ export function useCreateWorshipConstraintMutation(scheduleId: string) {
   return useMutation({
     mutationFn: (input: CreateWorshipConstraintInput) =>
       createWorshipConstraint(apiClient, scheduleId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: worshipSchedulingKeys.all });
+    },
+  });
+}
+
+export function useBatchCreateWorshipConstraintsMutation(scheduleId: string) {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: BatchCreateWorshipConstraintsInput) =>
+      batchCreateWorshipConstraints(apiClient, scheduleId, input),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: worshipSchedulingKeys.all });
     },

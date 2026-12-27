@@ -1062,6 +1062,7 @@ export function WorshipSchedulingPage() {
           constraint={constraintSheetState.constraint}
           services={detail.services}
           teamMembers={activeMembers}
+          existingConstraints={detail.constraints}
           onClose={() => setConstraintSheetState({ open: false, constraint: null })}
           onSaved={(msg) => {
             setConstraintSheetState({ open: false, constraint: null });

@@ -44,6 +44,7 @@ describe('WorshipSchedulingController', () => {
       deleteService: jest.fn(),
       applyDefaultSlots: jest.fn(),
       listConstraints: jest.fn(),
+      batchCreateUnavailableConstraints: jest.fn(),
       createConstraint: jest.fn(),
       updateConstraint: jest.fn(),
       deleteConstraint: jest.fn(),
@@ -139,6 +140,17 @@ describe('WorshipSchedulingController', () => {
       type: WorshipConstraintType.MAX_SERVICES_PER_MONTH,
       severity: WorshipConstraintSeverity.SOFT,
       maxServices: 2,
+    });
+
+    await controller.batchCreateConstraints(ACTOR, SCHEDULE_ID, {
+      severity: WorshipConstraintSeverity.HARD,
+      serviceIds: [SERVICE_ID],
+      reason: 'Viagem',
+    });
+    expect(service.batchCreateUnavailableConstraints).toHaveBeenCalledWith(ACTOR, SCHEDULE_ID, {
+      severity: WorshipConstraintSeverity.HARD,
+      serviceIds: [SERVICE_ID],
+      reason: 'Viagem',
     });
 
     await controller.updateConstraint(ACTOR, SCHEDULE_ID, CONSTRAINT_ID, {
