@@ -10,8 +10,18 @@ import {
   type WorshipScheduleServiceDto,
   type WorshipSolverOptionDto,
 } from '@comuniva/shared';
-import { Check, Clock, Copy, Edit3, Plus, Settings, Sparkles, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import {
+  Check,
+  Clock,
+  Copy,
+  Edit3,
+  Image as ImageIcon,
+  Plus,
+  Settings,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -56,6 +66,10 @@ import {
   useWorshipScheduleDetailQuery,
   useWorshipSchedulesQuery,
 } from './worship-scheduling-hooks';
+
+const ScheduleImageModal = lazy(() =>
+  import('./schedule-image-modal').then((mod) => ({ default: mod.ScheduleImageModal })),
+);
 
 type ManagerTab = 'services' | 'constraints' | 'build';
 
@@ -115,6 +129,10 @@ export function WorshipSchedulingPage() {
   const [solverOptions, setSolverOptions] = useState<WorshipSolverOptionDto[]>([]);
   const [copiedMonth, setCopiedMonth] = useState(false);
   const [copiedServiceId, setCopiedServiceId] = useState<string | null>(null);
+  const [imageModalState, setImageModalState] = useState<{
+    open: boolean;
+    service: WorshipScheduleServiceDto | null;
+  }>({ open: false, service: null });
 
   // Manager constraints filters
   const [filterMemberId, setFilterMemberId] = useState<string>('');
@@ -241,6 +259,17 @@ export function WorshipSchedulingPage() {
             Carregando acesso às escalas de louvor...
           </CardContent>
         </Card>
+        {detail && imageModalState.open ? (
+          <Suspense fallback={null}>
+            <ScheduleImageModal
+              isOpen={imageModalState.open}
+              detail={detail}
+              service={imageModalState.service}
+              churchName={church?.name}
+              onClose={() => setImageModalState({ open: false, service: null })}
+            />
+          </Suspense>
+        ) : null}
       </AppShell>
     );
   }
@@ -249,6 +278,17 @@ export function WorshipSchedulingPage() {
     return (
       <AppShell>
         <Alert variant="danger">{getSchedulingErrorMessage(myTeamQuery.error)}</Alert>
+        {detail && imageModalState.open ? (
+          <Suspense fallback={null}>
+            <ScheduleImageModal
+              isOpen={imageModalState.open}
+              detail={detail}
+              service={imageModalState.service}
+              churchName={church?.name}
+              onClose={() => setImageModalState({ open: false, service: null })}
+            />
+          </Suspense>
+        ) : null}
       </AppShell>
     );
   }
@@ -280,6 +320,17 @@ export function WorshipSchedulingPage() {
             </Link>
           </CardContent>
         </Card>
+        {detail && imageModalState.open ? (
+          <Suspense fallback={null}>
+            <ScheduleImageModal
+              isOpen={imageModalState.open}
+              detail={detail}
+              service={imageModalState.service}
+              churchName={church?.name}
+              onClose={() => setImageModalState({ open: false, service: null })}
+            />
+          </Suspense>
+        ) : null}
       </AppShell>
     );
   }
@@ -396,24 +447,37 @@ export function WorshipSchedulingPage() {
                   {detail ? (
                     <div className="flex flex-wrap gap-2">
                       {!canManage && detail.schedule.status === WorshipScheduleStatus.PUBLISHED ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            void copyToClipboard(formatScheduleForWhatsApp(detail), () => {
-                              setCopiedMonth(true);
-                              window.setTimeout(() => setCopiedMonth(false), 2000);
-                            });
-                          }}
-                        >
-                          {copiedMonth ? (
-                            <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                          ) : (
-                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                          )}
-                          <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
-                        </Button>
+                        <>
+                          {detail.services.length > 0 ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setImageModalState({ open: true, service: null })}
+                            >
+                              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Gerar imagem</span>
+                            </Button>
+                          ) : null}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              void copyToClipboard(formatScheduleForWhatsApp(detail), () => {
+                                setCopiedMonth(true);
+                                window.setTimeout(() => setCopiedMonth(false), 2000);
+                              });
+                            }}
+                          >
+                            {copiedMonth ? (
+                              <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            )}
+                            <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
+                          </Button>
+                        </>
                       ) : null}
 
                       {canManage ? (
@@ -765,24 +829,35 @@ export function WorshipSchedulingPage() {
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {detail.services.length > 0 ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              void copyToClipboard(formatScheduleForWhatsApp(detail), () => {
-                                setCopiedMonth(true);
-                                window.setTimeout(() => setCopiedMonth(false), 2000);
-                              });
-                            }}
-                          >
-                            {copiedMonth ? (
-                              <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                            ) : (
-                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
-                          </Button>
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setImageModalState({ open: true, service: null })}
+                            >
+                              <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Gerar imagem</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                void copyToClipboard(formatScheduleForWhatsApp(detail), () => {
+                                  setCopiedMonth(true);
+                                  window.setTimeout(() => setCopiedMonth(false), 2000);
+                                });
+                              }}
+                            >
+                              {copiedMonth ? (
+                                <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span>{copiedMonth ? 'Copiado!' : 'Copiar mês p/ WhatsApp'}</span>
+                            </Button>
+                          </>
                         ) : null}
                         <Button
                           type="button"
@@ -832,6 +907,7 @@ export function WorshipSchedulingPage() {
                           window.setTimeout(() => setCopiedServiceId(null), 2000);
                         });
                       }}
+                      onOpenServiceImage={(svc) => setImageModalState({ open: true, service: svc })}
                     />
                   </div>
                 ) : null}
@@ -963,6 +1039,7 @@ export function WorshipSchedulingPage() {
                         window.setTimeout(() => setCopiedServiceId(null), 2000);
                       });
                     }}
+                    onOpenServiceImage={(svc) => setImageModalState({ open: true, service: svc })}
                   />
                 )}
               </div>
@@ -1045,6 +1122,17 @@ export function WorshipSchedulingPage() {
             setFeedback({ variant: 'success', message: msg });
           }}
         />
+      ) : null}
+      {detail && imageModalState.open ? (
+        <Suspense fallback={null}>
+          <ScheduleImageModal
+            isOpen={imageModalState.open}
+            detail={detail}
+            service={imageModalState.service}
+            churchName={church?.name}
+            onClose={() => setImageModalState({ open: false, service: null })}
+          />
+        </Suspense>
       ) : null}
     </AppShell>
   );

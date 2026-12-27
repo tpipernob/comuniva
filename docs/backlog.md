@@ -25,6 +25,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-008](#bl-008--ocultar-agenda-do-louvor-na-tela-inicial-para-quem-não-é-do-louvor)             | 2026-12-26 | `worship-scheduling` | Correção            | Ocultar agenda do louvor na tela inicial para quem não é do louvor             | A definir  | Concluído |
 | [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja)                 | 2026-12-26 | `events`             | Nova funcionalidade | Criar central de eventos para visualização da agenda da igreja                 | A definir  | Novo      |
 | [BL-010](#bl-010--criar-ícone-do-aplicativo-e-adicionar-favicon)                                  | 2026-12-26 | `web`                | Melhoria            | Criar ícone do aplicativo e adicionar favicon                                  | A definir  | Concluído |
+| [BL-011](#bl-011--gerar-imagem-png-organizada-da-escala-de-louvor)                                | 2026-12-27 | `worship-scheduling` | Nova funcionalidade | Gerar imagem (PNG) organizada da escala de louvor                              | A definir  | Concluído |
 
 ---
 
@@ -129,3 +130,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Criar um ícone próprio para o Comuniva e configurá-lo como favicon (e ícones de atalho/aplicativo) na aplicação web. Implementado com o monograma **Opção A ("C" + Cruz)** em `#16324f`, `#ffffff` e `#c67d3b`: `favicon.svg`, `favicon.ico` (16×16 e 32×32), `apple-touch-icon.png` (180×180), `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `site.webmanifest` em modo `standalone`, cartão Open Graph `og-image.png` (1200×630) personalizado para **"Comuniva — Igreja Missionária de Paranavaí"** e componente reutilizável `<BrandMark />` aplicado na barra lateral, topo mobile e tela de login.
+
+### BL-011 — Gerar imagem (PNG) organizada da escala de louvor
+
+- **Data:** 2026-12-27
+- **Solicitante:** A informar
+- **Módulo:** `worship-scheduling`
+- **Tipo:** Nova funcionalidade
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Gerar imagem PNG organizada (alta resolução 2× via HTML5 Canvas 2D, sem novas dependências e carregada sob demanda via `React.lazy`) além do formato de texto para WhatsApp. Suporta **escala completa do mês** (alternando entre **Cards por culto** e **Tabela Funções × Cultos** com quebra automática em blocos balanceados de até 5 colunas) e **card de culto individual**, temas **Claro** e **Escuro** na identidade visual do Comuniva (nome da igreja + monograma + "Escala de Louvor"), opção de **mostrar ou ocultar vagas em aberto** e modal de prévia com botões **Baixar PNG**, **Copiar imagem** e **Compartilhar** (Web Share API quando suportado). Disponível para gerentes (em _Montar Escala_) e para membros (quando a escala está _Publicada_).

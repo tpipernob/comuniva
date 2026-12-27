@@ -1016,4 +1016,149 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
       await screen.findByRole('button', { name: 'Copiar mês p/ WhatsApp' }),
     ).toBeInTheDocument();
   });
+
+  it('opens the schedule image modal for month and single service and toggles layout, theme, and open slots', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('lider@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const myRes: MyWorshipTeamResponseDto = { membership: MEMBERS[0]!, canManage: true };
+
+    const fakeCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      font: '',
+      textAlign: 'left',
+      textBaseline: 'top',
+      save: () => undefined,
+      restore: () => undefined,
+      translate: () => undefined,
+      scale: () => undefined,
+      beginPath: () => undefined,
+      closePath: () => undefined,
+      moveTo: () => undefined,
+      lineTo: () => undefined,
+      quadraticCurveTo: () => undefined,
+      arc: () => undefined,
+      fill: () => undefined,
+      stroke: () => undefined,
+      fillRect: () => undefined,
+      fillText: () => undefined,
+      measureText: (text: string) => ({ width: text.length * 7 }) as TextMetrics,
+    } as unknown as CanvasRenderingContext2D;
+
+    const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(fakeCtx);
+    const toDataUrlSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toDataURL')
+      .mockReturnValue('data:image/png;base64,iVBORw0KGgo=');
+    const toBlobSpy = vi
+      .spyOn(HTMLCanvasElement.prototype, 'toBlob')
+      .mockImplementation((cb) => cb(new Blob(['png'], { type: 'image/png' })));
+
+    const detailWithOpen = makeDetail(WorshipScheduleStatus.COLLECTING, 1);
+    detailWithOpen.diagnostics = {
+      unfilledSlots: [
+        {
+          serviceId: SERVICE_ID,
+          serviceTitle: 'Culto Domingo Noite',
+          serviceDate: '2026-05-03',
+          startTime: '19:00',
+          functionId: FN_GUITAR_ID,
+          functionName: 'Violão',
+          vocalGender: WorshipSlotGender.ANY,
+          requiredCount: 1,
+          effectiveRequiredCount: 1,
+          assignedCount: 0,
+          missingCount: 1,
+          reasons: ['Sem violonista'],
+        },
+      ],
+      hardViolations: [],
+      softViolations: [],
+      warnings: [],
+      suggestions: [],
+      memberWorkloads: [],
+    };
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/worship-team/me') return myRes as never;
+        if (path === '/worship-team/functions?isActive=true') return { data: FUNCTIONS } as never;
+        if (path === '/worship-team/members?isActive=true') return { data: MEMBERS } as never;
+        if (path === '/worship-scheduling/default-slots') return { data: [] } as never;
+        if (
+          path === '/worship-scheduling/schedules' ||
+          path === '/worship-scheduling/schedules?includeLatestDetail=true'
+        ) {
+          return { data: [detailWithOpen.schedule] } as never;
+        }
+        if (path === `/worship-scheduling/schedules/${SCHEDULE_ID}`) {
+          return detailWithOpen as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      put: vi.fn(),
+      patch: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    try {
+      renderAuthApp({
+        initialEntries: ['/worship/schedules'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      await user.click(await screen.findByRole('tab', { name: 'Montar Escala' }));
+      await user.click(await screen.findByRole('button', { name: 'Gerar imagem' }));
+
+      const monthDialog = await screen.findByRole('dialog');
+      expect(
+        await within(monthDialog).findByRole('heading', { name: 'Imagem da escala — Maio/2026' }),
+      ).toBeInTheDocument();
+      expect(
+        await within(monthDialog).findByAltText('Prévia de Imagem da escala — Maio/2026'),
+      ).toBeInTheDocument();
+
+      // Toggle Layout, Theme, and Open slots
+      await user.click(within(monthDialog).getByRole('button', { name: 'Tabela' }));
+      expect(within(monthDialog).getByRole('button', { name: 'Tabela' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+      await user.click(within(monthDialog).getByRole('button', { name: 'Escuro' }));
+      expect(within(monthDialog).getByRole('button', { name: 'Escuro' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
+
+      const openSlotsCheckbox = within(monthDialog).getByRole('checkbox', {
+        name: 'Mostrar vagas em aberto',
+      });
+      expect(openSlotsCheckbox).toBeChecked();
+      await user.click(openSlotsCheckbox);
+      expect(openSlotsCheckbox).not.toBeChecked();
+
+      expect(within(monthDialog).getByRole('button', { name: 'Baixar PNG' })).toBeEnabled();
+      await user.click(within(monthDialog).getByRole('button', { name: 'Fechar' }));
+
+      // Open single service image modal
+      await user.click(screen.getByRole('button', { name: 'Gerar imagem de Culto Domingo Noite' }));
+      const svcDialog = await screen.findByRole('dialog');
+      expect(
+        await within(svcDialog).findByRole('heading', {
+          name: 'Imagem da escala — Culto Domingo Noite',
+        }),
+      ).toBeInTheDocument();
+      // Layout toggle is hidden for single service
+      expect(within(svcDialog).queryByRole('button', { name: 'Tabela' })).not.toBeInTheDocument();
+    } finally {
+      getCtxSpy.mockRestore();
+      toDataUrlSpy.mockRestore();
+      toBlobSpy.mockRestore();
+    }
+  });
 });

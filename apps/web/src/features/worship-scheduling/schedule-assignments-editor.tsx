@@ -7,7 +7,16 @@ import {
   type WorshipTeamMemberPublicDto,
   type WorshipUnfilledSlotDiagnosticDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Check, ChevronDown, ChevronUp, Copy, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Image as ImageIcon,
+  Plus,
+  Trash2,
+} from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +36,7 @@ export interface ScheduleAssignmentsEditorProps {
   onAddAssignment: (serviceId: string, functionId: string, teamMemberId: string) => void;
   onRemoveAssignment: (serviceId: string, assignmentId: string) => void;
   onCopyServiceWhatsApp: (service: WorshipScheduleServiceDto) => void;
+  onOpenServiceImage?: (service: WorshipScheduleServiceDto) => void;
 }
 
 function getMemberDisplayName(member: WorshipTeamMemberPublicDto): string {
@@ -49,6 +59,7 @@ export function ScheduleAssignmentsEditor({
   onAddAssignment,
   onRemoveAssignment,
   onCopyServiceWhatsApp,
+  onOpenServiceImage,
 }: ScheduleAssignmentsEditorProps) {
   const [draftSelection, setDraftSelection] = useState<
     Record<string, { functionId: string; teamMemberId: string }>
@@ -299,19 +310,33 @@ export function ScheduleAssignmentsEditor({
                   ) : null}
                 </div>
 
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => onCopyServiceWhatsApp(service)}
-                >
-                  {isCopied ? (
-                    <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
-                  )}
-                  <span>{isCopied ? 'Copiado!' : 'Copiar culto p/ WhatsApp'}</span>
-                </Button>
+                <div className="flex flex-wrap gap-1.5">
+                  {onOpenServiceImage ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Gerar imagem de ${service.title}`}
+                      onClick={() => onOpenServiceImage(service)}
+                    >
+                      <ImageIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Gerar imagem</span>
+                    </Button>
+                  ) : null}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onCopyServiceWhatsApp(service)}
+                  >
+                    {isCopied ? (
+                      <Check className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isCopied ? 'Copiado!' : 'Copiar culto p/ WhatsApp'}</span>
+                  </Button>
+                </div>
               </CardHeader>
 
               <CardContent className="flex flex-col gap-3 border-t border-border pt-3">
