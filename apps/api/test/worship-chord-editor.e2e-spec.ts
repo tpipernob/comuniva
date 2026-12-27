@@ -477,9 +477,7 @@ describe('WorshipChordEditorModule (e2e)', () => {
         artist: 'Casa Worship',
         defaultKey: null,
         frequentKeys: [],
-        chordChartUrl: 'https://www.cifraclub.com.br/casa-worship/a-casa-e-sua/',
         referenceUrl: null,
-        lyrics: null,
         isActive: true,
       },
       {
@@ -489,9 +487,7 @@ describe('WorshipChordEditorModule (e2e)', () => {
         artist: null,
         defaultKey: 'C',
         frequentKeys: [],
-        chordChartUrl: null,
         referenceUrl: null,
-        lyrics: null,
         isActive: true,
       },
     );
@@ -605,14 +601,14 @@ describe('WorshipChordEditorModule (e2e)', () => {
         bpm: 72,
         timeSignature: '4/4',
         capo: 0,
-        syncLyrics: true,
+        referenceUrl: 'https://youtube.com/watch?v=test-ref',
         syncDefaultKey: true,
       })
       .expect(200);
 
     expect(createRes.body.chart.version).toBe(1);
     expect(createRes.body.song.defaultKey).toBe('G');
-    expect(createRes.body.song.lyrics).toBe('Essa casa é sua casa');
+    expect(createRes.body.song.referenceUrl).toBe('https://youtube.com/watch?v=test-ref');
 
     // Stale version conflict
     const conflictRes = await request(app.getHttpServer())

@@ -122,9 +122,7 @@ describe('WorshipChordEditorService', () => {
       artist: 'Casa Worship',
       defaultKey: null,
       frequentKeys: [],
-      chordChartUrl: null,
       referenceUrl: null,
-      lyrics: null,
       chordChart: null,
     });
 
@@ -150,19 +148,19 @@ describe('WorshipChordEditorService', () => {
       originalKey: 'G',
       bpm: 72,
       timeSignature: '4/4',
-      syncLyrics: true,
+      referenceUrl: 'https://youtube.com/watch?v=test',
       syncDefaultKey: true,
     });
 
     expect(result.chart?.version).toBe(1);
     expect(result.song.defaultKey).toBe('G');
-    expect(result.song.lyrics).toBe('Essa casa é sua casa');
+    expect(result.song.referenceUrl).toBe('https://youtube.com/watch?v=test');
     expect(tx.worshipSongChartRevision.create).toHaveBeenCalledTimes(1);
     expect(tx.worshipSong.update).toHaveBeenCalledWith({
       where: { id: SONG_ID },
       data: {
-        lyrics: 'Essa casa é sua casa',
         defaultKey: 'G',
+        referenceUrl: 'https://youtube.com/watch?v=test',
       },
     });
   });
@@ -177,9 +175,7 @@ describe('WorshipChordEditorService', () => {
       artist: null,
       defaultKey: 'G',
       frequentKeys: [],
-      chordChartUrl: null,
       referenceUrl: null,
-      lyrics: null,
       chordChart: {
         id: CHART_ID,
         version: 4,
@@ -213,9 +209,7 @@ describe('WorshipChordEditorService', () => {
       artist: null,
       defaultKey: 'C',
       frequentKeys: [],
-      chordChartUrl: null,
       referenceUrl: null,
-      lyrics: null,
       chordChart: {
         id: CHART_ID,
         version: 10,
@@ -266,9 +260,7 @@ describe('WorshipChordEditorService', () => {
       artist: null,
       defaultKey: 'C',
       frequentKeys: [],
-      chordChartUrl: null,
       referenceUrl: null,
-      lyrics: null,
       chordChart: {
         id: CHART_ID,
         version: 2,

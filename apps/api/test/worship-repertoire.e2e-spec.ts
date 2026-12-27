@@ -138,9 +138,7 @@ interface StoredSong {
   openingLine: string | null;
   defaultKey: string | null;
   frequentKeys: string[];
-  chordChartUrl: string | null;
   referenceUrl: string | null;
-  lyrics: string | null;
   notes: string | null;
   isActive: boolean;
   createdByUserId: string | null;
@@ -637,9 +635,7 @@ class InMemoryRepertoirePrismaService {
       openingLine: null,
       defaultKey: 'C',
       frequentKeys: ['C'],
-      chordChartUrl: null,
       referenceUrl: null,
-      lyrics: null,
       notes: null,
       isActive: true,
       createdByUserId: CHURCH_B_USER_ID,
@@ -1584,9 +1580,7 @@ describe('WorshipRepertoireModule E2E', () => {
         openingLine: 'Você é bem-vindo aqui',
         defaultKey: 'G',
         frequentKeys: ['G', 'A'],
-        chordChartUrl: 'https://docs.google.com/cifra-1',
         referenceUrl: 'https://youtube.com/watch?v=1',
-        lyrics: 'Você é bem-vindo aqui\nA casa é Sua',
         tagIds: [santaCeiaTagId, customTagRes.body.id],
       })
       .expect(201);

@@ -4,8 +4,6 @@ import {
   ErrorCode,
   MAX_CHART_REVISIONS,
   WorshipScheduleStatus,
-  extractPlainLyrics,
-  parseChordPro,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type MusicalKey,
@@ -210,10 +208,7 @@ export class WorshipChordEditorService {
         artist: song.artist,
         defaultKey: (song.defaultKey as MusicalKey | null) ?? null,
         frequentKeys: song.frequentKeys as MusicalKey[],
-        chordChartUrl: song.chordChartUrl,
         referenceUrl: song.referenceUrl,
-        lyrics: song.lyrics,
-        hasLyrics: Boolean(song.lyrics && song.lyrics.trim().length > 0),
       },
       chart,
       customization:
@@ -315,24 +310,18 @@ export class WorshipChordEditorService {
 
       await this.pruneRevisions(tx, actor.churchId, chart.id);
 
-      let updatedLyrics = song.lyrics;
       let updatedDefaultKey = song.defaultKey;
-      const songUpdateData: { lyrics?: string | null; defaultKey?: string | null } = {};
-
-      if (input.syncLyrics === true) {
-        const plainLyrics = extractPlainLyrics(parseChordPro(input.contentChordPro)).slice(
-          0,
-          12000,
-        );
-        if (plainLyrics.length > 0) {
-          songUpdateData.lyrics = plainLyrics;
-          updatedLyrics = plainLyrics;
-        }
-      }
+      let updatedReferenceUrl = song.referenceUrl;
+      const songUpdateData: { defaultKey?: string | null; referenceUrl?: string | null } = {};
 
       if (input.syncDefaultKey === true && chart.originalKey) {
         songUpdateData.defaultKey = chart.originalKey;
         updatedDefaultKey = chart.originalKey;
+      }
+
+      if (input.referenceUrl !== undefined) {
+        songUpdateData.referenceUrl = input.referenceUrl;
+        updatedReferenceUrl = input.referenceUrl;
       }
 
       if (Object.keys(songUpdateData).length > 0) {
@@ -357,10 +346,7 @@ export class WorshipChordEditorService {
           artist: song.artist,
           defaultKey: (updatedDefaultKey as MusicalKey | null) ?? null,
           frequentKeys: song.frequentKeys as MusicalKey[],
-          chordChartUrl: song.chordChartUrl,
-          referenceUrl: song.referenceUrl,
-          lyrics: updatedLyrics,
-          hasLyrics: Boolean(updatedLyrics && updatedLyrics.trim().length > 0),
+          referenceUrl: updatedReferenceUrl,
         },
         chart: this.toChartDto(chart),
         customization: customizationRecord
@@ -528,10 +514,7 @@ export class WorshipChordEditorService {
           artist: song.artist,
           defaultKey: (song.defaultKey as MusicalKey | null) ?? null,
           frequentKeys: song.frequentKeys as MusicalKey[],
-          chordChartUrl: song.chordChartUrl,
           referenceUrl: song.referenceUrl,
-          lyrics: song.lyrics,
-          hasLyrics: Boolean(song.lyrics && song.lyrics.trim().length > 0),
         },
         chart: this.toChartDto(updated),
         customization: customizationRecord
@@ -688,6 +671,7 @@ export class WorshipChordEditorService {
         artist: item.song.artist,
         musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
         notes: item.notes,
+        referenceUrl: item.song.referenceUrl,
         chart: chartDto,
         customization:
           chartDto && customRecord ? this.toCustomizationDto(customRecord, chartDto.version) : null,

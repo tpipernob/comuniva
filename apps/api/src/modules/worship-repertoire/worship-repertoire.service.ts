@@ -4,6 +4,8 @@ import {
   WorshipScheduleStatus,
   WorshipTeamRole,
   RECENT_REPETITION_WINDOW_DAYS,
+  extractPlainLyrics,
+  parseChordPro,
   slugifyWorshipTagName,
   type AddRepertoireItemInput,
   type AddRepertoireItemsBatchInput,
@@ -77,6 +79,7 @@ type SongWithDetails = WorshipSong & {
   chordChart?: {
     id: string;
     originalKey: string | null;
+    contentChordPro: string;
   } | null;
   tagAssignments: Array<{
     tag: WorshipSongTag;
@@ -99,6 +102,7 @@ type RepertoireItemWithDetails = WorshipServiceRepertoireItem & {
     chordChart?: {
       id: string;
       originalKey: string | null;
+      contentChordPro: string;
     } | null;
     tagAssignments: Array<{
       tag: WorshipSongTag;
@@ -118,6 +122,7 @@ const SONG_INCLUDE = {
     select: {
       id: true,
       originalKey: true,
+      contentChordPro: true,
     },
   },
   tagAssignments: {
@@ -149,6 +154,7 @@ const REPERTOIRE_ITEM_INCLUDE = {
         select: {
           id: true,
           originalKey: true,
+          contentChordPro: true,
         },
       },
       tagAssignments: {
@@ -394,9 +400,7 @@ export class WorshipRepertoireService {
           openingLine: input.openingLine ?? null,
           defaultKey: input.defaultKey ?? null,
           frequentKeys: input.frequentKeys ?? [],
-          chordChartUrl: input.chordChartUrl ?? null,
           referenceUrl: input.referenceUrl ?? null,
-          lyrics: input.lyrics ?? null,
           notes: input.notes ?? null,
           createdByUserId: actor.userId,
         },
@@ -471,9 +475,7 @@ export class WorshipRepertoireService {
           ...(input.openingLine !== undefined ? { openingLine: input.openingLine } : {}),
           ...(input.defaultKey !== undefined ? { defaultKey: input.defaultKey } : {}),
           ...(input.frequentKeys !== undefined ? { frequentKeys: input.frequentKeys } : {}),
-          ...(input.chordChartUrl !== undefined ? { chordChartUrl: input.chordChartUrl } : {}),
           ...(input.referenceUrl !== undefined ? { referenceUrl: input.referenceUrl } : {}),
-          ...(input.lyrics !== undefined ? { lyrics: input.lyrics } : {}),
           ...(input.notes !== undefined ? { notes: input.notes } : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
@@ -1228,30 +1230,32 @@ export class WorshipRepertoireService {
 
     const mappedItems: WorshipServiceRepertoireItemDto[] = (
       items as RepertoireItemWithDetails[]
-    ).map((item) => ({
-      id: item.id,
-      serviceId: item.serviceId,
-      songId: item.songId,
-      position: item.position,
-      title: item.song.title,
-      artist: item.song.artist,
-      openingLine: item.song.openingLine,
-      musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
-      defaultKey: (item.song.defaultKey as MusicalKey | null) ?? null,
-      frequentKeys: item.song.frequentKeys as MusicalKey[],
-      chordChartUrl: item.song.chordChartUrl,
-      referenceUrl: item.song.referenceUrl,
-      hasLyrics: Boolean(item.song.lyrics && item.song.lyrics.trim().length > 0),
-      hasChordChart: Boolean(item.song.chordChart),
-      chartOriginalKey: (item.song.chordChart?.originalKey as MusicalKey | null) ?? null,
-      notes: item.notes,
-      ministerTeamMemberId: item.ministerTeamMemberId,
-      ministerName: item.ministerTeamMember
-        ? (item.ministerTeamMember.person.displayName ?? item.ministerTeamMember.person.fullName)
-        : null,
-      tags: this.mapTagRefs(item.song.tagAssignments),
-      recentRepetitions: songRepetitionsBySongId[item.songId] ?? [],
-    }));
+    ).map((item) => {
+      const derivedLyrics = this.derivePlainLyrics(item.song.chordChart?.contentChordPro);
+      return {
+        id: item.id,
+        serviceId: item.serviceId,
+        songId: item.songId,
+        position: item.position,
+        title: item.song.title,
+        artist: item.song.artist,
+        openingLine: item.song.openingLine,
+        musicalKey: (item.musicalKey as MusicalKey | null) ?? null,
+        defaultKey: (item.song.defaultKey as MusicalKey | null) ?? null,
+        frequentKeys: item.song.frequentKeys as MusicalKey[],
+        referenceUrl: item.song.referenceUrl,
+        hasLyrics: Boolean(derivedLyrics),
+        hasChordChart: Boolean(item.song.chordChart),
+        chartOriginalKey: (item.song.chordChart?.originalKey as MusicalKey | null) ?? null,
+        notes: item.notes,
+        ministerTeamMemberId: item.ministerTeamMemberId,
+        ministerName: item.ministerTeamMember
+          ? (item.ministerTeamMember.person.displayName ?? item.ministerTeamMember.person.fullName)
+          : null,
+        tags: this.mapTagRefs(item.song.tagAssignments),
+        recentRepetitions: songRepetitionsBySongId[item.songId] ?? [],
+      };
+    });
 
     return {
       serviceId: service.serviceId,
@@ -1313,9 +1317,8 @@ export class WorshipRepertoireService {
       openingLine: row.openingLine,
       defaultKey: (row.defaultKey as MusicalKey | null) ?? null,
       frequentKeys: row.frequentKeys as MusicalKey[],
-      chordChartUrl: row.chordChartUrl,
       referenceUrl: row.referenceUrl,
-      lyrics: row.lyrics,
+      lyrics: this.derivePlainLyrics(row.chordChart?.contentChordPro),
       notes: row.notes,
       isActive: row.isActive,
       hasChordChart: Boolean(row.chordChart),
@@ -1325,6 +1328,14 @@ export class WorshipRepertoireService {
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
     };
+  }
+
+  private derivePlainLyrics(contentChordPro?: string | null): string | null {
+    if (!contentChordPro || contentChordPro.trim().length === 0) {
+      return null;
+    }
+    const plain = extractPlainLyrics(parseChordPro(contentChordPro)).trim();
+    return plain.length > 0 ? plain : null;
   }
 
   private isPrismaUniqueViolation(error: unknown): boolean {
