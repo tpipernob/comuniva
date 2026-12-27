@@ -224,6 +224,46 @@ describe('pdf-exporter', () => {
     });
 
     const fontSizes = mockSetFontSize.mock.calls.map((c) => Number(c[0]));
-    expect(fontSizes.some((size) => size > 0 && size < 7.0)).toBe(true);
+    expect(fontSizes.some((size) => size > 0 && size < 7.5)).toBe(true);
+  });
+
+  it('uses larger readable font sizes when content fits comfortably', async () => {
+    mockSetFontSize.mockClear();
+    await exportSongChartPdf({
+      title: 'Música Curta 1 Col',
+      artist: null,
+      contentChordPro: '[Verso]\n[G]Essa casa é sua casa',
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'full',
+      columns: 1,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    const singleColSizes = mockSetFontSize.mock.calls.map((c) => Number(c[0]));
+    expect(singleColSizes.some((size) => size === 11.5)).toBe(true);
+
+    mockSetFontSize.mockClear();
+    await exportSongChartPdf({
+      title: 'Música Curta 2 Col',
+      artist: null,
+      contentChordPro: '[Verso 1]\n[G]Essa casa é sua\n[Refrão]\n[D]Glória ao Senhor',
+      originalKey: 'G',
+      targetKey: 'G',
+      capo: 0,
+      bpm: null,
+      timeSignature: null,
+      viewMode: 'full',
+      columns: 2,
+      accidental: 'sharp',
+      showTabs: true,
+    });
+
+    const twoColSizes = mockSetFontSize.mock.calls.map((c) => Number(c[0]));
+    expect(twoColSizes.some((size) => size >= 10 && size <= 10.5)).toBe(true);
   });
 });
