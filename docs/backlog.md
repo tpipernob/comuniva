@@ -13,15 +13,18 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 
 ## Resumo
 
-| ID                                                                                                | Data       | Módulo               | Tipo     | Título                                                                         | Prioridade | Status    |
-| ------------------------------------------------------------------------------------------------- | ---------- | -------------------- | -------- | ------------------------------------------------------------------------------ | ---------- | --------- |
-| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto)                    | 2026-12-18 | `worship-repertoire` | Melhoria | Adicionar mais de uma música por vez ao repertório do culto                    | A definir  | Concluído |
-| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                        | 2026-12-21 | `kids-checkin`       | Correção | Exibir apenas crianças na lista de check-in do infantil                        | A definir  | Concluído |
-| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                         | 2026-12-21 | `kids-checkin`       | Melhoria | Permitir excluir ou editar check-in feito erroneamente                         | A definir  | Concluído |
-| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)  | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir escolher o único culto disponível nas restrições da escala do louvor  | A definir  | Novo      |
-| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Novo      |
-| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir  | Novo      |
-| [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                | 2026-12-26 | `worship-repertoire` | Ajuste   | Melhorar o nome Tag das músicas                                                | A definir  | Concluído |
+| ID                                                                                                | Data       | Módulo               | Tipo                | Título                                                                         | Prioridade | Status    |
+| ------------------------------------------------------------------------------------------------- | ---------- | -------------------- | ------------------- | ------------------------------------------------------------------------------ | ---------- | --------- |
+| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto)                    | 2026-12-18 | `worship-repertoire` | Melhoria            | Adicionar mais de uma música por vez ao repertório do culto                    | A definir  | Concluído |
+| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                        | 2026-12-21 | `kids-checkin`       | Correção            | Exibir apenas crianças na lista de check-in do infantil                        | A definir  | Concluído |
+| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                         | 2026-12-21 | `kids-checkin`       | Melhoria            | Permitir excluir ou editar check-in feito erroneamente                         | A definir  | Concluído |
+| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)  | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir escolher o único culto disponível nas restrições da escala do louvor  | A definir  | Novo      |
+| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria            | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Novo      |
+| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir  | Novo      |
+| [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                | 2026-12-26 | `worship-repertoire` | Ajuste              | Melhorar o nome Tag das músicas                                                | A definir  | Concluído |
+| [BL-008](#bl-008--ocultar-agenda-do-louvor-na-tela-inicial-para-quem-não-é-do-louvor)             | 2026-12-26 | `worship-scheduling` | Correção            | Ocultar agenda do louvor na tela inicial para quem não é do louvor             | A definir  | Novo      |
+| [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja)                 | 2026-12-26 | `events`             | Nova funcionalidade | Criar central de eventos para visualização da agenda da igreja                 | A definir  | Novo      |
+| [BL-010](#bl-010--criar-ícone-do-aplicativo-e-adicionar-favicon)                                  | 2026-12-26 | `web`                | Melhoria            | Criar ícone do aplicativo e adicionar favicon                                  | A definir  | Concluído |
 
 ---
 
@@ -96,3 +99,33 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Revisar e melhorar o rótulo "Tag" utilizado para classificar as músicas no módulo de repertório do louvor, adotando um termo mais claro e intuitivo para os usuários da igreja. Rótulo atualizado para **"Tema" / "Temas"** em toda a interface, mensagens de validação e descrições/erros da API, mantendo intactos os identificadores internos, rotas e banco de dados.
+
+### BL-008 — Ocultar agenda do louvor na tela inicial para quem não é do louvor
+
+- **Data:** 2026-12-26
+- **Solicitante:** A informar
+- **Módulo:** `worship-scheduling`
+- **Tipo:** Correção
+- **Prioridade:** A definir
+- **Status:** Novo
+- **Descrição:** A agenda do Ministério de Louvor está aparecendo na tela inicial para todos os usuários, inclusive para quem não faz parte do ministério de louvor. A exibição deve ser restrita apenas aos usuários vinculados ao ministério de louvor (ou com permissão aplicável).
+
+### BL-009 — Criar central de eventos para visualização da agenda da igreja
+
+- **Data:** 2026-12-26
+- **Solicitante:** A informar
+- **Módulo:** `events`
+- **Tipo:** Nova funcionalidade
+- **Prioridade:** A definir
+- **Status:** Novo
+- **Descrição:** Criar uma Central de Eventos no aplicativo para que as pessoas possam consultar a agenda geral da igreja de forma centralizada.
+
+### BL-010 — Criar ícone do aplicativo e adicionar favicon
+
+- **Data:** 2026-12-26
+- **Solicitante:** A informar
+- **Módulo:** `web`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Criar um ícone próprio para o Comuniva e configurá-lo como favicon (e ícones de atalho/aplicativo) na aplicação web. Implementado com o monograma **Opção A ("C" + Cruz)** em `#16324f`, `#ffffff` e `#c67d3b`: `favicon.svg`, `favicon.ico` (16×16 e 32×32), `apple-touch-icon.png` (180×180), `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `site.webmanifest` em modo `standalone`, cartão Open Graph `og-image.png` (1200×630) personalizado para **"Comuniva — Igreja Missionária de Paranavaí"** e componente reutilizável `<BrandMark />` aplicado na barra lateral, topo mobile e tela de login.

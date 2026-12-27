@@ -16,6 +16,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
+import { BrandMark } from '@/components/ui/brand-mark';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
 import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
@@ -143,24 +144,7 @@ export function AppShell({ children }: AppShellProps) {
       {/* Desktop fixed sidebar */}
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-border bg-surface lg:flex">
         <div className="flex h-16 items-center gap-3 border-b border-border px-5">
-          <span
-            aria-hidden="true"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-fg"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 4v16" />
-              <path d="M7 9h10" />
-            </svg>
-          </span>
+          <BrandMark size="sm" />
           <div className="min-w-0">
             <p className="truncate font-display text-lg font-semibold leading-tight text-ink">
               Comuniva
@@ -265,24 +249,7 @@ export function AppShell({ children }: AppShellProps) {
       <header className="sticky top-0 z-20 border-b border-border bg-surface/95 backdrop-blur-xs lg:hidden">
         <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
           <Link to="/" className="flex min-w-0 items-center gap-2.5">
-            <span
-              aria-hidden="true"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-primary text-primary-fg"
-            >
-              <svg
-                width="16"
-                height="16"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M12 4v16" />
-                <path d="M7 9h10" />
-              </svg>
-            </span>
+            <BrandMark size="sm" />
             <div className="min-w-0">
               <p className="truncate font-display text-base font-semibold leading-tight text-ink">
                 Comuniva

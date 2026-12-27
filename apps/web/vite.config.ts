@@ -36,14 +36,45 @@ function preconnectOriginsPlugin(urls: Array<string | undefined>): Plugin {
   };
 }
 
+function resolvePublicOrigin(env: Record<string, string>): string | null {
+  const candidates = [
+    env.VITE_PUBLIC_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : undefined,
+    process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : undefined,
+  ];
+  for (const candidate of candidates) {
+    const origin = extractHttpOrigin(candidate);
+    if (origin) {
+      return origin;
+    }
+  }
+  return null;
+}
+
+function absoluteOgImagePlugin(publicOrigin: string | null): Plugin {
+  return {
+    name: 'comuniva-absolute-og-image',
+    transformIndexHtml(html) {
+      if (!publicOrigin) {
+        return html;
+      }
+      return html.replaceAll('content="/og-image.png"', `content="${publicOrigin}/og-image.png"`);
+    },
+  };
+}
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), 'VITE_');
+  const publicOrigin = resolvePublicOrigin(env);
 
   return {
     plugins: [
       react(),
       tailwindcss(),
       preconnectOriginsPlugin([env.VITE_API_URL, env.VITE_SUPABASE_URL]),
+      absoluteOgImagePlugin(publicOrigin),
     ],
     resolve: {
       alias: {

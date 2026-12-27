@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
+import { BrandMark } from '@/components/ui/brand-mark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from './auth-context';
@@ -194,24 +195,7 @@ export function LoginPage() {
     <main className="flex min-h-dvh flex-col bg-bg px-6 py-8">
       <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center gap-7">
         <div className="flex flex-col gap-3.5">
-          <span
-            aria-hidden="true"
-            className="flex h-12 w-12 items-center justify-center rounded-[14px] bg-primary text-primary-fg"
-          >
-            <svg
-              width="24"
-              height="24"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 4v16" />
-              <path d="M7 9h10" />
-            </svg>
-          </span>
+          <BrandMark size="lg" />
           <div className="flex flex-col gap-1.5">
             <h1 className="font-display text-[34px] font-semibold leading-tight tracking-[-0.02em] text-ink">
               Comuniva
