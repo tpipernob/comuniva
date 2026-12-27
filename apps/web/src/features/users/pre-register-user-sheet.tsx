@@ -1,8 +1,4 @@
-import {
-  ChurchRole,
-  type KidsMinistryRole,
-  type WorshipMinistryRole,
-} from '@comuniva/shared';
+import { ChurchRole, type KidsMinistryRole, type WorshipMinistryRole } from '@comuniva/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -119,7 +115,7 @@ export function PreRegisterUserSheet({
             </h2>
             <p className="mt-1 text-sm text-muted">
               Pré-cadastre o e-mail, o papel global e (opcionalmente) os ministérios. No primeiro
-              login via Google ou Magic Link, o acesso será vinculado automaticamente.
+              login via Google, Microsoft ou Magic Link, o acesso será vinculado automaticamente.
             </p>
           </div>
           <Button
@@ -208,8 +204,7 @@ export function PreRegisterUserSheet({
 
           <div className="space-y-2 pt-1">
             <p className="text-sm font-medium text-ink">
-              Participação em ministérios{' '}
-              <span className="font-normal text-muted">(opcional)</span>
+              Participação em ministérios <span className="font-normal text-muted">(opcional)</span>
             </p>
             <MinistryRoleSelectorFields
               idPrefix="pre-register"

@@ -33,8 +33,8 @@ export interface AuthClient {
     callback: (event: AuthChangeEvent, session: Session | null) => void | Promise<void>,
   ): { data: { subscription: { unsubscribe(): void } } };
   signInWithOAuth(credentials: {
-    provider: 'google';
-    options?: { redirectTo?: string };
+    provider: 'google' | 'azure';
+    options?: { redirectTo?: string; scopes?: string };
   }): Promise<{ error: { message: string; status?: number } | null }>;
   signInWithOtp(credentials: {
     email: string;
@@ -66,6 +66,7 @@ export interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithMicrosoft: () => Promise<void>;
   sendMagicLinkOrOtp: (email: string) => Promise<void>;
   verifyEmailOtp: (email: string, token: string) => Promise<void>;
   exchangeAuthCode: (code: string) => Promise<void>;
@@ -236,6 +237,17 @@ export function AuthProvider({
     }
   }, [resolvedAuthClient]);
 
+  const signInWithMicrosoft = useCallback(async () => {
+    const redirectTo = `${window.location.origin}/auth/callback`;
+    const { error } = await resolvedAuthClient.signInWithOAuth({
+      provider: 'azure',
+      options: { redirectTo, scopes: 'email' },
+    });
+    if (error) {
+      throw new Error(mapSupabaseAuthError(error));
+    }
+  }, [resolvedAuthClient]);
+
   const sendMagicLinkOrOtp = useCallback(
     async (email: string) => {
       const normalized = normalizeEmail(email);
@@ -306,6 +318,7 @@ export function AuthProvider({
       isLoading: status === 'loading',
       isAuthenticated: status === 'authenticated',
       signInWithGoogle,
+      signInWithMicrosoft,
       sendMagicLinkOrOtp,
       verifyEmailOtp,
       exchangeAuthCode,
@@ -319,6 +332,7 @@ export function AuthProvider({
       supabaseSession?.user?.email,
       authError,
       signInWithGoogle,
+      signInWithMicrosoft,
       sendMagicLinkOrOtp,
       verifyEmailOtp,
       exchangeAuthCode,

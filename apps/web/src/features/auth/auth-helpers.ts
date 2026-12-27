@@ -68,7 +68,7 @@ export function mapSupabaseAuthError(error: { message?: string; status?: number 
     return 'O acesso foi cancelado antes da conclusão. Tente novamente quando quiser.';
   }
   if (message.includes('provider') || message.includes('oauth')) {
-    return 'Não foi possível iniciar o login com o Google agora. Tente novamente ou use seu e-mail.';
+    return 'Não foi possível iniciar o login agora. Tente novamente ou use seu e-mail.';
   }
   if (message.includes('network') || message.includes('fetch')) {
     return 'Falha de conexão ao autenticar. Verifique sua internet e tente novamente.';

@@ -10,7 +10,7 @@ Construída como um monorepo TypeScript com API REST desacoplada (**NestJS**), a
 
 ### Gestão de Pessoas e Acessos
 
-- Autenticação via **Google OAuth** ou **Magic Link / código OTP** por e-mail (6 a 10 dígitos), com vinculação automática de contas pré-cadastradas.
+- Autenticação via **Google OAuth**, **Microsoft (Hotmail / Outlook)** ou **Magic Link / código OTP** por e-mail (6 a 10 dígitos), com vinculação automática de contas pré-cadastradas.
 - Controle de acesso por papel (`ADMIN`, `LEADER`, `MEMBER`) com isolamento de dados por igreja (`church_id`).
 - Cadastro de membros com perfil próprio, gênero, data de nascimento (`birthDate`) e classificação de vínculo (**Da igreja** vs. **Visitante**), servindo como base compartilhada para os módulos.
 - Vínculos familiares criança ↔ responsáveis (`person_guardians`, incluindo suporte a 2º responsável) e autogestão de filhos/dependentes pelos pais em `/profile` com alerta suave anti-duplicidade.
@@ -165,7 +165,7 @@ A documentação interativa Swagger fica disponível em `/api/docs` quando `ENAB
 
 - **Node.js 22+ LTS**
 - **pnpm 10+** (`npm install -g pnpm@10.6.5`)
-- **PostgreSQL 15+** e projeto **Supabase** para autenticação (Google OAuth / Magic Link)
+- **PostgreSQL 15+** e projeto **Supabase** para autenticação (Google OAuth / Microsoft (Hotmail/Outlook) / Magic Link)
 - **Docker + Docker Compose** (opcional)
 
 ### 1. Instalar dependências
@@ -193,6 +193,7 @@ No painel do Supabase:
    - **Redirect URLs:** adicione `http://localhost:5173/auth/callback` (e a URL de callback de produção)
 2. **Authentication → Sign In / Providers:**
    - **Google:** habilite o provedor e informe `Client ID` e `Client Secret` do Google Cloud Console (Redirect URI: `https://<SEU-PROJECT-REF>.supabase.co/auth/v1/callback`).
+   - **Azure (Microsoft / Hotmail / Outlook):** registre um app no Microsoft Entra ID (_Personal Microsoft accounts only_ ou _Multitenant + personal accounts_), configure a Redirect URI `https://<SEU-PROJECT-REF>.supabase.co/auth/v1/callback`, gere um `Client Secret` (copie o **Value**, atenção à expiração máxima de 24 meses), habilite o provedor **Azure** no Supabase com `Client ID` e `Client Secret` e defina a **Azure Tenant URL** como `https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad` (tenant ID fixo da Microsoft para contas pessoais, necessário para bater com o `iss` do ID token no Supabase Auth) ou `https://login.microsoftonline.com/common` (pessoais + organizacionais).
    - **Email:** mantenha habilitado para **Magic Link / OTP** (a tela de login aceita códigos numéricos de 6 a 10 dígitos).
 3. **SMTP customizado (recomendado em produção):** configure um servidor SMTP próprio em **Authentication → SMTP Settings** para maior entregabilidade e personalização dos templates de e-mail em `pt-BR` com `{{ .ConfirmationURL }}` e `{{ .Token }}`.
 

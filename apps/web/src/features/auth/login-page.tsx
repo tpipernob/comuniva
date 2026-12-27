@@ -29,8 +29,20 @@ function GoogleIcon() {
   );
 }
 
+function MicrosoftIcon() {
+  return (
+    <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="3" y="3" width="8" height="8" fill="currentColor" />
+      <rect x="13" y="3" width="8" height="8" fill="currentColor" />
+      <rect x="3" y="13" width="8" height="8" fill="currentColor" />
+      <rect x="13" y="13" width="8" height="8" fill="currentColor" />
+    </svg>
+  );
+}
+
 export function LoginPage() {
-  const { status, signInWithGoogle, sendMagicLinkOrOtp, verifyEmailOtp } = useAuth();
+  const { status, signInWithGoogle, signInWithMicrosoft, sendMagicLinkOrOtp, verifyEmailOtp } =
+    useAuth();
   const location = useLocation();
 
   const [email, setEmail] = useState('');
@@ -40,6 +52,7 @@ export function LoginPage() {
   const [otpError, setOtpError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+  const [isMicrosoftSubmitting, setIsMicrosoftSubmitting] = useState(false);
   const [isEmailSubmitting, setIsEmailSubmitting] = useState(false);
   const [isOtpSubmitting, setIsOtpSubmitting] = useState(false);
 
@@ -60,7 +73,8 @@ export function LoginPage() {
     return <AuthErrorCard />;
   }
 
-  const isBusy = isGoogleSubmitting || isEmailSubmitting || isOtpSubmitting;
+  const isBusy =
+    isGoogleSubmitting || isMicrosoftSubmitting || isEmailSubmitting || isOtpSubmitting;
 
   async function handleGoogleLogin() {
     setActionError(null);
@@ -74,6 +88,21 @@ export function LoginPage() {
           : 'Não foi possível iniciar o login com o Google. Tente novamente.',
       );
       setIsGoogleSubmitting(false);
+    }
+  }
+
+  async function handleMicrosoftLogin() {
+    setActionError(null);
+    setIsMicrosoftSubmitting(true);
+    try {
+      await signInWithMicrosoft();
+    } catch (error: unknown) {
+      setActionError(
+        error instanceof Error
+          ? error.message
+          : 'Não foi possível iniciar o login com a Microsoft. Tente novamente.',
+      );
+      setIsMicrosoftSubmitting(false);
     }
   }
 
@@ -200,30 +229,57 @@ export function LoginPage() {
             </Alert>
           ) : null}
 
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full"
-            disabled={isBusy}
-            onClick={() => {
-              void handleGoogleLogin();
-            }}
-          >
-            {isGoogleSubmitting ? (
-              <>
-                <Loader2
-                  className="h-4 w-4 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-                Conectando com o Google...
-              </>
-            ) : (
-              <>
-                <GoogleIcon />
-                Entrar com Google
-              </>
-            )}
-          </Button>
+          <div className="flex flex-col gap-2.5">
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={isBusy}
+              onClick={() => {
+                void handleGoogleLogin();
+              }}
+            >
+              {isGoogleSubmitting ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  Conectando com o Google...
+                </>
+              ) : (
+                <>
+                  <GoogleIcon />
+                  Entrar com Google
+                </>
+              )}
+            </Button>
+
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full"
+              disabled={isBusy}
+              onClick={() => {
+                void handleMicrosoftLogin();
+              }}
+            >
+              {isMicrosoftSubmitting ? (
+                <>
+                  <Loader2
+                    className="h-4 w-4 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  Conectando com a Microsoft...
+                </>
+              ) : (
+                <>
+                  <MicrosoftIcon />
+                  Entrar com Microsoft
+                </>
+              )}
+            </Button>
+          </div>
 
           <div className="flex items-center gap-3">
             <div className="h-px flex-1 bg-border" />

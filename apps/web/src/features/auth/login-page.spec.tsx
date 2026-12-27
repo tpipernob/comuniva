@@ -23,6 +23,7 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('heading', { name: 'Comuniva' })).toBeInTheDocument();
     expect(screen.getByText('Entre para acessar a área da sua igreja')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entrar com Google' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Entrar com Microsoft' })).toBeInTheDocument();
     expect(screen.getByLabelText('E-mail')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enviar link de acesso' })).toBeInTheDocument();
   });
@@ -68,8 +69,56 @@ describe('LoginPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Entrar com Google' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Não foi possível iniciar o login com o Google agora.',
+      'Não foi possível iniciar o login agora.',
     );
+  });
+
+  it('triggers Microsoft (Azure) OAuth with email scope and /auth/callback redirect when clicking Entrar com Microsoft', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(null);
+    const fakeApi = createFakeApiClient(async () => createMockAuthSessionDto() as never);
+
+    renderAuthApp({
+      initialEntries: ['/login'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    const microsoftButton = await screen.findByRole('button', { name: 'Entrar com Microsoft' });
+    await user.click(microsoftButton);
+
+    await waitFor(() => {
+      expect(fakeAuth.signInWithOAuthMock).toHaveBeenCalledWith({
+        provider: 'azure',
+        options: {
+          redirectTo: expect.stringMatching(/\/auth\/callback$/),
+          scopes: 'email',
+        },
+      });
+    });
+  });
+
+  it('shows a pt-BR error alert and re-enables buttons when Microsoft OAuth fails', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(null);
+    fakeAuth.signInWithOAuthMock.mockResolvedValueOnce({
+      error: { message: 'OAuth provider disabled' },
+    });
+    const fakeApi = createFakeApiClient(async () => createMockAuthSessionDto() as never);
+
+    renderAuthApp({
+      initialEntries: ['/login'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    await user.click(await screen.findByRole('button', { name: 'Entrar com Microsoft' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Não foi possível iniciar o login agora.',
+    );
+    expect(screen.getByRole('button', { name: 'Entrar com Google' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Entrar com Microsoft' })).toBeEnabled();
   });
 
   it('rejects invalid email with inline pt-BR validation without calling signInWithOtp', async () => {
