@@ -1,6 +1,8 @@
 import {
   GuardianRelationship,
   UpdateVisitorCheckinSchema,
+  evaluateKidsRoomAgeMatch,
+  suggestKidsRoomForAge,
   type KidsCheckinDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
@@ -12,6 +14,19 @@ import { Input } from '@/components/ui/input';
 import { GUARDIAN_RELATIONSHIP_LABELS } from '@/features/people/people-helpers';
 import { getKidsErrorMessage } from './kids-helpers';
 import { useUpdateVisitorCheckinMutation } from './kids-hooks';
+import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
+
+function parseAgeInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return null;
+  }
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num < 0 || num > 18) {
+    return null;
+  }
+  return num;
+}
 
 export interface EditVisitorCheckinSheetProps {
   isOpen: boolean;
@@ -50,24 +65,29 @@ function InnerEditVisitorCheckin({
     primaryGuardian?.relationship ?? GuardianRelationship.PARENT,
   );
   const [roomId, setRoomId] = useState(checkin.roomId);
+  const [roomTouchedManually, setRoomTouchedManually] = useState(false);
+  const [pendingMismatch, setPendingMismatch] = useState(false);
   const [checkinNotes, setCheckinNotes] = useState(checkin.checkinNotes ?? '');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErrorMessage(null);
+  const parsedAge = parseAgeInput(childApproximateAgeYears);
+  const roomAgeEval = evaluateKidsRoomAgeMatch({
+    rooms: activeRooms,
+    selectedRoomId: roomId || null,
+    ageYears: parsedAge,
+    defaultRoomId: checkin.defaultRoomId,
+  });
 
+  function buildPayload(targetRoomId: string): Record<string, unknown> {
     const payload: Record<string, unknown> = {
       childFullName,
       allergies,
-      roomId,
+      roomId: targetRoomId,
       checkinNotes,
     };
 
     if (childApproximateAgeYears !== initialAge) {
-      payload.childApproximateAgeYears = childApproximateAgeYears.trim()
-        ? Number(childApproximateAgeYears)
-        : null;
+      payload.childApproximateAgeYears = parsedAge;
     }
 
     if (guardianFullName.trim().length > 0 || primaryGuardian) {
@@ -76,7 +96,18 @@ function InnerEditVisitorCheckin({
       payload.guardianRelationship = guardianRelationship;
     }
 
-    const parsed = UpdateVisitorCheckinSchema.safeParse(payload);
+    return payload;
+  }
+
+  async function executeSave(targetRoomId: string) {
+    setErrorMessage(null);
+
+    if (parsedAge === null) {
+      setErrorMessage('Informe a idade aproximada da criança.');
+      return;
+    }
+
+    const parsed = UpdateVisitorCheckinSchema.safeParse(buildPayload(targetRoomId));
     if (!parsed.success) {
       setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique os dados informados.');
       return;
@@ -90,6 +121,29 @@ function InnerEditVisitorCheckin({
         getKidsErrorMessage(error, 'Não foi possível atualizar os dados do visitante.'),
       );
     }
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+
+    if (parsedAge === null) {
+      setErrorMessage('Informe a idade aproximada da criança.');
+      return;
+    }
+
+    const parsed = UpdateVisitorCheckinSchema.safeParse(buildPayload(roomId));
+    if (!parsed.success) {
+      setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique os dados informados.');
+      return;
+    }
+
+    if (roomAgeEval.requiresConfirmation) {
+      setPendingMismatch(true);
+      return;
+    }
+
+    await executeSave(roomId);
   }
 
   return (
@@ -131,8 +185,22 @@ function InnerEditVisitorCheckin({
             min={0}
             max={18}
             value={childApproximateAgeYears}
-            onChange={(e) => setChildApproximateAgeYears(e.target.value)}
+            onChange={(e) => {
+              const nextValue = e.target.value;
+              setChildApproximateAgeYears(nextValue);
+              setPendingMismatch(false);
+              if (!roomTouchedManually) {
+                const nextAge = parseAgeInput(nextValue);
+                if (nextAge !== null) {
+                  const suggested = suggestKidsRoomForAge(activeRooms, nextAge);
+                  if (suggested) {
+                    setRoomId(suggested);
+                  }
+                }
+              }
+            }}
             placeholder="Ex.: 4"
+            required
           />
         </div>
       </div>
@@ -199,7 +267,11 @@ function InnerEditVisitorCheckin({
           <select
             id="edit-vis-room"
             value={roomId}
-            onChange={(e) => setRoomId(e.target.value)}
+            onChange={(e) => {
+              setRoomId(e.target.value);
+              setRoomTouchedManually(true);
+              setPendingMismatch(false);
+            }}
             className={SELECT_CLASS}
           >
             {activeRooms.map((room) => (
@@ -208,6 +280,21 @@ function InnerEditVisitorCheckin({
               </option>
             ))}
           </select>
+          {childApproximateAgeYears !== initialAge &&
+          !roomTouchedManually &&
+          roomAgeEval.ageSuggestedRoom &&
+          roomId === roomAgeEval.ageSuggestedRoom.id ? (
+            <p className="text-xs text-success">Ajustada automaticamente pela nova idade.</p>
+          ) : roomAgeEval.isOutsideRoomRange && !pendingMismatch && roomAgeEval.selectedRoom ? (
+            <p className="text-xs text-warning">
+              Fora da faixa de {roomAgeEval.selectedRoom.name} (
+              {roomAgeEval.selectedRoom.minAgeYears}–{roomAgeEval.selectedRoom.maxAgeYears} anos)
+              {roomAgeEval.ageSuggestedRoom
+                ? ` · Sugerida: ${roomAgeEval.ageSuggestedRoom.name}`
+                : ''}
+              .
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -222,6 +309,33 @@ function InnerEditVisitorCheckin({
           placeholder="Ex.: Trouxe mamadeira na mochila"
         />
       </div>
+
+      {pendingMismatch && roomAgeEval.selectedRoom && parsedAge !== null ? (
+        <RoomAgeMismatchNotice
+          childName={childFullName}
+          ageYears={parsedAge}
+          selectedRoom={roomAgeEval.selectedRoom}
+          suggestedRoom={roomAgeEval.ageSuggestedRoom}
+          confirmLabel={`Manter ${roomAgeEval.selectedRoom.name} mesmo assim`}
+          isPending={updateMutation.isPending}
+          onUseSuggestedRoom={
+            roomAgeEval.ageSuggestedRoom
+              ? () => {
+                  const suggestedId = roomAgeEval.ageSuggestedRoom!.id;
+                  setRoomId(suggestedId);
+                  setRoomTouchedManually(false);
+                  setPendingMismatch(false);
+                  void executeSave(suggestedId);
+                }
+              : undefined
+          }
+          onConfirmOverride={() => {
+            setPendingMismatch(false);
+            void executeSave(roomId);
+          }}
+          onCancel={() => setPendingMismatch(false)}
+        />
+      ) : null}
 
       <div className="flex justify-end gap-2 border-t border-border pt-3">
         <Button type="button" variant="outline" onClick={onClose}>

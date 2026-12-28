@@ -170,6 +170,62 @@ export interface KidsRoomSuggestionCandidate {
   isActive: boolean;
 }
 
+export interface KidsRoomAgeCandidate extends KidsRoomSuggestionCandidate {
+  name: string;
+}
+
+export interface KidsRoomAgeEvaluation<T extends KidsRoomAgeCandidate = KidsRoomAgeCandidate> {
+  isOutsideRoomRange: boolean;
+  requiresConfirmation: boolean;
+  ageSuggestedRoom: T | null;
+  selectedRoom: T | null;
+}
+
+export function isAgeWithinKidsRoom(
+  room: Pick<KidsRoomSuggestionCandidate, 'minAgeYears' | 'maxAgeYears'>,
+  ageYears: number,
+): boolean {
+  return ageYears >= room.minAgeYears && ageYears <= room.maxAgeYears;
+}
+
+export function evaluateKidsRoomAgeMatch<T extends KidsRoomAgeCandidate>(input: {
+  rooms: T[];
+  selectedRoomId: string | null | undefined;
+  ageYears: number | null | undefined;
+  defaultRoomId?: string | null;
+}): KidsRoomAgeEvaluation<T> {
+  const selectedRoom = input.selectedRoomId
+    ? (input.rooms.find((room) => room.id === input.selectedRoomId) ?? null)
+    : null;
+
+  if (input.ageYears === null || input.ageYears === undefined || Number.isNaN(input.ageYears)) {
+    return {
+      isOutsideRoomRange: false,
+      requiresConfirmation: false,
+      ageSuggestedRoom: null,
+      selectedRoom,
+    };
+  }
+
+  const ageSuggestedRoomId = suggestKidsRoomForAge(input.rooms, input.ageYears, null);
+  const ageSuggestedRoom = ageSuggestedRoomId
+    ? (input.rooms.find((room) => room.id === ageSuggestedRoomId) ?? null)
+    : null;
+
+  const isOutsideRoomRange =
+    selectedRoom !== null && !isAgeWithinKidsRoom(selectedRoom, input.ageYears);
+  const isConfiguredDefault = Boolean(
+    input.defaultRoomId && selectedRoom && selectedRoom.id === input.defaultRoomId,
+  );
+
+  return {
+    isOutsideRoomRange,
+    requiresConfirmation: isOutsideRoomRange && !isConfiguredDefault,
+    ageSuggestedRoom,
+    selectedRoom,
+  };
+}
+
 export function suggestKidsRoomForAge(
   rooms: KidsRoomSuggestionCandidate[],
   ageYears: number | null,
@@ -471,45 +527,55 @@ export const CreateKidsCheckinSchema = z.object({
 
 export type CreateKidsCheckinInput = z.infer<typeof CreateKidsCheckinSchema>;
 
-export const QuickVisitorCheckinSchema = z.object({
-  childFullName: z
-    .string()
-    .trim()
-    .min(2, 'O nome da criança deve ter pelo menos 2 caracteres.')
-    .max(120, 'O nome da criança deve ter no máximo 120 caracteres.'),
-  childDisplayName: optionalNullableTrimmed(60, 'O apelido deve ter no máximo 60 caracteres.'),
-  childBirthDate: z.preprocess(emptyToNull, BirthDateSchema.nullable().optional()),
-  childApproximateAgeYears: z.preprocess(
-    (value) => (value === '' ? null : value),
-    z.number().int().min(0).max(18).nullable().optional(),
-  ),
-  childGender: z.preprocess(
-    (value) => (value === '' ? null : value),
-    PersonGenderSchema.nullable().optional(),
-  ),
-  affiliation: PersonAffiliationSchema.optional(),
-  allergies: optionalNullableTrimmed(400, 'As alergias devem ter no máximo 400 caracteres.'),
-  medicalNotes: optionalNullableTrimmed(
-    400,
-    'Os cuidados médicos devem ter no máximo 400 caracteres.',
-  ),
-  specialNeeds: optionalNullableTrimmed(
-    400,
-    'As necessidades especiais devem ter no máximo 400 caracteres.',
-  ),
-  guardianFullName: z
-    .string()
-    .trim()
-    .min(2, 'O nome do responsável deve ter pelo menos 2 caracteres.')
-    .max(120, 'O nome do responsável deve ter no máximo 120 caracteres.'),
-  guardianPhone: optionalNullableTrimmed(30, 'O telefone deve ter no máximo 30 caracteres.'),
-  guardianRelationship: GuardianRelationshipSchema.optional(),
-  roomId: z.string().uuid('Sala inválida.'),
-  checkinNotes: optionalNullableTrimmed(
-    240,
-    'As observações do check-in devem ter no máximo 240 caracteres.',
-  ),
-});
+export const QuickVisitorCheckinSchema = z
+  .object({
+    childFullName: z
+      .string()
+      .trim()
+      .min(2, 'O nome da criança deve ter pelo menos 2 caracteres.')
+      .max(120, 'O nome da criança deve ter no máximo 120 caracteres.'),
+    childDisplayName: optionalNullableTrimmed(60, 'O apelido deve ter no máximo 60 caracteres.'),
+    childBirthDate: z.preprocess(emptyToNull, BirthDateSchema.nullable().optional()),
+    childApproximateAgeYears: z.preprocess(
+      (value) => (value === '' ? null : value),
+      z.number().int().min(0).max(18).nullable().optional(),
+    ),
+    childGender: z.preprocess(
+      (value) => (value === '' ? null : value),
+      PersonGenderSchema.nullable().optional(),
+    ),
+    affiliation: PersonAffiliationSchema.optional(),
+    allergies: optionalNullableTrimmed(400, 'As alergias devem ter no máximo 400 caracteres.'),
+    medicalNotes: optionalNullableTrimmed(
+      400,
+      'Os cuidados médicos devem ter no máximo 400 caracteres.',
+    ),
+    specialNeeds: optionalNullableTrimmed(
+      400,
+      'As necessidades especiais devem ter no máximo 400 caracteres.',
+    ),
+    guardianFullName: z
+      .string()
+      .trim()
+      .min(2, 'O nome do responsável deve ter pelo menos 2 caracteres.')
+      .max(120, 'O nome do responsável deve ter no máximo 120 caracteres.'),
+    guardianPhone: optionalNullableTrimmed(30, 'O telefone deve ter no máximo 30 caracteres.'),
+    guardianRelationship: GuardianRelationshipSchema.optional(),
+    roomId: z.string().uuid('Sala inválida.'),
+    checkinNotes: optionalNullableTrimmed(
+      240,
+      'As observações do check-in devem ter no máximo 240 caracteres.',
+    ),
+  })
+  .refine(
+    (data) =>
+      Boolean(data.childBirthDate) ||
+      (data.childApproximateAgeYears !== null && data.childApproximateAgeYears !== undefined),
+    {
+      message: 'Informe a idade aproximada ou a data de nascimento da criança.',
+      path: ['childApproximateAgeYears'],
+    },
+  );
 
 export type QuickVisitorCheckinInput = z.infer<typeof QuickVisitorCheckinSchema>;
 
@@ -855,6 +921,7 @@ export const KidsCheckinDtoSchema = z.object({
   pickupCode: z.string(),
   status: KidsCheckinStatusSchema,
   care: KidsChildCareDtoSchema,
+  defaultRoomId: z.string().uuid().nullable().default(null),
   internalNotes: z.string().nullable(),
   guardians: z.array(KidsChildGuardianRefDtoSchema),
   droppedOffByPersonId: z.string().uuid().nullable(),

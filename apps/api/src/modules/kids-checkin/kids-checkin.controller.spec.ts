@@ -84,6 +84,7 @@ describe('KidsCheckinController', () => {
     await controller.createCheckin(ACTOR, ID_1, { childPersonId: ID_1, roomId: ID_2 });
     await controller.quickVisitorCheckin(ACTOR, ID_1, {
       childFullName: 'Sofia',
+      childApproximateAgeYears: 4,
       guardianFullName: 'Ana',
       roomId: ID_2,
     });

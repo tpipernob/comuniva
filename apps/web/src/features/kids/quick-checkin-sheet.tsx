@@ -4,7 +4,9 @@ import {
   PersonGender,
   QuickVisitorCheckinSchema,
   buildWhatsAppShareUrl,
+  evaluateKidsRoomAgeMatch,
   formatCheckinReceiptForWhatsApp,
+  suggestKidsRoomForAge,
   type KidsCheckinDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
@@ -22,6 +24,19 @@ import {
   useKidsChildrenSearchQuery,
   useQuickVisitorCheckinMutation,
 } from './kids-hooks';
+import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
+
+function parseAgeInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed === '') {
+    return null;
+  }
+  const num = Number(trimmed);
+  if (!Number.isInteger(num) || num < 0 || num > 18) {
+    return null;
+  }
+  return num;
+}
 
 export interface QuickCheckinSheetProps {
   isOpen: boolean;
@@ -126,6 +141,10 @@ function InnerQuickCheckin({
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedRooms, setSelectedRooms] = useState<Record<string, string>>({});
+  const [pendingRegisteredMismatch, setPendingRegisteredMismatch] = useState<{
+    childPersonId: string;
+    roomId: string;
+  } | null>(null);
   const [receipt, setReceipt] = useState<KidsCheckinDto | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -139,7 +158,9 @@ function InnerQuickCheckin({
   const [guardianRelationship, setGuardianRelationship] = useState<GuardianRelationship>(
     GuardianRelationship.PARENT,
   );
-  const [visitorRoomId, setVisitorRoomId] = useState(activeRooms[0]?.id ?? '');
+  const [visitorRoomId, setVisitorRoomId] = useState('');
+  const [visitorRoomTouchedManually, setVisitorRoomTouchedManually] = useState(false);
+  const [pendingVisitorMismatch, setPendingVisitorMismatch] = useState(false);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -155,18 +176,20 @@ function InnerQuickCheckin({
   const checkinMutation = useCreateKidsCheckinMutation();
   const visitorMutation = useQuickVisitorCheckinMutation();
 
+  const parsedVisitorAge = parseAgeInput(childApproximateAgeYears);
+  const visitorAgeEval = evaluateKidsRoomAgeMatch({
+    rooms: activeRooms,
+    selectedRoomId: visitorRoomId || null,
+    ageYears: parsedVisitorAge,
+  });
+
   if (receipt) {
     return <ReceiptView checkin={receipt} sessionTitle={sessionTitle} onDone={onClose} />;
   }
 
-  async function handleRegisteredCheckin(childPersonId: string, fallbackRoomId: string | null) {
+  async function executeRegisteredCheckin(childPersonId: string, roomId: string) {
     setErrorMessage(null);
-    const roomId = selectedRooms[childPersonId] ?? fallbackRoomId ?? activeRooms[0]?.id;
-    if (!roomId) {
-      setErrorMessage('Selecione uma sala ativa para realizar o check-in.');
-      return;
-    }
-
+    setPendingRegisteredMismatch(null);
     try {
       const result = await checkinMutation.mutateAsync({
         sessionId,
@@ -178,22 +201,29 @@ function InnerQuickCheckin({
     }
   }
 
-  async function handleVisitorSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function executeVisitorCheckin(targetRoomId: string) {
     setErrorMessage(null);
+
+    if (parsedVisitorAge === null) {
+      setErrorMessage('Informe a idade aproximada da criança.');
+      return;
+    }
+
+    if (!targetRoomId) {
+      setErrorMessage('Selecione uma sala para realizar o check-in.');
+      return;
+    }
 
     const parsed = QuickVisitorCheckinSchema.safeParse({
       childFullName,
-      childApproximateAgeYears: childApproximateAgeYears.trim()
-        ? Number(childApproximateAgeYears)
-        : null,
+      childApproximateAgeYears: parsedVisitorAge,
       childGender: childGender || null,
       affiliation: PersonAffiliation.VISITOR,
       allergies,
       guardianFullName,
       guardianPhone,
       guardianRelationship,
-      roomId: visitorRoomId,
+      roomId: targetRoomId,
     });
 
     if (!parsed.success) {
@@ -209,6 +239,45 @@ function InnerQuickCheckin({
         getKidsErrorMessage(error, 'Não foi possível realizar o check-in do visitante.'),
       );
     }
+  }
+
+  async function handleVisitorSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage(null);
+
+    if (parsedVisitorAge === null) {
+      setErrorMessage('Informe a idade aproximada da criança.');
+      return;
+    }
+
+    if (!visitorRoomId) {
+      setErrorMessage('Selecione uma sala para realizar o check-in.');
+      return;
+    }
+
+    const parsed = QuickVisitorCheckinSchema.safeParse({
+      childFullName,
+      childApproximateAgeYears: parsedVisitorAge,
+      childGender: childGender || null,
+      affiliation: PersonAffiliation.VISITOR,
+      allergies,
+      guardianFullName,
+      guardianPhone,
+      guardianRelationship,
+      roomId: visitorRoomId,
+    });
+
+    if (!parsed.success) {
+      setErrorMessage(parsed.error.issues[0]?.message ?? 'Verifique os dados do visitante.');
+      return;
+    }
+
+    if (visitorAgeEval.requiresConfirmation) {
+      setPendingVisitorMismatch(true);
+      return;
+    }
+
+    await executeVisitorCheckin(visitorRoomId);
   }
 
   return (
@@ -276,12 +345,28 @@ function InnerQuickCheckin({
             <div className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
               {searchQuery.data.data.map((child) => {
                 const chosenRoomId =
-                  selectedRooms[child.childPersonId] ??
-                  child.suggestedRoomId ??
-                  activeRooms[0]?.id ??
-                  '';
+                  selectedRooms[child.childPersonId] ?? child.suggestedRoomId ?? '';
                 const hasCare = Boolean(
                   child.care.allergies || child.care.medicalNotes || child.care.specialNeeds,
+                );
+                const childRoomEval = evaluateKidsRoomAgeMatch({
+                  rooms: activeRooms,
+                  selectedRoomId: chosenRoomId || null,
+                  ageYears: child.ageYears,
+                  defaultRoomId: child.defaultRoomId,
+                });
+                const isShowingMismatch =
+                  pendingRegisteredMismatch?.childPersonId === child.childPersonId &&
+                  childRoomEval.selectedRoom !== null &&
+                  child.ageYears !== null;
+                const isDefaultSelected = Boolean(
+                  child.defaultRoomId && chosenRoomId === child.defaultRoomId,
+                );
+                const isSuggestedSelected = Boolean(
+                  !selectedRooms[child.childPersonId] &&
+                  child.suggestedRoomId &&
+                  chosenRoomId === child.suggestedRoomId &&
+                  !isDefaultSelected,
                 );
 
                 return (
@@ -316,37 +401,104 @@ function InnerQuickCheckin({
                     ) : null}
 
                     {!child.isCheckedInActiveSession ? (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <select
-                          aria-label={`Sala para ${child.fullName}`}
-                          value={chosenRoomId}
-                          onChange={(e) =>
-                            setSelectedRooms((prev) => ({
-                              ...prev,
-                              [child.childPersonId]: e.target.value,
-                            }))
-                          }
-                          className="h-9 flex-1 rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
-                        >
-                          {activeRooms.map((room) => (
-                            <option key={room.id} value={room.id}>
-                              {room.name} ({room.minAgeYears}–{room.maxAgeYears})
-                            </option>
-                          ))}
-                        </select>
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={checkinMutation.isPending || activeRooms.length === 0}
-                          onClick={() => {
-                            void handleRegisteredCheckin(
-                              child.childPersonId,
-                              child.suggestedRoomId,
-                            );
-                          }}
-                        >
-                          Confirmar
-                        </Button>
+                      <div className="flex flex-col gap-2 pt-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <select
+                            aria-label={`Sala para ${child.fullName}`}
+                            value={chosenRoomId}
+                            onChange={(e) => {
+                              const nextRoomId = e.target.value;
+                              setSelectedRooms((prev) => ({
+                                ...prev,
+                                [child.childPersonId]: nextRoomId,
+                              }));
+                              if (
+                                pendingRegisteredMismatch?.childPersonId === child.childPersonId
+                              ) {
+                                setPendingRegisteredMismatch(null);
+                              }
+                            }}
+                            className="h-9 flex-1 rounded-md border border-border bg-surface px-2.5 text-sm text-ink"
+                          >
+                            <option value="">Selecione a sala...</option>
+                            {activeRooms.map((room) => (
+                              <option key={room.id} value={room.id}>
+                                {room.name} ({room.minAgeYears}–{room.maxAgeYears})
+                              </option>
+                            ))}
+                          </select>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={checkinMutation.isPending || activeRooms.length === 0}
+                            onClick={() => {
+                              setErrorMessage(null);
+                              if (!chosenRoomId) {
+                                setErrorMessage(
+                                  'Selecione uma sala ativa para realizar o check-in.',
+                                );
+                                return;
+                              }
+                              if (childRoomEval.requiresConfirmation) {
+                                setPendingRegisteredMismatch({
+                                  childPersonId: child.childPersonId,
+                                  roomId: chosenRoomId,
+                                });
+                                return;
+                              }
+                              void executeRegisteredCheckin(child.childPersonId, chosenRoomId);
+                            }}
+                          >
+                            Confirmar
+                          </Button>
+                        </div>
+
+                        {isDefaultSelected ? (
+                          <p className="text-xs text-muted">Sala padrão definida pela equipe.</p>
+                        ) : isSuggestedSelected ? (
+                          <p className="text-xs text-success">Sugerida pela idade.</p>
+                        ) : childRoomEval.requiresConfirmation &&
+                          !isShowingMismatch &&
+                          childRoomEval.selectedRoom ? (
+                          <p className="text-xs text-warning">
+                            Fora da faixa de {childRoomEval.selectedRoom.name} (
+                            {childRoomEval.selectedRoom.minAgeYears}–
+                            {childRoomEval.selectedRoom.maxAgeYears} anos)
+                            {childRoomEval.ageSuggestedRoom
+                              ? ` · Sugerida: ${childRoomEval.ageSuggestedRoom.name}`
+                              : ''}
+                            .
+                          </p>
+                        ) : null}
+
+                        {isShowingMismatch &&
+                        childRoomEval.selectedRoom &&
+                        child.ageYears !== null ? (
+                          <RoomAgeMismatchNotice
+                            childName={child.displayName || child.fullName}
+                            ageYears={child.ageYears}
+                            selectedRoom={childRoomEval.selectedRoom}
+                            suggestedRoom={childRoomEval.ageSuggestedRoom}
+                            confirmLabel={`Manter ${childRoomEval.selectedRoom.name} mesmo assim`}
+                            isPending={checkinMutation.isPending}
+                            onUseSuggestedRoom={
+                              childRoomEval.ageSuggestedRoom
+                                ? () => {
+                                    const suggestedId = childRoomEval.ageSuggestedRoom!.id;
+                                    setSelectedRooms((prev) => ({
+                                      ...prev,
+                                      [child.childPersonId]: suggestedId,
+                                    }));
+                                    void executeRegisteredCheckin(child.childPersonId, suggestedId);
+                                  }
+                                : undefined
+                            }
+                            onConfirmOverride={() => {
+                              void executeRegisteredCheckin(child.childPersonId, chosenRoomId);
+                            }}
+                            onCancel={() => setPendingRegisteredMismatch(null)}
+                          />
+                        ) : null}
                       </div>
                     ) : null}
                   </div>
@@ -387,8 +539,19 @@ function InnerQuickCheckin({
                 min={0}
                 max={18}
                 value={childApproximateAgeYears}
-                onChange={(e) => setChildApproximateAgeYears(e.target.value)}
+                onChange={(e) => {
+                  const nextValue = e.target.value;
+                  setChildApproximateAgeYears(nextValue);
+                  setPendingVisitorMismatch(false);
+                  if (!visitorRoomTouchedManually) {
+                    const nextAge = parseAgeInput(nextValue);
+                    setVisitorRoomId(
+                      nextAge !== null ? (suggestKidsRoomForAge(activeRooms, nextAge) ?? '') : '',
+                    );
+                  }
+                }}
                 placeholder="Ex.: 4"
+                required
               />
             </div>
 
@@ -473,17 +636,78 @@ function InnerQuickCheckin({
               <select
                 id="vis-room"
                 value={visitorRoomId}
-                onChange={(e) => setVisitorRoomId(e.target.value)}
+                onChange={(e) => {
+                  const nextRoomId = e.target.value;
+                  setVisitorRoomId(nextRoomId);
+                  setVisitorRoomTouchedManually(nextRoomId !== '');
+                  setPendingVisitorMismatch(false);
+                }}
                 className={SELECT_CLASS}
               >
+                <option value="">
+                  {parsedVisitorAge !== null && !visitorAgeEval.ageSuggestedRoom
+                    ? 'Nenhuma sala para esta idade — selecione...'
+                    : 'Selecione a sala (ou informe a idade)'}
+                </option>
                 {activeRooms.map((room) => (
                   <option key={room.id} value={room.id}>
                     {room.name} ({room.minAgeYears}–{room.maxAgeYears})
                   </option>
                 ))}
               </select>
+              {parsedVisitorAge !== null &&
+              visitorAgeEval.ageSuggestedRoom &&
+              visitorRoomId === visitorAgeEval.ageSuggestedRoom.id &&
+              !visitorRoomTouchedManually ? (
+                <p className="text-xs text-success">Sugerida automaticamente pela idade.</p>
+              ) : parsedVisitorAge !== null &&
+                !visitorAgeEval.ageSuggestedRoom &&
+                !visitorRoomId ? (
+                <p className="text-xs text-warning">
+                  Nenhuma sala ativa cobre esta idade. Selecione manualmente.
+                </p>
+              ) : visitorAgeEval.isOutsideRoomRange &&
+                !pendingVisitorMismatch &&
+                visitorAgeEval.selectedRoom ? (
+                <p className="text-xs text-warning">
+                  Fora da faixa de {visitorAgeEval.selectedRoom.name} (
+                  {visitorAgeEval.selectedRoom.minAgeYears}–
+                  {visitorAgeEval.selectedRoom.maxAgeYears} anos)
+                  {visitorAgeEval.ageSuggestedRoom
+                    ? ` · Sugerida: ${visitorAgeEval.ageSuggestedRoom.name}`
+                    : ''}
+                  .
+                </p>
+              ) : null}
             </div>
           </div>
+
+          {pendingVisitorMismatch && visitorAgeEval.selectedRoom && parsedVisitorAge !== null ? (
+            <RoomAgeMismatchNotice
+              childName={childFullName}
+              ageYears={parsedVisitorAge}
+              selectedRoom={visitorAgeEval.selectedRoom}
+              suggestedRoom={visitorAgeEval.ageSuggestedRoom}
+              confirmLabel={`Manter ${visitorAgeEval.selectedRoom.name} mesmo assim`}
+              isPending={visitorMutation.isPending}
+              onUseSuggestedRoom={
+                visitorAgeEval.ageSuggestedRoom
+                  ? () => {
+                      const suggestedId = visitorAgeEval.ageSuggestedRoom!.id;
+                      setVisitorRoomId(suggestedId);
+                      setVisitorRoomTouchedManually(false);
+                      setPendingVisitorMismatch(false);
+                      void executeVisitorCheckin(suggestedId);
+                    }
+                  : undefined
+              }
+              onConfirmOverride={() => {
+                setPendingVisitorMismatch(false);
+                void executeVisitorCheckin(visitorRoomId);
+              }}
+              onCancel={() => setPendingVisitorMismatch(false)}
+            />
+          ) : null}
 
           <div className="flex justify-end gap-2 border-t border-border pt-3">
             <Button type="button" variant="outline" onClick={onClose}>

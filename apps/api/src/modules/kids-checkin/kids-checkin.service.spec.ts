@@ -704,6 +704,7 @@ describe('KidsCheckinService', () => {
         allergies: 'Lactose',
         medicalNotes: null,
         specialNeeds: null,
+        defaultRoomId: ROOM_ID,
         internalNotes: null,
       });
       prisma.kidsCheckin.findFirst.mockResolvedValueOnce(null);
@@ -721,6 +722,7 @@ describe('KidsCheckinService', () => {
 
       expect(result.pickupCode).toBe('01');
       expect(result.care.allergies).toBe('Lactose');
+      expect(result.defaultRoomId).toBe(ROOM_ID);
       expect(peopleService.createPersonForModule).toHaveBeenCalledTimes(2);
       expect(peopleService.listGuardiansForDependentsInChurch).not.toHaveBeenCalled();
     });

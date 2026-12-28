@@ -5,6 +5,7 @@ import {
   KidsSessionStatus,
   KidsTeamRole,
   PersonAffiliation,
+  evaluateKidsRoomAgeMatch,
   type KidsCheckinDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
@@ -50,6 +51,7 @@ import { KidsSubNav } from './kids-subnav';
 import { KidsRoomSheet } from './kids-room-sheet';
 import { ParentKidsView } from './parent-kids-view';
 import { QuickCheckinSheet } from './quick-checkin-sheet';
+import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
 type Tab = 'session' | 'my-kids' | 'history' | 'settings';
@@ -84,6 +86,10 @@ export function KidsPage() {
   const [careTarget, setCareTarget] = useState<KidsCheckinDto | null>(null);
   const [editVisitorTarget, setEditVisitorTarget] = useState<KidsCheckinDto | null>(null);
   const [cancelTarget, setCancelTarget] = useState<KidsCheckinDto | null>(null);
+  const [pendingRoomMove, setPendingRoomMove] = useState<{
+    checkinId: string;
+    targetRoomId: string;
+  } | null>(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<KidsRoomDto | null>(null);
 
@@ -513,6 +519,29 @@ export function KidsPage() {
                           checkin.care.medicalNotes ||
                           checkin.care.specialNeeds,
                         );
+                        const currentRoomEval = evaluateKidsRoomAgeMatch({
+                          rooms,
+                          selectedRoomId: checkin.roomId,
+                          ageYears: checkin.childAgeYears,
+                          defaultRoomId: checkin.defaultRoomId,
+                        });
+                        const pendingMoveTargetId =
+                          pendingRoomMove?.checkinId === checkin.id
+                            ? pendingRoomMove.targetRoomId
+                            : null;
+                        const pendingMoveEval = pendingMoveTargetId
+                          ? evaluateKidsRoomAgeMatch({
+                              rooms: activeRooms,
+                              selectedRoomId: pendingMoveTargetId,
+                              ageYears: checkin.childAgeYears,
+                              defaultRoomId: checkin.defaultRoomId,
+                            })
+                          : null;
+                        const suggestedMoveRoom =
+                          pendingMoveEval?.ageSuggestedRoom &&
+                          pendingMoveEval.ageSuggestedRoom.id !== checkin.roomId
+                            ? pendingMoveEval.ageSuggestedRoom
+                            : null;
                         return (
                           <Card key={checkin.id} className={hasCare ? 'border-warning-border' : ''}>
                             <CardContent className="flex flex-col gap-3 pt-4">
@@ -526,6 +555,18 @@ export function KidsPage() {
                                       {checkin.childFullName}
                                     </h3>
                                     <Badge variant="outline">{checkin.roomName}</Badge>
+                                    {currentRoomEval.isOutsideRoomRange ? (
+                                      <Badge
+                                        variant="warning"
+                                        title={
+                                          currentRoomEval.selectedRoom
+                                            ? `${checkin.childAgeYears} anos em ${currentRoomEval.selectedRoom.name} (${currentRoomEval.selectedRoom.minAgeYears}–${currentRoomEval.selectedRoom.maxAgeYears} anos)`
+                                            : undefined
+                                        }
+                                      >
+                                        Fora da faixa
+                                      </Badge>
+                                    ) : null}
                                     {checkin.childAffiliation === PersonAffiliation.VISITOR ? (
                                       <Badge variant="warning">Visitante</Badge>
                                     ) : null}
@@ -581,9 +622,28 @@ export function KidsPage() {
 
                                 <select
                                   aria-label={`Trocar sala de ${checkin.childFullName}`}
-                                  value={checkin.roomId}
+                                  value={pendingMoveTargetId ?? checkin.roomId}
                                   onChange={(e) => {
-                                    void handleMoveRoom(checkin.id, e.target.value);
+                                    const nextRoomId = e.target.value;
+                                    if (nextRoomId === checkin.roomId) {
+                                      setPendingRoomMove(null);
+                                      return;
+                                    }
+                                    const moveEval = evaluateKidsRoomAgeMatch({
+                                      rooms: activeRooms,
+                                      selectedRoomId: nextRoomId,
+                                      ageYears: checkin.childAgeYears,
+                                      defaultRoomId: checkin.defaultRoomId,
+                                    });
+                                    if (moveEval.requiresConfirmation) {
+                                      setPendingRoomMove({
+                                        checkinId: checkin.id,
+                                        targetRoomId: nextRoomId,
+                                      });
+                                      return;
+                                    }
+                                    setPendingRoomMove(null);
+                                    void handleMoveRoom(checkin.id, nextRoomId);
                                   }}
                                   className="h-10 rounded-md border border-border bg-surface px-2.5 text-base text-ink md:h-8 md:px-2 md:text-xs"
                                 >
@@ -594,6 +654,31 @@ export function KidsPage() {
                                   ))}
                                 </select>
                               </div>
+
+                              {pendingMoveEval?.selectedRoom && checkin.childAgeYears !== null ? (
+                                <RoomAgeMismatchNotice
+                                  childName={checkin.childDisplayName || checkin.childFullName}
+                                  ageYears={checkin.childAgeYears}
+                                  selectedRoom={pendingMoveEval.selectedRoom}
+                                  suggestedRoom={suggestedMoveRoom}
+                                  confirmLabel={`Mover para ${pendingMoveEval.selectedRoom.name} mesmo assim`}
+                                  isPending={changeRoomMutation.isPending}
+                                  onUseSuggestedRoom={
+                                    suggestedMoveRoom
+                                      ? () => {
+                                          setPendingRoomMove(null);
+                                          void handleMoveRoom(checkin.id, suggestedMoveRoom.id);
+                                        }
+                                      : undefined
+                                  }
+                                  onConfirmOverride={() => {
+                                    const targetId = pendingMoveEval.selectedRoom!.id;
+                                    setPendingRoomMove(null);
+                                    void handleMoveRoom(checkin.id, targetId);
+                                  }}
+                                  onCancel={() => setPendingRoomMove(null)}
+                                />
+                              ) : null}
 
                               <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
                                 <Button
@@ -1048,6 +1133,7 @@ export function KidsPage() {
         initialAllergies={careTarget?.care.allergies}
         initialMedicalNotes={careTarget?.care.medicalNotes}
         initialSpecialNeeds={careTarget?.care.specialNeeds}
+        initialDefaultRoomId={careTarget?.defaultRoomId}
         initialInternalNotes={careTarget?.internalNotes}
         rooms={rooms}
         onClose={() => setCareTarget(null)}

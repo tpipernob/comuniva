@@ -83,6 +83,7 @@ const CHECKIN: KidsCheckinDto = {
   pickupCode: '01',
   status: KidsCheckinStatus.CHECKED_IN,
   care: { allergies: 'Amendoim', medicalNotes: null, specialNeeds: null },
+  defaultRoomId: null,
   internalNotes: null,
   guardians: [
     {
@@ -619,5 +620,463 @@ describe('KidsPage (/kids)', () => {
     expect(await screen.findByText('Em sala agora')).toBeInTheDocument();
     expect(screen.getByText('Pedro Henrique Silva')).toBeInTheDocument();
     expect(screen.getAllByText('#04').length).toBeGreaterThan(0);
+  });
+
+  describe('room age suggestion and mismatch confirmation (BL-013)', () => {
+    const NURSERY_ROOM_ID = '550e8400-e29b-41d4-a716-446655440031';
+    const NURSERY_ROOM: KidsRoomDto = {
+      ...ROOM,
+      id: NURSERY_ROOM_ID,
+      name: 'Berçário',
+      slug: 'bercario',
+      minAgeYears: 0,
+      maxAgeYears: 1,
+      displayOrder: 10,
+    };
+    const TWO_ROOMS = [NURSERY_ROOM, ROOM];
+
+    function makeAdminApi(overrides?: {
+      checkins?: KidsCheckinDto[];
+      childrenSearch?: unknown[];
+      postMock?: ReturnType<typeof vi.fn>;
+      patchMock?: ReturnType<typeof vi.fn>;
+    }): ApiClient {
+      const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+      const checkins = overrides?.checkins ?? [CHECKIN];
+      return {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return sessionDto as never;
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              role: null,
+            } as never;
+          }
+          if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true') {
+            return { data: [SESSION] } as never;
+          }
+          if (path === '/kids/rooms') return { data: TWO_ROOMS } as never;
+          if (path === `/kids/sessions/${SESSION_ID}`) {
+            return { ...DETAIL, rooms: TWO_ROOMS, checkins } as never;
+          }
+          if (path.startsWith('/kids/children')) {
+            return { data: overrides?.childrenSearch ?? [] } as never;
+          }
+          throw new Error(`Unexpected GET ${path}`);
+        }) as ApiClient['get'],
+        post: (overrides?.postMock ?? vi.fn()) as ApiClient['post'],
+        patch: (overrides?.patchMock ?? vi.fn()) as ApiClient['patch'],
+        put: vi.fn(),
+        delete: vi.fn(),
+      };
+    }
+
+    it('Visitante expresso: starts room empty, requires age, auto-selects by age (including 0), and confirms mismatch', async () => {
+      const user = userEvent.setup();
+      const postMock = vi.fn(async (_path: string, body: { roomId: string }) => {
+        const roomName = body.roomId === ROOM_ID ? 'Jardim' : 'Berçário';
+        return {
+          ...CHECKIN,
+          id: '550e8400-e29b-41d4-a716-446655440099',
+          childFullName: 'Helena Souza',
+          childAffiliation: PersonAffiliation.VISITOR,
+          roomId: body.roomId,
+          roomName,
+          pickupNumber: 2,
+          pickupCode: '02',
+        } as never;
+      });
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ postMock }),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Novo Check-in' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Visitante expresso' }));
+
+      const roomSelect = within(dialog).getByLabelText('Sala') as HTMLSelectElement;
+      expect(roomSelect.value).toBe('');
+
+      await user.type(within(dialog).getByLabelText('Nome da criança'), 'Helena Souza');
+      await user.type(within(dialog).getByLabelText('Nome do responsável'), 'Maria Souza');
+
+      // Submit without age -> error
+      await user.click(within(dialog).getByRole('button', { name: 'Fazer check-in' }));
+      expect(
+        await within(dialog).findByText('Informe a idade aproximada da criança.'),
+      ).toBeInTheDocument();
+      expect(postMock).not.toHaveBeenCalled();
+
+      // Age 0 selects Berçário (falsy 0 safety)
+      const ageInput = within(dialog).getByLabelText('Idade aprox. (anos)');
+      await user.type(ageInput, '0');
+      expect(roomSelect.value).toBe(NURSERY_ROOM_ID);
+      expect(within(dialog).getByText('Sugerida automaticamente pela idade.')).toBeInTheDocument();
+
+      // Age 4 switches automatically to Jardim
+      await user.clear(ageInput);
+      await user.type(ageInput, '4');
+      expect(roomSelect.value).toBe(ROOM_ID);
+
+      // Manually switch to Berçário -> submit prompts confirmation
+      await user.selectOptions(roomSelect, NURSERY_ROOM_ID);
+      await user.click(within(dialog).getByRole('button', { name: 'Fazer check-in' }));
+      expect(postMock).not.toHaveBeenCalled();
+      expect(await within(dialog).findByText(/A sala sugerida pela idade é Jardim/)).toBeVisible();
+
+      // Click "Usar Jardim" sends POST with Jardim
+      await user.click(within(dialog).getByRole('button', { name: 'Usar Jardim' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/quick-visitor-checkin`,
+          expect.objectContaining({ roomId: ROOM_ID, childApproximateAgeYears: 4 }),
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Visitante expresso: allows override and handles age outside all active rooms', async () => {
+      const user = userEvent.setup();
+      const postMock = vi.fn(async (_path: string, body: { roomId: string }) => {
+        return {
+          ...CHECKIN,
+          id: '550e8400-e29b-41d4-a716-446655440098',
+          childFullName: 'Lucas Lima',
+          childAffiliation: PersonAffiliation.VISITOR,
+          roomId: body.roomId,
+          roomName: 'Jardim',
+          pickupNumber: 3,
+          pickupCode: '03',
+        } as never;
+      });
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ postMock }),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Novo Check-in' }));
+      const dialog = await screen.findByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Visitante expresso' }));
+
+      await user.type(within(dialog).getByLabelText('Nome da criança'), 'Lucas Lima');
+      await user.type(within(dialog).getByLabelText('Idade aprox. (anos)'), '13');
+      await user.type(within(dialog).getByLabelText('Nome do responsável'), 'João Lima');
+
+      expect(
+        within(dialog).getByText('Nenhuma sala ativa cobre esta idade. Selecione manualmente.'),
+      ).toBeInTheDocument();
+
+      await user.selectOptions(within(dialog).getByLabelText('Sala'), ROOM_ID);
+      await user.click(within(dialog).getByRole('button', { name: 'Fazer check-in' }));
+      expect(
+        await within(dialog).findByText(/nenhuma sala ativa cobre essa idade/),
+      ).toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: /^Usar / })).not.toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Manter Jardim mesmo assim' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/quick-visitor-checkin`,
+          expect.objectContaining({ roomId: ROOM_ID, childApproximateAgeYears: 13 }),
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Cadastrados: keeps room empty when no suggestion, respects defaultRoomId, and confirms manual mismatch', async () => {
+      const user = userEvent.setup();
+      const NO_AGE_ID = '550e8400-e29b-41d4-a716-446655440071';
+      const DEFAULT_ID = '550e8400-e29b-41d4-a716-446655440072';
+      const FOUR_ID = '550e8400-e29b-41d4-a716-446655440073';
+
+      const postMock = vi.fn(
+        async (_path: string, body: { childPersonId: string; roomId: string }) => {
+          return {
+            ...CHECKIN,
+            childPersonId: body.childPersonId,
+            roomId: body.roomId,
+            roomName: body.roomId === ROOM_ID ? 'Jardim' : 'Berçário',
+          } as never;
+        },
+      );
+
+      const childrenSearch = [
+        {
+          childPersonId: NO_AGE_ID,
+          fullName: 'Sem Idade',
+          displayName: null,
+          birthDate: null,
+          ageYears: null,
+          gender: null,
+          affiliation: PersonAffiliation.CHURCH,
+          care: { allergies: null, medicalNotes: null, specialNeeds: null },
+          defaultRoomId: null,
+          internalNotes: null,
+          suggestedRoomId: null,
+          isCheckedInActiveSession: false,
+          guardians: [],
+        },
+        {
+          childPersonId: DEFAULT_ID,
+          fullName: 'Com Sala Padrão',
+          displayName: null,
+          birthDate: '2022-05-10',
+          ageYears: 4,
+          gender: null,
+          affiliation: PersonAffiliation.CHURCH,
+          care: { allergies: null, medicalNotes: null, specialNeeds: null },
+          defaultRoomId: NURSERY_ROOM_ID,
+          internalNotes: null,
+          suggestedRoomId: NURSERY_ROOM_ID,
+          isCheckedInActiveSession: false,
+          guardians: [],
+        },
+        {
+          childPersonId: FOUR_ID,
+          fullName: 'Helena Cadastrada',
+          displayName: null,
+          birthDate: '2022-05-10',
+          ageYears: 4,
+          gender: null,
+          affiliation: PersonAffiliation.CHURCH,
+          care: { allergies: null, medicalNotes: null, specialNeeds: null },
+          defaultRoomId: null,
+          internalNotes: null,
+          suggestedRoomId: ROOM_ID,
+          isCheckedInActiveSession: false,
+          guardians: [],
+        },
+      ];
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ childrenSearch, postMock }),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Novo Check-in' }));
+      const dialog = await screen.findByRole('dialog');
+
+      const noAgeSelect = (await within(dialog).findByLabelText(
+        'Sala para Sem Idade',
+      )) as HTMLSelectElement;
+      expect(noAgeSelect.value).toBe('');
+
+      // Change Helena (4yo, no defaultRoomId) to Berçário -> prompts confirmation
+      const helenaSelect = within(dialog).getByLabelText('Sala para Helena Cadastrada');
+      await user.selectOptions(helenaSelect, NURSERY_ROOM_ID);
+      const confirmButtons = within(dialog).getAllByRole('button', { name: 'Confirmar' });
+      await user.click(confirmButtons[2]!);
+      expect(postMock).not.toHaveBeenCalled();
+      expect(
+        await within(dialog).findByText(/A sala sugerida pela idade é Jardim/),
+      ).toBeInTheDocument();
+
+      // Override with "Manter Berçário mesmo assim"
+      await user.click(within(dialog).getByRole('button', { name: 'Manter Berçário mesmo assim' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/checkins`,
+          { childPersonId: FOUR_ID, roomId: NURSERY_ROOM_ID },
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Cadastrados: confirms child with defaultRoomId directly without mismatch prompt', async () => {
+      const user = userEvent.setup();
+      const DEFAULT_ID = '550e8400-e29b-41d4-a716-446655440072';
+      const postMock = vi.fn(
+        async (_path: string, body: { childPersonId: string; roomId: string }) => {
+          return {
+            ...CHECKIN,
+            childPersonId: body.childPersonId,
+            roomId: body.roomId,
+            roomName: 'Berçário',
+          } as never;
+        },
+      );
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({
+          postMock,
+          childrenSearch: [
+            {
+              childPersonId: DEFAULT_ID,
+              fullName: 'Com Sala Padrão',
+              displayName: null,
+              birthDate: '2022-05-10',
+              ageYears: 4,
+              gender: null,
+              affiliation: PersonAffiliation.CHURCH,
+              care: { allergies: null, medicalNotes: null, specialNeeds: null },
+              defaultRoomId: NURSERY_ROOM_ID,
+              internalNotes: null,
+              suggestedRoomId: NURSERY_ROOM_ID,
+              isCheckedInActiveSession: false,
+              guardians: [],
+            },
+          ],
+        }),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Novo Check-in' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByText('Sala padrão definida pela equipe.')).toBeVisible();
+      await user.click(within(dialog).getByRole('button', { name: 'Confirmar' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/checkins`,
+          { childPersonId: DEFAULT_ID, roomId: NURSERY_ROOM_ID },
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Editar visitante: auto-adjusts room when age changes and confirms manual mismatch', async () => {
+      const user = userEvent.setup();
+      const VISITOR_ID = '550e8400-e29b-41d4-a716-446655440051';
+      const visitorInNursery: KidsCheckinDto = {
+        ...CHECKIN,
+        id: VISITOR_ID,
+        childFullName: 'Sofia Visitante',
+        childAffiliation: PersonAffiliation.VISITOR,
+        childAgeYears: 1,
+        roomId: NURSERY_ROOM_ID,
+        roomName: 'Berçário',
+        guardians: [],
+      };
+      const patchMock = vi.fn(async () => ({ ...visitorInNursery, roomId: ROOM_ID }) as never);
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ checkins: [visitorInNursery], patchMock }),
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'Editar visitante' }));
+      const dialog = await screen.findByRole('dialog');
+      const ageInput = within(dialog).getByLabelText('Idade aprox. (anos)');
+      const roomSelect = within(dialog).getByLabelText('Sala') as HTMLSelectElement;
+
+      expect(roomSelect.value).toBe(NURSERY_ROOM_ID);
+      await user.clear(ageInput);
+      await user.type(ageInput, '4');
+      expect(roomSelect.value).toBe(ROOM_ID);
+      expect(
+        within(dialog).getByText('Ajustada automaticamente pela nova idade.'),
+      ).toBeInTheDocument();
+
+      // Switch back to Berçário manually -> submit prompts confirmation
+      await user.selectOptions(roomSelect, NURSERY_ROOM_ID);
+      await user.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+      expect(patchMock).not.toHaveBeenCalled();
+      expect(
+        await within(dialog).findByText(/A sala sugerida pela idade é Jardim/),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Usar Jardim' }));
+      await waitFor(() => {
+        expect(patchMock).toHaveBeenCalledWith(
+          `/kids/checkins/${VISITOR_ID}/visitor`,
+          expect.objectContaining({ childApproximateAgeYears: 4, roomId: ROOM_ID }),
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Trocar sala: shows "Fora da faixa" badge and asks inline confirmation before moving outside age range', async () => {
+      const user = userEvent.setup();
+      const mismatchedCheckin: KidsCheckinDto = {
+        ...CHECKIN,
+        childAgeYears: 4,
+        roomId: NURSERY_ROOM_ID,
+        roomName: 'Berçário',
+        defaultRoomId: null,
+      };
+      const patchMock = vi.fn(async (_path: string, body: { roomId: string }) => {
+        return {
+          ...mismatchedCheckin,
+          roomId: body.roomId,
+          roomName: body.roomId === ROOM_ID ? 'Jardim' : 'Berçário',
+        } as never;
+      });
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ checkins: [mismatchedCheckin], patchMock }),
+      });
+
+      expect(await screen.findByText('Fora da faixa')).toBeInTheDocument();
+
+      // Move to compatible room Jardim -> immediate PATCH
+      const select = screen.getByLabelText('Trocar sala de Pedro Henrique Silva');
+      await user.selectOptions(select, ROOM_ID);
+      await waitFor(() => {
+        expect(patchMock).toHaveBeenCalledWith(
+          `/kids/checkins/${CHECKIN_ID}/room`,
+          { roomId: ROOM_ID },
+          expect.anything(),
+        );
+      });
+    });
+
+    it('Trocar sala: confirms or cancels moving a compatible child to a room outside age range', async () => {
+      const user = userEvent.setup();
+      const patchMock = vi.fn(async () => ({ ...CHECKIN, roomId: NURSERY_ROOM_ID }) as never);
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient: makeAdminApi({ checkins: [CHECKIN], patchMock }),
+      });
+
+      const select = (await screen.findByLabelText(
+        'Trocar sala de Pedro Henrique Silva',
+      )) as HTMLSelectElement;
+
+      // Try to move 4yo Pedro from Jardim to Berçário -> inline confirmation
+      await user.selectOptions(select, NURSERY_ROOM_ID);
+      expect(patchMock).not.toHaveBeenCalled();
+      expect(
+        await screen.findByRole('button', { name: 'Mover para Berçário mesmo assim' }),
+      ).toBeInTheDocument();
+
+      // Cancel reverts without calling PATCH
+      await user.click(screen.getByRole('button', { name: 'Cancelar' }));
+      expect(patchMock).not.toHaveBeenCalled();
+      expect(select.value).toBe(ROOM_ID);
+
+      // Select again and confirm
+      await user.selectOptions(select, NURSERY_ROOM_ID);
+      await user.click(
+        await screen.findByRole('button', { name: 'Mover para Berçário mesmo assim' }),
+      );
+      await waitFor(() => {
+        expect(patchMock).toHaveBeenCalledWith(
+          `/kids/checkins/${CHECKIN_ID}/room`,
+          { roomId: NURSERY_ROOM_ID },
+          expect.anything(),
+        );
+      });
+    });
   });
 });

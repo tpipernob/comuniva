@@ -2449,6 +2449,7 @@ export class KidsCheckinService {
         medicalNotes: input.profile?.medicalNotes ?? null,
         specialNeeds: input.profile?.specialNeeds ?? null,
       },
+      defaultRoomId: input.profile?.defaultRoomId ?? null,
       internalNotes: input.profile?.internalNotes ?? null,
       guardians: input.guardians,
       droppedOffByPersonId: input.checkin.droppedOffByPersonId,

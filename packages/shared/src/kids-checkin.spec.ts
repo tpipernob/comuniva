@@ -5,21 +5,25 @@ import {
   KidsActorAccessDtoSchema,
   KidsAlertDisplayMode,
   KidsAlertStatus,
+  KidsCheckinDtoSchema,
   KidsCheckinStatus,
   KidsSessionStatus,
   MyChildCareItemDtoSchema,
   MyKidsCheckinsResponseSchema,
+  PersonAffiliation,
   QuickVisitorCheckinSchema,
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
   UpdateVisitorCheckinSchema,
   UpsertMyChildCareSchema,
   buildWhatsAppShareUrl,
+  evaluateKidsRoomAgeMatch,
   extractChildFirstName,
   formatCheckinReceiptForWhatsApp,
   formatKidsAlertDisplayMessage,
   formatPickupCode,
   getKidsMaxEligibleAgeYears,
+  isAgeWithinKidsRoom,
   isEligibleKidsCheckinChild,
   slugifyKidsRoomName,
   suggestKidsRoomForAge,
@@ -54,6 +58,111 @@ describe('kids-checkin pure helpers', () => {
     expect(suggestKidsRoomForAge(rooms, 8)).toBeNull();
     expect(suggestKidsRoomForAge(rooms, null)).toBeNull();
     expect(suggestKidsRoomForAge(rooms, null, 'r2')).toBe('r2');
+  });
+
+  it('evaluates room age match respecting inclusive bounds, zero age, overlaps, defaultRoomId, and inactive rooms', () => {
+    const rooms = [
+      {
+        id: 'r1',
+        name: 'Berçário',
+        minAgeYears: 0,
+        maxAgeYears: 1,
+        displayOrder: 10,
+        isActive: true,
+      },
+      {
+        id: 'r2',
+        name: 'Maternal',
+        minAgeYears: 1,
+        maxAgeYears: 2,
+        displayOrder: 20,
+        isActive: true,
+      },
+      {
+        id: 'r3',
+        name: 'Jardim',
+        minAgeYears: 3,
+        maxAgeYears: 5,
+        displayOrder: 30,
+        isActive: true,
+      },
+      {
+        id: 'r4',
+        name: 'Jardim Extra',
+        minAgeYears: 3,
+        maxAgeYears: 5,
+        displayOrder: 5,
+        isActive: false,
+      },
+    ];
+
+    // Inclusive bounds & zero age
+    expect(isAgeWithinKidsRoom(rooms[0]!, 0)).toBe(true);
+    expect(isAgeWithinKidsRoom(rooms[0]!, 1)).toBe(true);
+    expect(isAgeWithinKidsRoom(rooms[0]!, 2)).toBe(false);
+
+    // Overlapping age 1 is valid in both Berçário and Maternal
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r1', ageYears: 1 })).toMatchObject({
+      isOutsideRoomRange: false,
+      requiresConfirmation: false,
+      ageSuggestedRoom: rooms[0],
+      selectedRoom: rooms[0],
+    });
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r2', ageYears: 1 })).toMatchObject({
+      isOutsideRoomRange: false,
+      requiresConfirmation: false,
+      ageSuggestedRoom: rooms[0],
+      selectedRoom: rooms[1],
+    });
+
+    // Age 0 in Jardim requires confirmation and suggests Berçário
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r3', ageYears: 0 })).toMatchObject({
+      isOutsideRoomRange: true,
+      requiresConfirmation: true,
+      ageSuggestedRoom: rooms[0],
+      selectedRoom: rooms[2],
+    });
+
+    // Inactive room is ignored in age suggestion
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r1', ageYears: 4 })).toMatchObject({
+      isOutsideRoomRange: true,
+      requiresConfirmation: true,
+      ageSuggestedRoom: rooms[2],
+      selectedRoom: rooms[0],
+    });
+
+    // Configured defaultRoomId marks outside range without requiring confirmation
+    expect(
+      evaluateKidsRoomAgeMatch({
+        rooms,
+        selectedRoomId: 'r1',
+        ageYears: 4,
+        defaultRoomId: 'r1',
+      }),
+    ).toMatchObject({
+      isOutsideRoomRange: true,
+      requiresConfirmation: false,
+      ageSuggestedRoom: rooms[2],
+      selectedRoom: rooms[0],
+    });
+
+    // Age outside all active rooms -> ageSuggestedRoom null, requires confirmation
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r3', ageYears: 13 })).toMatchObject({
+      isOutsideRoomRange: true,
+      requiresConfirmation: true,
+      ageSuggestedRoom: null,
+      selectedRoom: rooms[2],
+    });
+
+    // Null age -> no warning, no suggestion
+    expect(evaluateKidsRoomAgeMatch({ rooms, selectedRoomId: 'r1', ageYears: null })).toMatchObject(
+      {
+        isOutsideRoomRange: false,
+        requiresConfirmation: false,
+        ageSuggestedRoom: null,
+        selectedRoom: rooms[0],
+      },
+    );
   });
 
   it('extracts only first name and formats alert message without surname or internal reason', () => {
@@ -305,6 +414,71 @@ describe('kids-checkin Zod schemas', () => {
       roomId: '550e8400-e29b-41d4-a716-446655440099',
     });
     expect(visitor.childApproximateAgeYears).toBe(4);
+
+    // Requires either childApproximateAgeYears or childBirthDate
+    expect(
+      QuickVisitorCheckinSchema.safeParse({
+        childFullName: 'Sofia Costa',
+        guardianFullName: 'Fernanda Costa',
+        roomId: '550e8400-e29b-41d4-a716-446655440099',
+      }).success,
+    ).toBe(false);
+
+    // Accepts age 0 (falsy check safety)
+    expect(
+      QuickVisitorCheckinSchema.parse({
+        childFullName: 'Bebê Lucas',
+        childApproximateAgeYears: 0,
+        guardianFullName: 'Ana Lucas',
+        roomId: '550e8400-e29b-41d4-a716-446655440099',
+      }).childApproximateAgeYears,
+    ).toBe(0);
+
+    // Accepts birthDate without approximate age
+    expect(
+      QuickVisitorCheckinSchema.parse({
+        childFullName: 'Sofia Costa',
+        childBirthDate: '2022-05-10',
+        guardianFullName: 'Fernanda Costa',
+        roomId: '550e8400-e29b-41d4-a716-446655440099',
+      }).childBirthDate,
+    ).toBe('2022-05-10');
+
+    // KidsCheckinDtoSchema defaults defaultRoomId to null and preserves UUID
+    const baseCheckin = {
+      id: '550e8400-e29b-41d4-a716-446655440050',
+      churchId: '550e8400-e29b-41d4-a716-446655440000',
+      sessionId: '550e8400-e29b-41d4-a716-446655440040',
+      childPersonId: '550e8400-e29b-41d4-a716-446655440021',
+      childFullName: 'Sofia Costa',
+      childDisplayName: null,
+      childBirthDate: '2022-05-10',
+      childAgeYears: 4,
+      childAffiliation: PersonAffiliation.VISITOR,
+      roomId: '550e8400-e29b-41d4-a716-446655440030',
+      roomName: 'Jardim',
+      pickupNumber: 1,
+      pickupCode: '01',
+      status: KidsCheckinStatus.CHECKED_IN,
+      care: { allergies: null, medicalNotes: null, specialNeeds: null },
+      internalNotes: null,
+      guardians: [],
+      droppedOffByPersonId: null,
+      droppedOffByName: null,
+      checkedInAt: '2026-12-20T12:30:00.000Z',
+      checkedOutByPersonId: null,
+      checkedOutByName: null,
+      checkedOutAt: null,
+      checkinNotes: null,
+      activeAlert: null,
+    };
+    expect(KidsCheckinDtoSchema.parse(baseCheckin).defaultRoomId).toBeNull();
+    expect(
+      KidsCheckinDtoSchema.parse({
+        ...baseCheckin,
+        defaultRoomId: '550e8400-e29b-41d4-a716-446655440031',
+      }).defaultRoomId,
+    ).toBe('550e8400-e29b-41d4-a716-446655440031');
 
     expect(UpdateVisitorCheckinSchema.safeParse({}).success).toBe(false);
     expect(UpdateVisitorCheckinSchema.safeParse({ childFullName: 'A' }).success).toBe(false);

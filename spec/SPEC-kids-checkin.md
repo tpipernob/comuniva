@@ -553,6 +553,12 @@ export function formatKidsAlertDisplayMessage(input: {
 
 - **`BL-002` — Filtro de crianças na busca de check-in:** adultos foram filtrados da listagem exibida durante o fluxo de check-in do Ministério Infantil.
 - **`BL-003` — Cancelamento e edição de check-in:** permite cancelar check-ins lançados erroneamente e editar os dados de check-ins de visitantes (`edit-visitor-checkin-sheet.tsx`).
+- **`BL-013` — Sugestão automática de sala pela idade e confirmação de divergência de faixa etária:**
+  - Helpers puros `isAgeWithinKidsRoom` e `evaluateKidsRoomAgeMatch` em `@comuniva/shared` (com `0` tratado como idade válida, limites inclusivos, respeito a faixas sobrepostas e `defaultRoomId`).
+  - `QuickVisitorCheckinSchema` passa a exigir `childApproximateAgeYears` ou `childBirthDate`.
+  - `KidsCheckinDto` expõe `defaultRoomId` (vindo de `KidsChildProfile`).
+  - Nos 4 fluxos (**Visitante expresso**, **Cadastrados**, **Editar visitante** e **Trocar sala durante o culto**), a sala é sugerida/ajustada automaticamente pela idade, inicia vazia quando não há sugestão (sem fallback silencioso para a 1ª sala) e exibe confirmação amigável (`RoomAgeMismatchNotice`) quando a sala escolhida não cobre a idade — respeitando a **Sala padrão** configurada pela equipe sem alerta repetido.
+  - Cards de crianças presentes exibem o selo discreto **"Fora da faixa"** sempre que a sala atual não cobrir `childAgeYears`.
 - **Visão de check-in dos pais em `/kids`:** pais/responsáveis com vínculo familiar passaram a acompanhar o check-in dos próprios filhos em `/kids` (`parent-kids-view.tsx`), com ocultação automática do menu quando não há vínculo com o Infantil.
 
 ---

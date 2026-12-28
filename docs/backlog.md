@@ -13,19 +13,21 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 
 ## Resumo
 
-| ID                                                                                                | Data       | Módulo               | Tipo                | Título                                                                         | Prioridade | Status    |
-| ------------------------------------------------------------------------------------------------- | ---------- | -------------------- | ------------------- | ------------------------------------------------------------------------------ | ---------- | --------- |
-| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto)                    | 2026-12-18 | `worship-repertoire` | Melhoria            | Adicionar mais de uma música por vez ao repertório do culto                    | A definir  | Concluído |
-| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                        | 2026-12-21 | `kids-checkin`       | Correção            | Exibir apenas crianças na lista de check-in do infantil                        | A definir  | Concluído |
-| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                         | 2026-12-21 | `kids-checkin`       | Melhoria            | Permitir excluir ou editar check-in feito erroneamente                         | A definir  | Concluído |
-| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)  | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir escolher o único culto disponível nas restrições da escala do louvor  | A definir  | Concluído |
-| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)          | 2026-12-26 | `worship-scheduling` | Melhoria            | Melhorar a gestão de configuração de vagas da escala mensal do louvor          | A definir  | Concluído |
-| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento) | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento | A definir  | Concluído |
-| [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                | 2026-12-26 | `worship-repertoire` | Ajuste              | Melhorar o nome Tag das músicas                                                | A definir  | Concluído |
-| [BL-008](#bl-008--ocultar-agenda-do-louvor-na-tela-inicial-para-quem-não-é-do-louvor)             | 2026-12-26 | `worship-scheduling` | Correção            | Ocultar agenda do louvor na tela inicial para quem não é do louvor             | A definir  | Concluído |
-| [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja)                 | 2026-12-26 | `events`             | Nova funcionalidade | Criar central de eventos para visualização da agenda da igreja                 | A definir  | Novo      |
-| [BL-010](#bl-010--criar-ícone-do-aplicativo-e-adicionar-favicon)                                  | 2026-12-26 | `web`                | Melhoria            | Criar ícone do aplicativo e adicionar favicon                                  | A definir  | Concluído |
-| [BL-011](#bl-011--gerar-imagem-png-organizada-da-escala-de-louvor)                                | 2026-12-27 | `worship-scheduling` | Nova funcionalidade | Gerar imagem (PNG) organizada da escala de louvor                              | A definir  | Concluído |
+| ID                                                                                                              | Data       | Módulo               | Tipo                | Título                                                                                       | Prioridade | Status    |
+| --------------------------------------------------------------------------------------------------------------- | ---------- | -------------------- | ------------------- | -------------------------------------------------------------------------------------------- | ---------- | --------- |
+| [BL-001](#bl-001--adicionar-mais-de-uma-música-por-vez-ao-repertório-do-culto)                                  | 2026-12-18 | `worship-repertoire` | Melhoria            | Adicionar mais de uma música por vez ao repertório do culto                                  | A definir  | Concluído |
+| [BL-002](#bl-002--exibir-apenas-crianças-na-lista-de-check-in-do-infantil)                                      | 2026-12-21 | `kids-checkin`       | Correção            | Exibir apenas crianças na lista de check-in do infantil                                      | A definir  | Concluído |
+| [BL-003](#bl-003--permitir-excluir-ou-editar-check-in-feito-erroneamente)                                       | 2026-12-21 | `kids-checkin`       | Melhoria            | Permitir excluir ou editar check-in feito erroneamente                                       | A definir  | Concluído |
+| [BL-004](#bl-004--permitir-escolher-o-único-culto-disponível-nas-restrições-da-escala-do-louvor)                | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir escolher o único culto disponível nas restrições da escala do louvor                | A definir  | Concluído |
+| [BL-005](#bl-005--melhorar-a-gestão-de-configuração-de-vagas-da-escala-mensal-do-louvor)                        | 2026-12-26 | `worship-scheduling` | Melhoria            | Melhorar a gestão de configuração de vagas da escala mensal do louvor                        | A definir  | Concluído |
+| [BL-006](#bl-006--permitir-selecionar-mais-de-um-dia-de-uma-vez-como-restrição-de-comparecimento)               | 2026-12-26 | `worship-scheduling` | Melhoria            | Permitir selecionar mais de um dia de uma vez como restrição de comparecimento               | A definir  | Concluído |
+| [BL-007](#bl-007--melhorar-o-nome-tag-das-músicas)                                                              | 2026-12-26 | `worship-repertoire` | Ajuste              | Melhorar o nome Tag das músicas                                                              | A definir  | Concluído |
+| [BL-008](#bl-008--ocultar-agenda-do-louvor-na-tela-inicial-para-quem-não-é-do-louvor)                           | 2026-12-26 | `worship-scheduling` | Correção            | Ocultar agenda do louvor na tela inicial para quem não é do louvor                           | A definir  | Concluído |
+| [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja)                               | 2026-12-26 | `events`             | Nova funcionalidade | Criar central de eventos para visualização da agenda da igreja                               | A definir  | Novo      |
+| [BL-010](#bl-010--criar-ícone-do-aplicativo-e-adicionar-favicon)                                                | 2026-12-26 | `web`                | Melhoria            | Criar ícone do aplicativo e adicionar favicon                                                | A definir  | Concluído |
+| [BL-011](#bl-011--gerar-imagem-png-organizada-da-escala-de-louvor)                                              | 2026-12-27 | `worship-scheduling` | Nova funcionalidade | Gerar imagem (PNG) organizada da escala de louvor                                            | A definir  | Concluído |
+| [BL-012](#bl-012--iniciar-e-finalizar-o-culto-no-kids-de-maneira-automática)                                    | 2026-12-28 | `kids-checkin`       | Melhoria            | Iniciar e finalizar o culto no kids de maneira automática                                    | A definir  | Novo      |
+| [BL-013](#bl-013--sugerir-sala-automaticamente-pela-idade-e-confirmar-divergências-de-faixa-etária-no-check-in) | 2026-12-28 | `kids-checkin`       | Melhoria            | Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in | A definir  | Concluído |
 
 ---
 
@@ -140,3 +142,23 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Gerar imagem PNG organizada (alta resolução 2× via HTML5 Canvas 2D, sem novas dependências e carregada sob demanda via `React.lazy`) além do formato de texto para WhatsApp. Suporta **escala completa do mês** (alternando entre **Cards por culto** e **Tabela Funções × Cultos** com quebra automática em blocos balanceados de até 5 colunas) e **card de culto individual**, temas **Claro** e **Escuro** na identidade visual do Comuniva (nome da igreja + monograma + "Escala de Louvor"), opção de **mostrar ou ocultar vagas em aberto** e modal de prévia com botões **Baixar PNG**, **Copiar imagem** e **Compartilhar** (Web Share API quando suportado). Disponível para gerentes (em _Montar Escala_) e para membros (quando a escala está _Publicada_).
+
+### BL-012 — Iniciar e finalizar o culto no kids de maneira automática
+
+- **Data:** 2026-12-28
+- **Solicitante:** A informar
+- **Módulo:** `kids-checkin`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Novo
+- **Descrição:** Permitir que o culto (sessão de check-in) no Ministério Infantil seja iniciado e finalizado automaticamente conforme a programação/horário configurado, reduzindo a necessidade de abertura e encerramento manuais a cada culto.
+
+### BL-013 — Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in
+
+- **Data:** 2026-12-28
+- **Solicitante:** A informar
+- **Módulo:** `kids-checkin`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Evitar que crianças sejam cadastradas ou movidas por engano para salas incompatíveis com a idade (ex.: criança de 4 anos no Berçário). Implementada sugestão automática da sala pela idade nos 4 fluxos (**Visitante expresso**, **Cadastrados**, **Editar visitante** e **Trocar sala durante o culto**), campo **Sala** iniciando vazio quando não há sugestão (sem cair silenciosamente na 1ª sala), **idade aproximada obrigatória** no Visitante expresso, confirmação amigável com botões **"Usar [Sala sugerida]"** e **"Manter/Mover para [Sala] mesmo assim"** em caso de divergência, respeito à **"Sala padrão"** (`defaultRoomId` exposto em `KidsCheckinDto`) sem alerta repetido e selo discreto **"Fora da faixa"** no card da criança presente.
