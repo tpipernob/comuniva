@@ -89,6 +89,32 @@ enum PersonRelationshipType {
   @@map("person_relationship_type")
 }
 
+enum FamilyInvitationKind {
+  FAMILY_MEMBER
+  EXTERNAL_GUARDIAN
+
+  @@map("family_invitation_kind")
+}
+
+enum FamilyInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+
+  @@map("family_invitation_status")
+}
+
+enum DependentLinkRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+
+  @@map("dependent_link_request_status")
+}
+
 model Church {
   id          String             @id @default(uuid()) @db.Uuid
   name        String             @db.VarChar(120)
@@ -102,6 +128,8 @@ model Church {
   personGuardians                  PersonGuardian[]
   families                         Family[]
   familyMembers                    FamilyMember[]
+  familyInvitations                FamilyInvitation[]
+  dependentLinkRequests            DependentLinkRequest[]
   personRelationships              PersonRelationship[]
   worshipFunctions                 WorshipFunction[]
   worshipTeamMembers               WorshipTeamMember[]
@@ -161,6 +189,7 @@ model User {
   resolvedKidsAlerts        KidsParentAlert[]                @relation("KidsAlertResolvedByUser")
   createdHolyricsBridges    HolyricsBridge[]                 @relation("HolyricsBridgeCreatedByUser")
   requestedHolyricsTests    HolyricsBridgeTestAlert[]        @relation("HolyricsTestAlertRequestedByUser")
+  resolvedDependentLinkRequests DependentLinkRequest[]         @relation("DependentLinkRequestResolvedByUser")
 
   @@map("users")
 }
@@ -252,6 +281,13 @@ model Person {
   relationshipsAsSource PersonRelationship[] @relation("RelationshipSource")
   relationshipsAsTarget PersonRelationship[] @relation("RelationshipTarget")
   familyMembership      FamilyMember?
+  sentFamilyInvitations     FamilyInvitation[]     @relation("FamilyInviteInviter")
+  receivedFamilyInvitations FamilyInvitation[]     @relation("FamilyInviteInvitee")
+  acceptedFamilyInvitations FamilyInvitation[]     @relation("FamilyInviteAcceptedBy")
+  dependentFamilyInvites    FamilyInvitation[]     @relation("FamilyInviteDependent")
+  dependentLinkRequests     DependentLinkRequest[] @relation("LinkRequestDependent")
+  requestedLinkRequests     DependentLinkRequest[] @relation("LinkRequestRequester")
+  resolvedLinkRequests      DependentLinkRequest[] @relation("LinkRequestResolvedByPerson")
   kidsTeamMembers    KidsTeamMember[]
   kidsChildProfiles  KidsChildProfile[]
   kidsCheckinsChild  KidsCheckin[]       @relation("KidsCheckinChild")
@@ -304,9 +340,77 @@ model Family {
 
   church  Church         @relation(fields: [churchId], references: [id], onDelete: Restrict)
   members FamilyMember[]
+  invitations FamilyInvitation[]
 
   @@index([churchId, name])
   @@map("families")
+}
+
+model FamilyInvitation {
+  id                   String                 @id @default(uuid()) @db.Uuid
+  churchId             String                 @map("church_id") @db.Uuid
+  kind                 FamilyInvitationKind
+  familyId             String?                @map("family_id") @db.Uuid
+  dependentPersonId    String?                @map("dependent_person_id") @db.Uuid
+  inviterPersonId      String                 @map("inviter_person_id") @db.Uuid
+  inviteePersonId      String?                @map("invitee_person_id") @db.Uuid
+  familyRole           FamilyMemberRole?      @map("family_role")
+  guardianRelationship GuardianRelationship?  @map("guardian_relationship")
+  canPickup            Boolean                @default(true) @map("can_pickup")
+  code                 String?                @unique @db.VarChar(16)
+  status               FamilyInvitationStatus @default(PENDING)
+  expiresAt            DateTime               @map("expires_at") @db.Timestamptz(6)
+  acceptedByPersonId   String?                @map("accepted_by_person_id") @db.Uuid
+  respondedAt          DateTime?              @map("responded_at") @db.Timestamptz(6)
+  createdAt            DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church           Church  @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  family           Family? @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  dependentPerson  Person? @relation("FamilyInviteDependent", fields: [dependentPersonId], references: [id], onDelete: Cascade)
+  inviterPerson    Person  @relation("FamilyInviteInviter", fields: [inviterPersonId], references: [id], onDelete: Cascade)
+  inviteePerson    Person? @relation("FamilyInviteInvitee", fields: [inviteePersonId], references: [id], onDelete: Cascade)
+  acceptedByPerson Person? @relation("FamilyInviteAcceptedBy", fields: [acceptedByPersonId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, status, expiresAt])
+  @@index([churchId, inviterPersonId])
+  @@index([churchId, inviteePersonId, status])
+  @@index([familyId])
+  @@index([dependentPersonId])
+  @@index([inviterPersonId])
+  @@index([inviteePersonId])
+  @@index([acceptedByPersonId])
+  @@map("family_invitations")
+}
+
+model DependentLinkRequest {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  churchId           String                     @map("church_id") @db.Uuid
+  dependentPersonId  String                     @map("dependent_person_id") @db.Uuid
+  requesterPersonId  String                     @map("requester_person_id") @db.Uuid
+  requestedChildName String                     @map("requested_child_name") @db.VarChar(120)
+  relationship       GuardianRelationship       @default(PARENT)
+  status             DependentLinkRequestStatus @default(PENDING)
+  resolvedByPersonId String?                    @map("resolved_by_person_id") @db.Uuid
+  resolvedByUserId   String?                    @map("resolved_by_user_id") @db.Uuid
+  resolvedAt         DateTime?                  @map("resolved_at") @db.Timestamptz(6)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church           Church  @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  dependentPerson  Person  @relation("LinkRequestDependent", fields: [dependentPersonId], references: [id], onDelete: Cascade)
+  requesterPerson  Person  @relation("LinkRequestRequester", fields: [requesterPersonId], references: [id], onDelete: Cascade)
+  resolvedByPerson Person? @relation("LinkRequestResolvedByPerson", fields: [resolvedByPersonId], references: [id], onDelete: SetNull)
+  resolvedByUser   User?   @relation("DependentLinkRequestResolvedByUser", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, status, createdAt])
+  @@index([churchId, dependentPersonId, status])
+  @@index([churchId, requesterPersonId, status])
+  @@index([dependentPersonId])
+  @@index([requesterPersonId])
+  @@index([resolvedByPersonId])
+  @@index([resolvedByUserId])
+  @@map("dependent_link_requests")
 }
 
 model FamilyMember {

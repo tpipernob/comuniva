@@ -395,7 +395,33 @@ class InMemoryPeopleFamilyPrismaService {
     },
   };
 
+  readonly family = {
+    create: async (args: { data: Record<string, unknown> }) => ({
+      id: randomUUID(),
+      notes: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...args.data,
+    }),
+    findFirst: async () => null,
+    delete: async () => undefined,
+  };
+
+  readonly familyMember = {
+    findFirst: async () => null,
+    findMany: async () => [],
+    create: async (args: { data: Record<string, unknown> }) => ({
+      id: randomUUID(),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...args.data,
+    }),
+    createMany: async () => ({ count: 0 }),
+    delete: async () => undefined,
+  };
+
   readonly personGuardian = {
+    createMany: async () => ({ count: 0 }),
     findMany: async (args: {
       where?: {
         churchId?: string;

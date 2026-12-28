@@ -15,13 +15,18 @@ import {
   getConflictReason,
   getPeopleErrorMessage,
 } from './people-helpers';
-import { useCreateMyDependentMutation, useUpdateMyDependentMutation } from './people-hooks';
+import {
+  useCreateMyDependentLinkRequestMutation,
+  useCreateMyDependentMutation,
+  useUpdateMyDependentMutation,
+} from './people-hooks';
 
 export interface DependentFormSheetProps {
   isOpen: boolean;
   dependent: MyDependentDto | null;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onUseFamilyCode?: () => void;
 }
 
 const SELECT_CLASS =
@@ -31,12 +36,19 @@ interface InnerDependentFormProps {
   dependent: MyDependentDto | null;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onUseFamilyCode?: () => void;
 }
 
-function InnerDependentForm({ dependent, onClose, onSaved }: InnerDependentFormProps) {
+function InnerDependentForm({
+  dependent,
+  onClose,
+  onSaved,
+  onUseFamilyCode,
+}: InnerDependentFormProps) {
   const isEditing = dependent !== null;
   const createMutation = useCreateMyDependentMutation();
   const updateMutation = useUpdateMyDependentMutation();
+  const linkRequestMutation = useCreateMyDependentLinkRequestMutation();
 
   const [fullName, setFullName] = useState(dependent?.fullName ?? '');
   const [displayName, setDisplayName] = useState(dependent?.displayName ?? '');
@@ -48,7 +60,25 @@ function InnerDependentForm({ dependent, onClose, onSaved }: InnerDependentFormP
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [duplicateWarning, setDuplicateWarning] = useState<string | null>(null);
 
-  const isSubmitting = createMutation.isPending || updateMutation.isPending;
+  const isSubmitting =
+    createMutation.isPending || updateMutation.isPending || linkRequestMutation.isPending;
+
+  async function handleRequestLink() {
+    setErrorMessage(null);
+    try {
+      const response = await linkRequestMutation.mutateAsync({
+        fullName: fullName.trim(),
+        birthDate,
+        relationship,
+      });
+      setDuplicateWarning(null);
+      onSaved(response.message);
+    } catch (error) {
+      setErrorMessage(
+        getPeopleErrorMessage(error, 'Não foi possível enviar a solicitação de vínculo.'),
+      );
+    }
+  }
 
   async function submitCreate(confirmNotDuplicate: boolean) {
     setErrorMessage(null);
@@ -138,6 +168,30 @@ function InnerDependentForm({ dependent, onClose, onSaved }: InnerDependentFormP
         <Alert variant="warning" title="Possível cadastro já existente">
           <p>{duplicateWarning}</p>
           <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => {
+                void handleRequestLink();
+              }}
+            >
+              É o mesmo filho — solicitar vínculo
+            </Button>
+            {onUseFamilyCode ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={isSubmitting}
+                onClick={() => {
+                  onClose();
+                  onUseFamilyCode();
+                }}
+              >
+                Usar código da família
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -261,6 +315,7 @@ export function DependentFormSheet({
   dependent,
   onClose,
   onSaved,
+  onUseFamilyCode,
 }: DependentFormSheetProps) {
   useEffect(() => {
     if (!isOpen) {
@@ -317,6 +372,7 @@ export function DependentFormSheet({
             dependent={dependent}
             onClose={onClose}
             onSaved={onSaved}
+            onUseFamilyCode={onUseFamilyCode}
           />
         </div>
       </div>

@@ -156,6 +156,7 @@ function createPrismaMock() {
       findMany: jest.fn(),
       findFirst: jest.fn(),
       create: jest.fn(),
+      createMany: jest.fn(),
       update: jest.fn(),
       deleteMany: jest.fn(),
     },
@@ -936,6 +937,20 @@ describe('PeopleService', () => {
       prisma.personGuardian.create.mockResolvedValueOnce(
         makeGuardianLink({ dependentPersonId: newChild.id, guardianPersonId: parent.id }),
       );
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      prisma.family.create.mockResolvedValueOnce(makeFamily({ id: 'family-auto-1' }));
+      prisma.familyMember.create.mockResolvedValueOnce(
+        makeFamilyMember({ familyId: 'family-auto-1', personId: parent.id }),
+      );
+      prisma.personGuardian.findMany
+        .mockResolvedValueOnce([]) // attachUngroupedDependentsToFamilyTx
+        .mockResolvedValueOnce([]); // coGuardians after create
+      prisma.familyMember.createMany.mockResolvedValueOnce({ count: 1 });
+      prisma.familyMember.findMany.mockResolvedValueOnce([
+        { personId: parent.id, role: PrismaFamilyMemberRole.RESPONSIBLE },
+        { personId: newChild.id, role: PrismaFamilyMemberRole.CHILD },
+      ]);
+      prisma.personGuardian.createMany.mockResolvedValueOnce({ count: 0 });
 
       const created = await service.createMyDependent(actor, {
         fullName: 'Lucas Silva',

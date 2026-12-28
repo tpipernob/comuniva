@@ -1,7 +1,11 @@
 import type {
   AddFamilyMemberInput,
+  ApproveMyDependentLinkRequestInput,
   CreateFamilyInput,
+  CreateFamilyInvitationInput,
   CreateMyDependentInput,
+  CreateMyDependentLinkRequestInput,
+  CreateMyFamilyInput,
   CreateMyPersonProfileInput,
   CreatePersonGuardianInput,
   CreatePersonInput,
@@ -12,6 +16,7 @@ import type {
   UpdateFamilyInput,
   UpdateFamilyMemberInput,
   UpdateMyDependentInput,
+  UpdateMyFamilyInput,
   UpdateMyPersonProfileInput,
   UpdatePersonGuardianInput,
   UpdatePersonInput,
@@ -20,31 +25,50 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/features/auth/auth-context';
 import { membersOverviewKeys } from './members-overview-hooks';
 import {
+  acceptFamilyInvitationByCode,
+  acceptFamilyInvitationById,
   addFamilyMember,
+  approveDependentLinkRequestByAdmin,
+  approveMyDependentLinkRequest,
+  cancelFamilyInvitation,
+  cancelMyDependentLinkRequest,
   createFamily,
+  createFamilyInvitation,
   createMyDependent,
+  createMyDependentLinkRequest,
+  createMyFamily,
   createMyProfile,
   createMyRelationship,
   createPerson,
   createPersonRelationship,
+  declineFamilyInvitation,
   deleteFamily,
   deleteMyRelationship,
   deletePersonRelationship,
+  getMyFamilyHub,
   getMyProfile,
   getPersonFamily,
+  leaveMyFamily,
   linkPersonGuardian,
   listFamilies,
   listLinkableUsers,
   listMyDependents,
   listMyRelationships,
+  listPendingDependentLinkRequests,
   listPeople,
   listPersonGuardians,
+  previewFamilyInvitationByCode,
+  rejectDependentLinkRequestByAdmin,
+  rejectMyDependentLinkRequest,
   removeFamilyMember,
+  revokeMyDependentExternalGuardian,
+  searchFamilyInviteCandidates,
   searchMyRelationshipCandidates,
   unlinkPersonGuardian,
   updateFamily,
   updateFamilyMember,
   updateMyDependent,
+  updateMyFamily,
   updateMyProfile,
   updatePerson,
   updatePersonGuardian,
@@ -58,6 +82,12 @@ export const peopleKeys = {
     [...peopleKeys.all, 'linkable-users', query] as const,
   me: () => [...peopleKeys.all, 'me'] as const,
   myDependents: () => [...peopleKeys.all, 'me', 'dependents'] as const,
+  myFamily: () => [...peopleKeys.all, 'me', 'family'] as const,
+  myFamilyInviteCandidates: (search: string, scope: 'family' | 'guardian') =>
+    [...peopleKeys.all, 'me', 'family', 'invite-candidates', scope, search] as const,
+  familyInviteCodePreview: (code: string) =>
+    [...peopleKeys.all, 'me', 'family', 'invite-preview', code] as const,
+  pendingDependentLinkRequests: () => [...peopleKeys.all, 'dependent-link-requests'] as const,
   myRelationships: () => [...peopleKeys.all, 'me', 'relationships'] as const,
   myRelationshipCandidates: (search: string) =>
     [...peopleKeys.all, 'me', 'relationship-candidates', search] as const,
@@ -177,6 +207,8 @@ export function useCreateMyDependentMutation() {
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() }),
+        queryClient.invalidateQueries({ queryKey: peopleKeys.myFamily() }),
+        queryClient.invalidateQueries({ queryKey: peopleKeys.me() }),
         queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
         queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
@@ -463,5 +495,206 @@ export function useDeletePersonRelationshipMutation() {
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
       ]);
     },
+  });
+}
+
+// --- Family Self-Service, Invitations & Dependent Link Requests (BL-014) ---
+
+async function invalidateFamilySelfQueries(queryClient: ReturnType<typeof useQueryClient>) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: peopleKeys.me() }),
+    queryClient.invalidateQueries({ queryKey: peopleKeys.myFamily() }),
+    queryClient.invalidateQueries({ queryKey: peopleKeys.myDependents() }),
+    queryClient.invalidateQueries({ queryKey: peopleKeys.pendingDependentLinkRequests() }),
+    queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
+    queryClient.invalidateQueries({ queryKey: peopleKeys.families() }),
+    queryClient.invalidateQueries({ queryKey: ['kids', 'access'] }),
+    queryClient.invalidateQueries({ queryKey: ['kids', 'me', 'checkins'] }),
+    queryClient.invalidateQueries({ queryKey: ['kids', 'dependent-link-requests'] }),
+    queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+  ]);
+}
+
+export function useMyFamilyHubQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.myFamily(),
+    queryFn: () => getMyFamilyHub(apiClient),
+    enabled,
+  });
+}
+
+export function useCreateMyFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateMyFamilyInput) => createMyFamily(apiClient, input),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useUpdateMyFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateMyFamilyInput) => updateMyFamily(apiClient, input),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useLeaveMyFamilyMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => leaveMyFamily(apiClient),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useFamilyInviteCandidatesQuery(
+  search: string,
+  scope: 'family' | 'guardian',
+  enabled = true,
+) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.myFamilyInviteCandidates(search, scope),
+    queryFn: () => searchFamilyInviteCandidates(apiClient, search, scope),
+    enabled: enabled && search.trim().length >= 3,
+  });
+}
+
+export function useCreateFamilyInvitationMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateFamilyInvitationInput) => createFamilyInvitation(apiClient, input),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function usePreviewFamilyInvitationByCodeQuery(code: string | null, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.familyInviteCodePreview(code ?? ''),
+    queryFn: () => previewFamilyInvitationByCode(apiClient, code!),
+    enabled: enabled && Boolean(code && code.trim().length >= 6),
+    retry: false,
+  });
+}
+
+export function useAcceptFamilyInvitationByIdMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (invitationId: string) => acceptFamilyInvitationById(apiClient, invitationId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useAcceptFamilyInvitationByCodeMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) => acceptFamilyInvitationByCode(apiClient, code),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useDeclineFamilyInvitationMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (invitationId: string) => declineFamilyInvitation(apiClient, invitationId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useCancelFamilyInvitationMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (invitationId: string) => cancelFamilyInvitation(apiClient, invitationId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useRevokeMyDependentExternalGuardianMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ dependentId, linkId }: { dependentId: string; linkId: string }) =>
+      revokeMyDependentExternalGuardian(apiClient, dependentId, linkId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useCreateMyDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateMyDependentLinkRequestInput) =>
+      createMyDependentLinkRequest(apiClient, input),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useApproveMyDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      requestId,
+      input,
+    }: {
+      requestId: string;
+      input: ApproveMyDependentLinkRequestInput;
+    }) => approveMyDependentLinkRequest(apiClient, requestId, input),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useRejectMyDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => rejectMyDependentLinkRequest(apiClient, requestId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useCancelMyDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => cancelMyDependentLinkRequest(apiClient, requestId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function usePendingDependentLinkRequestsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: peopleKeys.pendingDependentLinkRequests(),
+    queryFn: () => listPendingDependentLinkRequests(apiClient),
+    enabled,
+  });
+}
+
+export function useApproveDependentLinkRequestByAdminMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => approveDependentLinkRequestByAdmin(apiClient, requestId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function useRejectDependentLinkRequestByAdminMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => rejectDependentLinkRequestByAdmin(apiClient, requestId),
+    onSuccess: async () => invalidateFamilySelfQueries(queryClient),
   });
 }

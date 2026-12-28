@@ -22,6 +22,7 @@ import {
   CreateKidsSessionSchema,
   CreateKidsTeamMemberSchema,
   CreatePersonGuardianSchema,
+  KidsGuardianCandidatesQuerySchema,
   ListKidsAlertsQuerySchema,
   ListKidsSessionsQuerySchema,
   QuickVisitorCheckinSchema,
@@ -33,6 +34,7 @@ import {
   UpsertKidsChildProfileSchema,
   UpsertMyChildCareSchema,
   UuidParamSchema,
+  type ApproveDependentLinkRequestResponseDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
   type CloseKidsSessionInput,
@@ -49,6 +51,8 @@ import {
   type KidsChildProfileDto,
   type KidsChildrenSearchResponseDto,
   type KidsChurchSettingsDto,
+  type KidsGuardianCandidatesQuery,
+  type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
   type KidsSessionDetailDto,
@@ -61,6 +65,7 @@ import {
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
   type MyKidsCheckinsResponseDto,
+  type PendingDependentLinkRequestsResponseDto,
   type PersonGuardianDto,
   type QuickVisitorCheckinInput,
   type SearchKidsChildrenQuery,
@@ -225,6 +230,48 @@ export class KidsCheckinController {
     @Body(new ZodValidationPipe(CreatePersonGuardianSchema)) input: CreatePersonGuardianInput,
   ): Promise<PersonGuardianDto> {
     return this.kidsService.linkChildGuardian(actor, childPersonId, input);
+  }
+
+  @Get('guardian-candidates')
+  @ApiOperation({
+    summary: 'Busca pessoas ativas da igreja para vincular como responsável no Infantil',
+  })
+  async searchGuardianCandidates(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Query(new ZodValidationPipe(KidsGuardianCandidatesQuerySchema))
+    query: KidsGuardianCandidatesQuery = {},
+  ): Promise<KidsGuardianCandidatesResponseDto> {
+    return this.kidsService.searchGuardianCandidates(actor, query);
+  }
+
+  @Get('dependent-link-requests')
+  @ApiOperation({
+    summary: 'Lista solicitações pendentes de vínculo de dependentes (ADMIN/LEADER)',
+  })
+  async listDependentLinkRequests(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<PendingDependentLinkRequestsResponseDto> {
+    return this.kidsService.listDependentLinkRequests(actor);
+  }
+
+  @Post('dependent-link-requests/:requestId/approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Aprova solicitação de vínculo de dependente (ADMIN/LEADER)' })
+  async approveDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    return this.kidsService.approveDependentLinkRequest(actor, requestId);
+  }
+
+  @Post('dependent-link-requests/:requestId/reject')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Recusa solicitação de vínculo de dependente (ADMIN/LEADER)' })
+  async rejectDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<void> {
+    return this.kidsService.rejectDependentLinkRequest(actor, requestId);
   }
 
   @Get('sessions')

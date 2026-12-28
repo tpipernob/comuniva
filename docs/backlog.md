@@ -28,6 +28,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-011](#bl-011--gerar-imagem-png-organizada-da-escala-de-louvor)                                              | 2026-12-27 | `worship-scheduling` | Nova funcionalidade | Gerar imagem (PNG) organizada da escala de louvor                                            | A definir  | Concluído |
 | [BL-012](#bl-012--iniciar-e-finalizar-o-culto-no-kids-de-maneira-automática)                                    | 2026-12-28 | `kids-checkin`       | Melhoria            | Iniciar e finalizar o culto no kids de maneira automática                                    | A definir  | Novo      |
 | [BL-013](#bl-013--sugerir-sala-automaticamente-pela-idade-e-confirmar-divergências-de-faixa-etária-no-check-in) | 2026-12-28 | `kids-checkin`       | Melhoria            | Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in | A definir  | Concluído |
+| [BL-014](#bl-014--autogestão-de-família-convites-de-cônjugeresponsável-e-solicitação-de-vínculo-de-filhos)      | 2026-12-28 | `people` / `kids`    | Melhoria            | Autogestão de família, convites de cônjuge/responsável e solicitação de vínculo de filhos    | Alta       | Concluído |
 
 ---
 
@@ -162,3 +163,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Evitar que crianças sejam cadastradas ou movidas por engano para salas incompatíveis com a idade (ex.: criança de 4 anos no Berçário). Implementada sugestão automática da sala pela idade nos 4 fluxos (**Visitante expresso**, **Cadastrados**, **Editar visitante** e **Trocar sala durante o culto**), campo **Sala** iniciando vazio quando não há sugestão (sem cair silenciosamente na 1ª sala), **idade aproximada obrigatória** no Visitante expresso, confirmação amigável com botões **"Usar [Sala sugerida]"** e **"Manter/Mover para [Sala] mesmo assim"** em caso de divergência, respeito à **"Sala padrão"** (`defaultRoomId` exposto em `KidsCheckinDto`) sem alerta repetido e selo discreto **"Fora da faixa"** no card da criança presente.
+
+### BL-014 — Autogestão de família, convites de cônjuge/responsável e solicitação de vínculo de filhos
+
+- **Data:** 2026-12-28
+- **Solicitante:** A informar
+- **Módulo:** `people` / `kids-checkin`
+- **Tipo:** Melhoria
+- **Prioridade:** Alta
+- **Status:** Concluído
+- **Descrição:** Unificar a experiência **Minha Família** em `/profile` permitindo que membros criem e gerenciem seu núcleo familiar (criação híbrida: botão explícito + automática ao cadastrar 1º filho ou convidar cônjuge), convidem cônjuge/responsável ou responsável externo via busca in-app ou código/link de 7 dias para WhatsApp, sincronizem automaticamente `SPOUSE`/`RESPONSIBLE` ↔ `CHILD` em `person_guardians`, unifiquem famílias solo com aviso, solicitem vínculo no alerta de duplicidade sem vazamento de dados, e exponham UI de vincular 2º responsável e fila de solicitações pendentes para Líder do Infantil (`/kids`) e Admin (`/people`). Ver [spec/SPEC-people-family-self-service.md](../spec/SPEC-people-family-self-service.md).

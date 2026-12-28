@@ -7,6 +7,7 @@ import type {
   CreateKidsRoomInput,
   CreateKidsSessionInput,
   CreateKidsTeamMemberInput,
+  CreatePersonGuardianInput,
   ListKidsAlertsQuery,
   MyKidsCheckinsResponseDto,
   QuickVisitorCheckinInput,
@@ -23,6 +24,7 @@ import { useAuth } from '@/features/auth/auth-context';
 import { KIDS_ACCESS_QUERY_KEY, useKidsAccessQuery } from './kids-access-hook';
 import {
   addKidsTeamMember,
+  approveKidsDependentLinkRequest,
   cancelKidsAlert,
   cancelKidsCheckin,
   changeKidsCheckinRoom,
@@ -32,7 +34,9 @@ import {
   createKidsRoom,
   getKidsSessionDetail,
   getKidsSettings,
+  linkKidsChildGuardian,
   listKidsAlerts,
+  listKidsDependentLinkRequests,
   listKidsRooms,
   listKidsSessions,
   listKidsTeam,
@@ -41,8 +45,10 @@ import {
   markKidsAlertDisplayed,
   openKidsSession,
   quickVisitorKidsCheckin,
+  rejectKidsDependentLinkRequest,
   resolveKidsAlert,
   searchKidsChildren,
+  searchKidsGuardianCandidates,
   seedDefaultKidsRooms,
   triggerKidsAlert,
   updateKidsRoom,
@@ -70,6 +76,8 @@ export const kidsKeys = {
   sessionDetail: (sessionId: string) => [...kidsKeys.all, 'session', sessionId] as const,
   alertsPrefix: () => [...kidsKeys.all, 'alerts'] as const,
   alerts: (query: ListKidsAlertsQuery) => [...kidsKeys.all, 'alerts', query] as const,
+  guardianCandidates: (search: string) => [...kidsKeys.all, 'guardian-candidates', search] as const,
+  dependentLinkRequests: () => [...kidsKeys.all, 'dependent-link-requests'] as const,
 };
 
 export function useMyChildrenCheckinsQuery(
@@ -493,6 +501,76 @@ export function useCancelAlertMutation() {
         qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
         qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
         qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
+    },
+  });
+}
+
+export function useKidsGuardianCandidatesQuery(search: string, enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.guardianCandidates(search),
+    queryFn: () => searchKidsGuardianCandidates(apiClient, search),
+    enabled,
+  });
+}
+
+export function useLinkKidsChildGuardianMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      childPersonId,
+      input,
+    }: {
+      childPersonId: string;
+      input: CreatePersonGuardianInput;
+    }) => linkKidsChildGuardian(apiClient, childPersonId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+      ]);
+    },
+  });
+}
+
+export function useKidsDependentLinkRequestsQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.dependentLinkRequests(),
+    queryFn: () => listKidsDependentLinkRequests(apiClient),
+    enabled,
+  });
+}
+
+export function useApproveKidsDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => approveKidsDependentLinkRequest(apiClient, requestId),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.dependentLinkRequests() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: ['people'] }),
+      ]);
+    },
+  });
+}
+
+export function useRejectKidsDependentLinkRequestMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (requestId: string) => rejectKidsDependentLinkRequest(apiClient, requestId),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.dependentLinkRequests() }),
+        qc.invalidateQueries({ queryKey: ['people', 'dependent-link-requests'] }),
       ]);
     },
   });

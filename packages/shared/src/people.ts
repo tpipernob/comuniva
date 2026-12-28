@@ -1325,3 +1325,291 @@ export const LinkableUsersQuerySchema = z.object({
 });
 
 export type LinkableUsersQuery = z.infer<typeof LinkableUsersQuerySchema>;
+
+// --- Family Self-Service, Invitations & Dependent Link Requests (BL-014) ---
+
+export const FamilyInvitationKind = {
+  FAMILY_MEMBER: 'FAMILY_MEMBER',
+  EXTERNAL_GUARDIAN: 'EXTERNAL_GUARDIAN',
+} as const;
+
+export type FamilyInvitationKind = (typeof FamilyInvitationKind)[keyof typeof FamilyInvitationKind];
+
+export const FamilyInvitationKindSchema = z.enum([
+  FamilyInvitationKind.FAMILY_MEMBER,
+  FamilyInvitationKind.EXTERNAL_GUARDIAN,
+]);
+
+export const FamilyInvitationStatus = {
+  PENDING: 'PENDING',
+  ACCEPTED: 'ACCEPTED',
+  DECLINED: 'DECLINED',
+  CANCELLED: 'CANCELLED',
+  EXPIRED: 'EXPIRED',
+} as const;
+
+export type FamilyInvitationStatus =
+  (typeof FamilyInvitationStatus)[keyof typeof FamilyInvitationStatus];
+
+export const FamilyInvitationStatusSchema = z.enum([
+  FamilyInvitationStatus.PENDING,
+  FamilyInvitationStatus.ACCEPTED,
+  FamilyInvitationStatus.DECLINED,
+  FamilyInvitationStatus.CANCELLED,
+  FamilyInvitationStatus.EXPIRED,
+]);
+
+export const DependentLinkRequestStatus = {
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export type DependentLinkRequestStatus =
+  (typeof DependentLinkRequestStatus)[keyof typeof DependentLinkRequestStatus];
+
+export const DependentLinkRequestStatusSchema = z.enum([
+  DependentLinkRequestStatus.PENDING,
+  DependentLinkRequestStatus.APPROVED,
+  DependentLinkRequestStatus.REJECTED,
+  DependentLinkRequestStatus.CANCELLED,
+]);
+
+export const InvitableFamilyMemberRoleSchema = z.enum([
+  FamilyMemberRole.SPOUSE,
+  FamilyMemberRole.RESPONSIBLE,
+  FamilyMemberRole.OTHER,
+]);
+
+export type InvitableFamilyMemberRole = z.infer<typeof InvitableFamilyMemberRoleSchema>;
+
+export const SelfCreateFamilyRoleSchema = z.enum([
+  FamilyMemberRole.SPOUSE,
+  FamilyMemberRole.RESPONSIBLE,
+]);
+
+export type SelfCreateFamilyRole = z.infer<typeof SelfCreateFamilyRoleSchema>;
+
+export function normalizeFamilyInviteCode(raw: string): string {
+  return raw
+    .replace(/[\s-]+/g, '')
+    .trim()
+    .toUpperCase();
+}
+
+export const InviteCodeSchema = z
+  .string()
+  .transform(normalizeFamilyInviteCode)
+  .pipe(
+    z
+      .string()
+      .min(6, 'Informe um código de convite com pelo menos 6 caracteres.')
+      .max(16, 'O código de convite deve ter no máximo 16 caracteres.')
+      .regex(/^[A-Z0-9]+$/, 'O código de convite deve conter apenas letras e números.'),
+  );
+
+export function buildDefaultFamilyName(fullName: string): string {
+  const tokens = fullName.trim().replace(/\s+/g, ' ').split(' ').filter(Boolean);
+  if (tokens.length === 0) {
+    return 'Minha Família';
+  }
+  const candidate =
+    tokens.length >= 2 ? `Família ${tokens[tokens.length - 1]}` : `Família de ${tokens[0]}`;
+  return candidate.slice(0, 120);
+}
+
+export const CreateMyFamilySchema = z.object({
+  name: familyNameSchema.optional(),
+  role: SelfCreateFamilyRoleSchema.optional(),
+});
+
+export type CreateMyFamilyInput = z.infer<typeof CreateMyFamilySchema>;
+
+export const UpdateMyFamilySchema = z.object({
+  name: familyNameSchema,
+});
+
+export type UpdateMyFamilyInput = z.infer<typeof UpdateMyFamilySchema>;
+
+export const FamilyInviteCandidatesQuerySchema = z.object({
+  search: z
+    .string()
+    .trim()
+    .min(3, 'Digite pelo menos 3 letras para buscar.')
+    .max(120, 'O termo de busca deve ter no máximo 120 caracteres.'),
+  scope: z.enum(['family', 'guardian']).optional(),
+});
+
+export type FamilyInviteCandidatesQuery = z.infer<typeof FamilyInviteCandidatesQuerySchema>;
+
+export const FamilyInviteCandidateDtoSchema = RelationshipCandidateDtoSchema;
+export type FamilyInviteCandidateDto = RelationshipCandidateDto;
+
+const CreateFamilyMemberInvitationSchema = z.object({
+  kind: z.literal(FamilyInvitationKind.FAMILY_MEMBER),
+  familyRole: InvitableFamilyMemberRoleSchema,
+  inviteePersonId: z.string().uuid('Pessoa inválida.').optional(),
+  generateCode: z.boolean().optional(),
+});
+
+const CreateExternalGuardianInvitationSchema = z.object({
+  kind: z.literal(FamilyInvitationKind.EXTERNAL_GUARDIAN),
+  dependentPersonId: z.string().uuid('Dependente inválido.'),
+  guardianRelationship: GuardianRelationshipSchema,
+  canPickup: z.boolean().optional(),
+  inviteePersonId: z.string().uuid('Pessoa inválida.').optional(),
+  generateCode: z.boolean().optional(),
+});
+
+export const CreateFamilyInvitationSchema = z
+  .discriminatedUnion('kind', [
+    CreateFamilyMemberInvitationSchema,
+    CreateExternalGuardianInvitationSchema,
+  ])
+  .refine((data) => Boolean(data.inviteePersonId) !== Boolean(data.generateCode), {
+    message: 'Escolha uma pessoa para convidar ou gere um código compartilhável.',
+  });
+
+export type CreateFamilyInvitationInput = z.infer<typeof CreateFamilyInvitationSchema>;
+
+export const CreateMyDependentLinkRequestSchema = z.object({
+  fullName: z
+    .string()
+    .trim()
+    .min(2, 'O nome completo deve ter pelo menos 2 caracteres.')
+    .max(120, 'O nome completo deve ter no máximo 120 caracteres.'),
+  birthDate: BirthDateSchema,
+  relationship: GuardianRelationshipSchema.optional(),
+});
+
+export type CreateMyDependentLinkRequestInput = z.infer<typeof CreateMyDependentLinkRequestSchema>;
+
+export const ApproveMyDependentLinkRequestSchema = z.object({
+  alsoAddToMyFamily: z.boolean().optional(),
+  familyRole: InvitableFamilyMemberRoleSchema.optional(),
+});
+
+export type ApproveMyDependentLinkRequestInput = z.infer<
+  typeof ApproveMyDependentLinkRequestSchema
+>;
+
+export const FamilyInvitationDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  kind: FamilyInvitationKindSchema,
+  status: FamilyInvitationStatusSchema,
+  familyId: z.string().uuid().nullable(),
+  familyName: z.string().max(120).nullable(),
+  familyRole: FamilyMemberRoleSchema.nullable(),
+  dependentPersonId: z.string().uuid().nullable(),
+  dependentName: z.string().max(120).nullable(),
+  guardianRelationship: GuardianRelationshipSchema.nullable(),
+  canPickup: z.boolean(),
+  code: z.string().max(16).nullable(),
+  inviter: RelationshipCandidateDtoSchema,
+  invitee: RelationshipCandidateDtoSchema.nullable(),
+  expiresAt: z.string().datetime(),
+  createdAt: z.string().datetime(),
+});
+
+export type FamilyInvitationDto = z.infer<typeof FamilyInvitationDtoSchema>;
+
+export const FamilyInvitationCodePreviewDtoSchema = z.object({
+  id: z.string().uuid(),
+  kind: FamilyInvitationKindSchema,
+  familyName: z.string().max(120).nullable(),
+  familyRole: FamilyMemberRoleSchema.nullable(),
+  dependentName: z.string().max(120).nullable(),
+  guardianRelationship: GuardianRelationshipSchema.nullable(),
+  canPickup: z.boolean(),
+  inviterName: z.string().min(2).max(120),
+  expiresAt: z.string().datetime(),
+  willMergeSoloFamily: z.boolean(),
+  soloFamilyChildrenCount: z.number().int().min(0),
+  blockedByExistingFamilyWithOtherAdult: z.boolean(),
+});
+
+export type FamilyInvitationCodePreviewDto = z.infer<typeof FamilyInvitationCodePreviewDtoSchema>;
+
+export const AcceptFamilyInvitationResponseDtoSchema = z.object({
+  invitation: FamilyInvitationDtoSchema,
+  family: MyFamilySummarySchema.nullable(),
+  mergedFromPreviousFamily: z.boolean(),
+});
+
+export type AcceptFamilyInvitationResponseDto = z.infer<
+  typeof AcceptFamilyInvitationResponseDtoSchema
+>;
+
+export const DependentLinkRequestDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  dependentPersonId: z.string().uuid(),
+  dependentFullName: z.string().min(2).max(120),
+  dependentDisplayName: z.string().max(60).nullable(),
+  dependentBirthDate: BirthDateSchema.nullable(),
+  requesterPersonId: z.string().uuid(),
+  requesterFullName: z.string().min(2).max(120),
+  requesterDisplayName: z.string().max(60).nullable(),
+  relationship: GuardianRelationshipSchema,
+  status: DependentLinkRequestStatusSchema,
+  hasAccountGuardian: z.boolean(),
+  createdAt: z.string().datetime(),
+});
+
+export type DependentLinkRequestDto = z.infer<typeof DependentLinkRequestDtoSchema>;
+
+export const MySentDependentLinkRequestDtoSchema = z.object({
+  id: z.string().uuid(),
+  requestedChildName: z.string().min(2).max(120),
+  relationship: GuardianRelationshipSchema,
+  status: DependentLinkRequestStatusSchema,
+  createdAt: z.string().datetime(),
+});
+
+export type MySentDependentLinkRequestDto = z.infer<typeof MySentDependentLinkRequestDtoSchema>;
+
+export const CreateDependentLinkRequestResponseDtoSchema = z.object({
+  createdCount: z.number().int().min(0),
+  message: z.string(),
+});
+
+export type CreateDependentLinkRequestResponseDto = z.infer<
+  typeof CreateDependentLinkRequestResponseDtoSchema
+>;
+
+export const ApproveDependentLinkRequestResponseDtoSchema = z.object({
+  request: DependentLinkRequestDtoSchema,
+  guardianLink: PersonGuardianDtoSchema,
+  addedToFamily: z.boolean(),
+  familyMergeSkippedReason: z.string().nullable(),
+});
+
+export type ApproveDependentLinkRequestResponseDto = z.infer<
+  typeof ApproveDependentLinkRequestResponseDtoSchema
+>;
+
+export const MyFamilyWithRoleSchema = MyFamilySummarySchema.extend({
+  myRole: FamilyMemberRoleSchema,
+});
+
+export type MyFamilyWithRoleDto = z.infer<typeof MyFamilyWithRoleSchema>;
+
+export const MyFamilyHubResponseDtoSchema = z.object({
+  family: MyFamilyWithRoleSchema.nullable(),
+  pendingInvitationsReceived: z.array(FamilyInvitationDtoSchema),
+  pendingInvitationsSent: z.array(FamilyInvitationDtoSchema),
+  pendingLinkRequestsReceived: z.array(DependentLinkRequestDtoSchema),
+  pendingLinkRequestsSent: z.array(MySentDependentLinkRequestDtoSchema),
+});
+
+export type MyFamilyHubResponseDto = z.infer<typeof MyFamilyHubResponseDtoSchema>;
+
+export const PendingDependentLinkRequestsResponseDtoSchema = z.object({
+  data: z.array(DependentLinkRequestDtoSchema),
+});
+
+export type PendingDependentLinkRequestsResponseDto = z.infer<
+  typeof PendingDependentLinkRequestsResponseDtoSchema
+>;

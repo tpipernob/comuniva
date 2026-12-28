@@ -150,6 +150,14 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: initial } as never;
         if (path === '/people/me/dependents') return { data: [] } as never;
+        if (path === '/people/me/family')
+          return {
+            family: null,
+            pendingInvitationsReceived: [],
+            pendingInvitationsSent: [],
+            pendingLinkRequestsReceived: [],
+            pendingLinkRequestsSent: [],
+          } as never;
         if (path === '/people/me/relationships') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
@@ -331,6 +339,14 @@ describe('MyProfilePage (/profile)', () => {
         if (path === '/auth/me') return sessionDto as never;
         if (path === '/people/me') return { person: profile } as never;
         if (path === '/people/me/dependents') return { data: [existingChild] } as never;
+        if (path === '/people/me/family')
+          return {
+            family: null,
+            pendingInvitationsReceived: [],
+            pendingInvitationsSent: [],
+            pendingLinkRequestsReceived: [],
+            pendingLinkRequestsSent: [],
+          } as never;
         if (path === '/kids/me/children/care') return { data: [] } as never;
         throw new Error(`Unexpected GET ${path}`);
       }),
@@ -346,7 +362,8 @@ describe('MyProfilePage (/profile)', () => {
       apiClient,
     });
 
-    expect(await screen.findByText('Meus Filhos e Dependentes')).toBeInTheDocument();
+    expect(await screen.findByText('Minha Família')).toBeInTheDocument();
+    expect(screen.getByText('Filhos e Dependentes')).toBeInTheDocument();
     expect(await screen.findByText('Pedro Henrique Silva')).toBeInTheDocument();
     expect(screen.getByText('Também vinculado a: Carlão')).toBeInTheDocument();
 
@@ -436,6 +453,14 @@ describe('MyProfilePage (/profile)', () => {
           if (path === '/auth/me') return sessionDto as never;
           if (path === '/people/me') return { person: profile } as never;
           if (path === '/people/me/dependents') return { data: [] } as never;
+          if (path === '/people/me/family')
+            return {
+              family: profile.family,
+              pendingInvitationsReceived: [],
+              pendingInvitationsSent: [],
+              pendingLinkRequestsReceived: [],
+              pendingLinkRequestsSent: [],
+            } as never;
           if (path === '/people/me/relationships') return { data: [] } as never;
           throw new Error(`Unexpected GET ${path}`);
         }),
@@ -454,7 +479,7 @@ describe('MyProfilePage (/profile)', () => {
       expect(await screen.findByText('Situação na igreja (somente leitura)')).toBeInTheDocument();
       expect(screen.getAllByText('Membro').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('Desde 12/04/2018')).toBeInTheDocument();
-      expect(screen.getByText('Família Silva')).toBeInTheDocument();
+      expect(await screen.findByText('Família Silva')).toBeInTheDocument();
 
       await user.type(screen.getByLabelText('CEP'), '01001000');
       expect(await screen.findByText(/Endereço preenchido via ViaCEP/i)).toBeInTheDocument();

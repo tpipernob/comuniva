@@ -21,10 +21,11 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
 import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
 import { useKidsSessionsQuery, useMyChildrenCheckinsQuery } from '@/features/kids/kids-hooks';
-import { useMyDependentsQuery } from '@/features/people/people-hooks';
+import { useMyDependentsQuery, useMyFamilyHubQuery } from '@/features/people/people-hooks';
 import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-scheduling-hooks';
 import { formatServiceDatePtBr } from '@/features/worship-scheduling/worship-scheduling-helpers';
 import { cn } from '@/lib/cn';
+import { HomeFamilyPendingCard } from './home-family-pending-card';
 import { HomeKidsStatusCard } from './home-kids-status-card';
 
 type HomeViewMode = 'personal' | 'leadership';
@@ -39,7 +40,10 @@ export function HomePage() {
   const isReady = Boolean(user && church);
   const kidsAccessQuery = useKidsAccessQuery(Boolean(isReady && !isAdmin && !access));
   const dependentsQuery = useMyDependentsQuery(isReady);
+  const familyHubQuery = useMyFamilyHubQuery(isReady);
   const dependents = dependentsQuery.data?.data ?? [];
+  const pendingInvitesCount = familyHubQuery.data?.pendingInvitationsReceived.length ?? 0;
+  const pendingLinkRequestsCount = familyHubQuery.data?.pendingLinkRequestsReceived.length ?? 0;
 
   const canOperateKids =
     isAdmin || Boolean(access?.kids.canOperate ?? kidsAccessQuery.data?.canOperateKids);
@@ -141,6 +145,13 @@ export function HomePage() {
         <HomeKidsStatusCard activeCheckins={myActiveCheckins} targetHref={myKidsTarget} />
       ) : null}
 
+      {pendingInvitesCount > 0 || pendingLinkRequestsCount > 0 ? (
+        <HomeFamilyPendingCard
+          pendingInvitesCount={pendingInvitesCount}
+          pendingLinkRequestsCount={pendingLinkRequestsCount}
+        />
+      ) : null}
+
       {hasAnyLeadership ? (
         <div className="max-w-md">
           <SegmentedTabs
@@ -240,7 +251,13 @@ export function HomePage() {
               </div>
               <div className="flex flex-wrap gap-2.5 pt-1">
                 <Link
-                  to={hasKidsRelation ? (canOperateKids || hasKidsDependents ? '/kids' : '/kids/alerts') : '/profile'}
+                  to={
+                    hasKidsRelation
+                      ? canOperateKids || hasKidsDependents
+                        ? '/kids'
+                        : '/kids/alerts'
+                      : '/profile'
+                  }
                   className={cn(
                     buttonVariants({ variant: 'onDark', size: 'sm' }),
                     'flex-1 sm:flex-none',
@@ -259,7 +276,7 @@ export function HomePage() {
           )}
 
           {/* Atenção agora (lista aberta com hairlines, sem cards empilhados) */}
-          {(canViewWorship || hasKidsRelation) ? (
+          {canViewWorship || hasKidsRelation ? (
             <section aria-label="Atenção agora" className="flex flex-col">
               <h2 className="pb-2 text-[13px] font-semibold text-muted">
                 {effectiveView === 'leadership' ? 'Atenção agora' : 'Sua rotina'}
@@ -337,7 +354,9 @@ export function HomePage() {
                         </>
                       ) : (
                         <>
-                          <p className="truncate text-sm font-semibold text-ink">Central de Avisos</p>
+                          <p className="truncate text-sm font-semibold text-ink">
+                            Central de Avisos
+                          </p>
                           <p className="truncate text-xs text-muted">
                             Acompanhe os chamados do Ministério Infantil para o telão.
                           </p>
@@ -357,7 +376,9 @@ export function HomePage() {
                       <ListMusic className="h-4 w-4" aria-hidden="true" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-ink">Repertório de Louvor</p>
+                      <p className="truncate text-sm font-semibold text-ink">
+                        Repertório de Louvor
+                      </p>
                       <p className="truncate text-xs text-muted">
                         Catálogo de canções, tons por ministro e alerta de repetição.
                       </p>
@@ -396,7 +417,8 @@ export function HomePage() {
 
         {/* Side / Pulse column */}
         <div className="flex flex-col gap-5 lg:col-span-5">
-          {effectiveView === 'leadership' && (canViewWorship || canOperateKids || canViewKidsAlerts) ? (
+          {effectiveView === 'leadership' &&
+          (canViewWorship || canOperateKids || canViewKidsAlerts) ? (
             <section
               aria-label="Pulso de hoje"
               className="flex divide-x divide-border rounded-lg border border-border bg-surface py-3.5"

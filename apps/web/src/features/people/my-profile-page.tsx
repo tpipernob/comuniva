@@ -7,8 +7,9 @@ import {
   type MyDependentDto,
   type MyPersonProfileDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Cake, Home, Plus, ShieldCheck, Users } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -20,14 +21,12 @@ import { ChildCareSheet } from '@/features/kids/child-care-sheet';
 import { useMyChildrenCareQuery } from '@/features/kids/kids-hooks';
 import { AddressFieldsSection, type AddressFormValue } from './address-fields-section';
 import { DependentFormSheet } from './dependent-form-sheet';
+import { MyFamilySection } from './my-family-section';
 import { MyRelationshipsCard } from './my-relationships-card';
 import {
   PERSON_MARITAL_STATUS_LABELS,
-  formatAgeLabel,
   formatBirthDatePtBr,
-  formatFamilyMemberRoleLabel,
   formatMembershipStatusLabel,
-  formatRelationshipLabel,
   getPeopleErrorMessage,
 } from './people-helpers';
 import {
@@ -383,12 +382,22 @@ function getFormKey(person: MyPersonProfileDto | null, fallbackName: string): st
 
 export function MyProfilePage() {
   const { user, church } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialInviteCode = searchParams.get('familyInvite');
   const profileQuery = useMyProfileQuery();
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [dependentFeedback, setDependentFeedback] = useState<string | null>(null);
   const [dependentSheetOpen, setDependentSheetOpen] = useState(false);
   const [editingDependent, setEditingDependent] = useState<MyDependentDto | null>(null);
   const [careTarget, setCareTarget] = useState<MyDependentDto | null>(null);
+  const [openCodeFormSignal, setOpenCodeFormSignal] = useState(0);
+
+  function clearInviteQueryParam() {
+    if (!searchParams.has('familyInvite')) return;
+    const next = new URLSearchParams(searchParams);
+    next.delete('familyInvite');
+    setSearchParams(next, { replace: true });
+  }
 
   const person = profileQuery.data?.person ?? null;
   const canManageDependents = Boolean(person && person.isActive);
@@ -471,41 +480,21 @@ export function MyProfilePage() {
             ) : null}
 
             {person ? (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5">
-                  <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
-                    <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-                    <span>Situação na igreja (somente leitura)</span>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="primary">
-                      {formatMembershipStatusLabel(person.membershipStatus)}
-                    </Badge>
-                    {person.joinedChurchAt ? (
-                      <span className="text-xs text-muted">
-                        Desde {formatBirthDatePtBr(person.joinedChurchAt)}
-                      </span>
-                    ) : null}
-                  </div>
+              <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5">
+                <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
+                  <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+                  <span>Situação na igreja (somente leitura)</span>
                 </div>
-
-                {person.family ? (
-                  <div className="rounded-lg border border-border bg-surface-muted/40 p-3.5">
-                    <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted">
-                      <Home className="h-4 w-4 text-primary" aria-hidden="true" />
-                      <span>Meu Núcleo Familiar</span>
-                    </div>
-                    <p className="text-sm font-semibold text-ink">{person.family.name}</p>
-                    <p className="mt-0.5 text-xs text-muted">
-                      {person.family.members
-                        .map(
-                          (member) =>
-                            `${member.displayName ?? member.fullName} (${formatFamilyMemberRoleLabel(member.role)})`,
-                        )
-                        .join(' · ')}
-                    </p>
-                  </div>
-                ) : null}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="primary">
+                    {formatMembershipStatusLabel(person.membershipStatus)}
+                  </Badge>
+                  {person.joinedChurchAt ? (
+                    <span className="text-xs text-muted">
+                      Desde {formatBirthDatePtBr(person.joinedChurchAt)}
+                    </span>
+                  ) : null}
+                </div>
               </div>
             ) : null}
 
@@ -526,143 +515,31 @@ export function MyProfilePage() {
         </Card>
       ) : null}
 
-      {canManageDependents ? <MyRelationshipsCard /> : null}
-
-      {canManageDependents ? (
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Users className="h-4 w-4 text-primary" aria-hidden="true" />
-                  <span>Meus Filhos e Dependentes</span>
-                </CardTitle>
-                <CardDescription>
-                  Cadastre e atualize os dados básicos dos seus filhos para agilizar o check-in no
-                  Ministério Infantil.
-                </CardDescription>
-              </div>
-              <Button
-                size="sm"
-                onClick={() => {
-                  setEditingDependent(null);
-                  setDependentSheetOpen(true);
-                }}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Adicionar filho(a)</span>
-              </Button>
-            </div>
-          </CardHeader>
-
-          <CardContent className="flex flex-col gap-3 border-t border-border pt-5">
-            {dependentFeedback ? <Alert variant="success">{dependentFeedback}</Alert> : null}
-
-            {dependentsQuery.isPending ? (
-              <p className="py-4 text-center text-sm text-muted">Carregando dependentes...</p>
-            ) : null}
-
-            {dependentsQuery.isError ? (
-              <Alert variant="danger" title="Não foi possível carregar seus dependentes">
-                {getPeopleErrorMessage(
-                  dependentsQuery.error,
-                  'Ocorreu um erro ao buscar seus filhos e dependentes.',
-                )}
-              </Alert>
-            ) : null}
-
-            {dependentsQuery.isSuccess && dependents.length === 0 ? (
-              <p className="py-2 text-sm text-muted">
-                Nenhum filho ou dependente cadastrado ainda.
-              </p>
-            ) : null}
-
-            {dependentsQuery.isSuccess && dependents.length > 0 ? (
-              <div className="flex flex-col gap-3">
-                {dependents.map((dep) => {
-                  const ageLabel = formatAgeLabel(dep.birthDate);
-                  const care = careByChildId.get(dep.dependentPersonId);
-                  const hasCare = Boolean(
-                    care?.allergies || care?.medicalNotes || care?.specialNeeds,
-                  );
-                  const coGuardianNames = dep.coGuardians
-                    .map((item) => item.displayName || item.fullName)
-                    .join(', ');
-
-                  return (
-                    <div
-                      key={dep.dependentPersonId}
-                      className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3.5 sm:flex-row sm:items-start sm:justify-between"
-                    >
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <p className="text-sm font-semibold text-ink">{dep.fullName}</p>
-                          {dep.displayName ? (
-                            <span className="text-xs text-muted">({dep.displayName})</span>
-                          ) : null}
-                          <Badge variant="outline">
-                            {formatRelationshipLabel(dep.relationship)}
-                          </Badge>
-                          {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
-                          {hasCare ? (
-                            <Badge variant="warning">
-                              <AlertTriangle className="mr-1 h-3 w-3" aria-hidden="true" />
-                              Alergia / Cuidados
-                            </Badge>
-                          ) : null}
-                        </div>
-
-                        {dep.birthDate ? (
-                          <p className="inline-flex items-center gap-1 text-xs text-muted">
-                            <Cake className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Nascimento: {formatBirthDatePtBr(dep.birthDate)}</span>
-                          </p>
-                        ) : null}
-
-                        {hasCare ? (
-                          <p className="text-xs text-warning">
-                            {care?.allergies ? `Alergias: ${care.allergies}. ` : ''}
-                            {care?.medicalNotes ? `Cuidados: ${care.medicalNotes}. ` : ''}
-                            {care?.specialNeeds ?? ''}
-                          </p>
-                        ) : null}
-
-                        {coGuardianNames ? (
-                          <p className="text-xs text-muted">
-                            Também vinculado a: {coGuardianNames}
-                          </p>
-                        ) : null}
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setCareTarget(dep)}
-                        >
-                          Alergias e cuidados
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setEditingDependent(dep);
-                            setDependentSheetOpen(true);
-                          }}
-                        >
-                          Editar
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
+      {canManageDependents && person ? (
+        <MyFamilySection
+          personFullName={person.fullName}
+          dependents={dependents}
+          dependentsLoading={dependentsQuery.isPending}
+          dependentsError={dependentsQuery.isError ? dependentsQuery.error : null}
+          careByChildId={careByChildId}
+          initialInviteCode={initialInviteCode}
+          onClearInitialInviteCode={clearInviteQueryParam}
+          onAddDependent={() => {
+            setEditingDependent(null);
+            setDependentSheetOpen(true);
+          }}
+          onEditDependent={(dep) => {
+            setEditingDependent(dep);
+            setDependentSheetOpen(true);
+          }}
+          onEditCare={(dep) => setCareTarget(dep)}
+          openCodeFormSignal={openCodeFormSignal}
+          feedback={dependentFeedback}
+          onFeedback={setDependentFeedback}
+        />
       ) : null}
+
+      {canManageDependents ? <MyRelationshipsCard /> : null}
 
       <DependentFormSheet
         isOpen={dependentSheetOpen}
@@ -671,6 +548,10 @@ export function MyProfilePage() {
         onSaved={(message) => {
           setDependentSheetOpen(false);
           setDependentFeedback(message);
+        }}
+        onUseFamilyCode={() => {
+          setDependentSheetOpen(false);
+          setOpenCodeFormSignal((prev) => prev + 1);
         }}
       />
 

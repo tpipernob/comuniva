@@ -1017,3 +1017,30 @@ export const MyKidsCheckinsResponseSchema = z.object({
 });
 
 export type MyKidsCheckinsResponseDto = z.infer<typeof MyKidsCheckinsResponseSchema>;
+
+export const KidsGuardianCandidateDtoSchema = z.object({
+  id: z.string().uuid(),
+  fullName: z.string(),
+  displayName: z.string().nullable(),
+  phone: z.string().nullable(),
+  affiliation: PersonAffiliationSchema,
+});
+
+export type KidsGuardianCandidateDto = z.infer<typeof KidsGuardianCandidateDtoSchema>;
+
+export const KidsGuardianCandidatesResponseDtoSchema = z.object({
+  data: z.array(KidsGuardianCandidateDtoSchema),
+});
+
+export type KidsGuardianCandidatesResponseDto = z.infer<
+  typeof KidsGuardianCandidatesResponseDtoSchema
+>;
+
+export const KidsGuardianCandidatesQuerySchema = z.object({
+  search: z.preprocess(
+    emptyToUndefined,
+    z.string().max(120, 'O termo de busca deve ter no máximo 120 caracteres.').optional(),
+  ),
+});
+
+export type KidsGuardianCandidatesQuery = z.infer<typeof KidsGuardianCandidatesQuerySchema>;

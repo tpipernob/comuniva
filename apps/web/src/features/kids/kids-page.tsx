@@ -9,7 +9,16 @@ import {
   type KidsCheckinDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Bell, ExternalLink, Pencil, Plus, Sparkles, XCircle } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bell,
+  ExternalLink,
+  Pencil,
+  Plus,
+  Sparkles,
+  UserPlus,
+  XCircle,
+} from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -19,7 +28,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
-import { getTodayIsoLocal } from '@/features/people/people-helpers';
+import { formatRelationshipLabel, getTodayIsoLocal } from '@/features/people/people-helpers';
 import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
 import { EditVisitorCheckinSheet } from './edit-visitor-checkin-sheet';
@@ -33,22 +42,26 @@ import {
 } from './kids-helpers';
 import {
   useAddKidsTeamMemberMutation,
+  useApproveKidsDependentLinkRequestMutation,
   useCancelKidsCheckinMutation,
   useChangeCheckinRoomMutation,
   useCloseKidsSessionMutation,
   useKidsAccessQuery,
+  useKidsDependentLinkRequestsQuery,
   useKidsRoomsQuery,
   useKidsSessionDetailQuery,
   useKidsSessionsQuery,
   useKidsSettingsQuery,
   useKidsTeamQuery,
   useOpenKidsSessionMutation,
+  useRejectKidsDependentLinkRequestMutation,
   useSeedKidsRoomsMutation,
   useUpdateKidsSettingsMutation,
   useUpdateKidsTeamMemberMutation,
 } from './kids-hooks';
 import { KidsSubNav } from './kids-subnav';
 import { KidsRoomSheet } from './kids-room-sheet';
+import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
 import { QuickCheckinSheet } from './quick-checkin-sheet';
 import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
@@ -85,6 +98,7 @@ export function KidsPage() {
   const [alertTarget, setAlertTarget] = useState<KidsCheckinDto | null>(null);
   const [careTarget, setCareTarget] = useState<KidsCheckinDto | null>(null);
   const [editVisitorTarget, setEditVisitorTarget] = useState<KidsCheckinDto | null>(null);
+  const [linkGuardianTarget, setLinkGuardianTarget] = useState<KidsCheckinDto | null>(null);
   const [cancelTarget, setCancelTarget] = useState<KidsCheckinDto | null>(null);
   const [pendingRoomMove, setPendingRoomMove] = useState<{
     checkinId: string;
@@ -114,6 +128,9 @@ export function KidsPage() {
   const roomsQuery = useKidsRoomsQuery(canOperate);
   const teamQuery = useKidsTeamQuery(canManage && effectiveTab === 'settings');
   const settingsQuery = useKidsSettingsQuery(canManage && effectiveTab === 'settings');
+  const pendingLinkRequestsQuery = useKidsDependentLinkRequestsQuery(canManage);
+  const approveLinkRequestMutation = useApproveKidsDependentLinkRequestMutation();
+  const rejectLinkRequestMutation = useRejectKidsDependentLinkRequestMutation();
 
   const openSessions = (sessionsQuery.data?.data ?? []).filter(
     (s) => s.status === KidsSessionStatus.OPEN,
@@ -437,6 +454,78 @@ export function KidsPage() {
                 </CardContent>
               </Card>
 
+              {canManage && (pendingLinkRequestsQuery.data?.data.length ?? 0) > 0 ? (
+                <Card className="border-primary/30 bg-primary/5">
+                  <CardContent className="space-y-3 pt-4">
+                    <p className="text-sm font-semibold text-ink">
+                      Solicitações pendentes de vínculo de responsável
+                    </p>
+                    <div className="space-y-2">
+                      {(pendingLinkRequestsQuery.data?.data ?? []).map((req) => (
+                        <div
+                          key={req.id}
+                          className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="text-sm">
+                            <p className="font-medium text-ink">
+                              {req.requesterFullName} → {req.dependentFullName}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                              <span>{formatRelationshipLabel(req.relationship)}</span>
+                              {!req.hasAccountGuardian ? (
+                                <Badge variant="warning">Sem responsável com conta</Badge>
+                              ) : null}
+                            </div>
+                          </div>
+                          <div className="flex shrink-0 gap-2">
+                            <Button
+                              size="sm"
+                              disabled={approveLinkRequestMutation.isPending}
+                              onClick={() => {
+                                void approveLinkRequestMutation
+                                  .mutateAsync(req.id)
+                                  .then(() =>
+                                    setFeedback({
+                                      variant: 'success',
+                                      message: `Vínculo aprovado para ${req.requesterFullName}.`,
+                                    }),
+                                  )
+                                  .catch((err) =>
+                                    setFeedback({
+                                      variant: 'danger',
+                                      message: getKidsErrorMessage(
+                                        err,
+                                        'Não foi possível aprovar a solicitação.',
+                                      ),
+                                    }),
+                                  );
+                              }}
+                            >
+                              Aprovar
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={rejectLinkRequestMutation.isPending}
+                              onClick={() => {
+                                void rejectLinkRequestMutation.mutateAsync(req.id).then(() =>
+                                  setFeedback({
+                                    variant: 'success',
+                                    message: 'Solicitação recusada.',
+                                  }),
+                                );
+                              }}
+                            >
+                              Recusar
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </CardContent>
+                </Card>
+              ) : null}
+
               {detailQuery.data ? (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -696,6 +785,16 @@ export function KidsPage() {
                                 >
                                   Cuidados
                                 </Button>
+                                {canManage ? (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => setLinkGuardianTarget(checkin)}
+                                  >
+                                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    <span>Responsáveis</span>
+                                  </Button>
+                                ) : null}
                                 {checkin.childAffiliation === PersonAffiliation.VISITOR ? (
                                   <Button
                                     size="sm"
@@ -1160,6 +1259,15 @@ export function KidsPage() {
         onClose={() => setEditVisitorTarget(null)}
         onSaved={(message) => {
           setEditVisitorTarget(null);
+          setFeedback({ variant: 'success', message });
+        }}
+      />
+
+      <LinkChildGuardianSheet
+        target={linkGuardianTarget}
+        onClose={() => setLinkGuardianTarget(null)}
+        onLinked={(message) => {
+          setLinkGuardianTarget(null);
           setFeedback({ variant: 'success', message });
         }}
       />

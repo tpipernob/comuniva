@@ -630,4 +630,61 @@ describe('HomePage (/)', () => {
     expect(paths).not.toContain('/kids/sessions');
     expect(paths).not.toContain('/kids/me/checkins');
   });
+
+  it('shows pending family invitation banner on home page when user has pending invites', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('membro@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path === '/people/me/dependents') return { data: [] } as never;
+      if (path === '/people/me/family')
+        return {
+          family: null,
+          pendingInvitationsReceived: [
+            {
+              id: '550e8400-e29b-41d4-a716-446655440099',
+              churchId: '550e8400-e29b-41d4-a716-446655440000',
+              kind: 'FAMILY_MEMBER',
+              status: 'PENDING',
+              familyId: '550e8400-e29b-41d4-a716-446655440050',
+              familyName: 'Família Silva',
+              familyRole: 'SPOUSE',
+              dependentPersonId: null,
+              dependentName: null,
+              guardianRelationship: null,
+              canPickup: true,
+              code: null,
+              inviter: {
+                id: '550e8400-e29b-41d4-a716-446655440010',
+                fullName: 'João Silva',
+                displayName: null,
+              },
+              invitee: null,
+              expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+              createdAt: new Date().toISOString(),
+            },
+          ],
+          pendingInvitationsSent: [],
+          pendingLinkRequestsReceived: [],
+          pendingLinkRequestsSent: [],
+        } as never;
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Você tem 1 pendência na sua família')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Revisar em Minha Família' })).toHaveAttribute(
+      'href',
+      '/profile',
+    );
+  });
 });

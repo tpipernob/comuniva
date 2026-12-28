@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ApproveMyDependentLinkRequestSchema,
   BirthDateSchema,
   BrazilianStateSchema,
   CalendarDateSchema,
+  CreateFamilyInvitationSchema,
   CreateFamilySchema,
+  CreateMyDependentLinkRequestSchema,
   CreateMyDependentSchema,
+  CreateMyFamilySchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
   CreatePersonRelationshipSchema,
   CreatePersonSchema,
   FamilyDtoSchema,
+  FamilyInvitationKind,
   FamilyMemberRole,
   GuardianRelationship,
+  InviteCodeSchema,
   LinkableUsersQuerySchema,
   ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
@@ -37,12 +43,14 @@ import {
   UpdatePersonSchema,
   UuidParamSchema,
   ZipCodeSchema,
+  buildDefaultFamilyName,
   calculateAgeInYears,
   extractBirthMonth,
   formatBrazilianZipCode,
   formatPersonRelationshipLabel,
   isBirthDateNotInFuture,
   isLikelySamePersonName,
+  normalizeFamilyInviteCode,
   normalizePersonNameForMatch,
   normalizeRelationshipPair,
   resolveRelationshipPerspective,
@@ -754,5 +762,103 @@ describe('people-members (V3) helpers and schemas', () => {
         relation: PersonRelationshipPerspective.PARENT,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('Family self-service schemas and helpers (BL-014)', () => {
+  const PERSON_A = '550e8400-e29b-41d4-a716-446655440010';
+  const CHILD_A = '550e8400-e29b-41d4-a716-446655440020';
+
+  it('normalizes invite codes and builds default family names', () => {
+    expect(normalizeFamilyInviteCode(' ab12-cd34 ')).toBe('AB12CD34');
+    expect(InviteCodeSchema.parse('ab12-cd34')).toBe('AB12CD34');
+    expect(InviteCodeSchema.safeParse('ab1').success).toBe(false);
+    expect(InviteCodeSchema.safeParse('ab12!@34').success).toBe(false);
+
+    expect(buildDefaultFamilyName('  João   Pedro   Silva  ')).toBe('Família Silva');
+    expect(buildDefaultFamilyName('Maria')).toBe('Família de Maria');
+    expect(buildDefaultFamilyName('   ')).toBe('Minha Família');
+  });
+
+  it('validates CreateMyFamilySchema and rejects CHILD role', () => {
+    expect(CreateMyFamilySchema.parse({})).toEqual({});
+    expect(
+      CreateMyFamilySchema.parse({ name: '  Família Teste  ', role: FamilyMemberRole.SPOUSE }),
+    ).toEqual({ name: 'Família Teste', role: FamilyMemberRole.SPOUSE });
+    expect(CreateMyFamilySchema.safeParse({ role: FamilyMemberRole.CHILD }).success).toBe(false);
+  });
+
+  it('enforces XOR channel validation on CreateFamilyInvitationSchema', () => {
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.FAMILY_MEMBER,
+        familyRole: FamilyMemberRole.SPOUSE,
+        inviteePersonId: PERSON_A,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.FAMILY_MEMBER,
+        familyRole: FamilyMemberRole.RESPONSIBLE,
+        generateCode: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.FAMILY_MEMBER,
+        familyRole: FamilyMemberRole.SPOUSE,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.FAMILY_MEMBER,
+        familyRole: FamilyMemberRole.SPOUSE,
+        inviteePersonId: PERSON_A,
+        generateCode: true,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.EXTERNAL_GUARDIAN,
+        dependentPersonId: CHILD_A,
+        guardianRelationship: GuardianRelationship.GRANDPARENT,
+        generateCode: true,
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateFamilyInvitationSchema.safeParse({
+        kind: FamilyInvitationKind.EXTERNAL_GUARDIAN,
+        dependentPersonId: CHILD_A,
+        guardianRelationship: GuardianRelationship.GRANDPARENT,
+        inviteePersonId: PERSON_A,
+        generateCode: true,
+      }).success,
+    ).toBe(false);
+  });
+
+  it('validates dependent link request schemas', () => {
+    expect(
+      CreateMyDependentLinkRequestSchema.parse({
+        fullName: '  Pedro Silva  ',
+        birthDate: '2020-05-10',
+      }),
+    ).toEqual({
+      fullName: 'Pedro Silva',
+      birthDate: '2020-05-10',
+    });
+    expect(
+      CreateMyDependentLinkRequestSchema.safeParse({
+        fullName: 'A',
+        birthDate: '2020-05-10',
+      }).success,
+    ).toBe(false);
+    expect(ApproveMyDependentLinkRequestSchema.parse({ alsoAddToMyFamily: true })).toEqual({
+      alsoAddToMyFamily: true,
+    });
   });
 });

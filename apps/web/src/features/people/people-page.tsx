@@ -51,10 +51,16 @@ import {
   formatBirthDatePtBr,
   formatGenderLabel,
   formatMembershipStatusLabel,
+  formatRelationshipLabel,
   getPeopleErrorMessage,
   getTodayIsoLocal,
 } from './people-helpers';
-import { useUpdatePersonMutation } from './people-hooks';
+import {
+  useApproveDependentLinkRequestByAdminMutation,
+  usePendingDependentLinkRequestsQuery,
+  useRejectDependentLinkRequestByAdminMutation,
+  useUpdatePersonMutation,
+} from './people-hooks';
 import { PersonFamilySheet } from './person-family-sheet';
 import { PersonFormSheet } from './person-form-sheet';
 
@@ -174,6 +180,9 @@ export function PeoplePage() {
   );
   const updatePersonMutation = useUpdatePersonMutation();
   const exportMutation = useExportMembersOverviewMutation();
+  const pendingLinkRequestsQuery = usePendingDependentLinkRequestsQuery(isAllowed);
+  const approveLinkRequestMutation = useApproveDependentLinkRequestByAdminMutation();
+  const rejectLinkRequestMutation = useRejectDependentLinkRequestByAdminMutation();
 
   if (!isAllowed) {
     return <Navigate to="/profile" replace />;
@@ -369,6 +378,78 @@ export function PeoplePage() {
           </div>
         ) : null}
       </div>
+
+      {(pendingLinkRequestsQuery.data?.data.length ?? 0) > 0 ? (
+        <Card className="border-primary/30 bg-primary/5">
+          <CardContent className="space-y-3 pt-4">
+            <p className="text-sm font-semibold text-ink">
+              Solicitações pendentes de vínculo familiar
+            </p>
+            <div className="space-y-2">
+              {(pendingLinkRequestsQuery.data?.data ?? []).map((req) => (
+                <div
+                  key={req.id}
+                  className="flex flex-col gap-2 rounded-md border border-border bg-surface p-3 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="text-sm">
+                    <p className="font-medium text-ink">
+                      {req.requesterFullName} informou ser responsável por {req.dependentFullName}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+                      <span>{formatRelationshipLabel(req.relationship)}</span>
+                      {!req.hasAccountGuardian ? (
+                        <Badge variant="warning">Sem responsável com conta</Badge>
+                      ) : null}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <Button
+                      size="sm"
+                      disabled={approveLinkRequestMutation.isPending}
+                      onClick={() => {
+                        void approveLinkRequestMutation
+                          .mutateAsync(req.id)
+                          .then(() =>
+                            setFeedback({
+                              variant: 'success',
+                              message: `Vínculo aprovado para ${req.requesterFullName}.`,
+                            }),
+                          )
+                          .catch((err) =>
+                            setFeedback({
+                              variant: 'danger',
+                              message: getPeopleErrorMessage(
+                                err,
+                                'Não foi possível aprovar a solicitação.',
+                              ),
+                            }),
+                          );
+                      }}
+                    >
+                      Aprovar
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={rejectLinkRequestMutation.isPending}
+                      onClick={() => {
+                        void rejectLinkRequestMutation.mutateAsync(req.id).then(() =>
+                          setFeedback({
+                            variant: 'success',
+                            message: 'Solicitação recusada.',
+                          }),
+                        );
+                      }}
+                    >
+                      Recusar
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="flex gap-1 rounded-lg border border-border bg-surface-muted/50 p-1">
         <button

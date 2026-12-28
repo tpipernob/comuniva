@@ -1,12 +1,20 @@
 import {
+  AcceptFamilyInvitationResponseDtoSchema,
+  ApproveDependentLinkRequestResponseDtoSchema,
+  CreateDependentLinkRequestResponseDtoSchema,
   FamilyDtoSchema,
+  FamilyInvitationCodePreviewDtoSchema,
+  FamilyInvitationDtoSchema,
   LinkableUsersResponseSchema,
   MyDependentDtoSchema,
   MyDependentsResponseSchema,
+  MyFamilyHubResponseDtoSchema,
+  MyFamilyWithRoleSchema,
   MyPersonProfileDtoSchema,
   MyPersonResponseSchema,
   PaginatedFamiliesResponseSchema,
   PaginatedPeopleResponseSchema,
+  PendingDependentLinkRequestsResponseDtoSchema,
   PersonDtoSchema,
   PersonFamilyDetailResponseSchema,
   PersonGuardianDtoSchema,
@@ -14,24 +22,36 @@ import {
   PersonRelationshipDtoSchema,
   PersonRelationshipsResponseSchema,
   RelationshipCandidatesResponseSchema,
+  type AcceptFamilyInvitationResponseDto,
   type AddFamilyMemberInput,
+  type ApproveDependentLinkRequestResponseDto,
+  type ApproveMyDependentLinkRequestInput,
+  type CreateDependentLinkRequestResponseDto,
   type CreateFamilyInput,
+  type CreateFamilyInvitationInput,
   type CreateMyDependentInput,
+  type CreateMyDependentLinkRequestInput,
+  type CreateMyFamilyInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
   type CreatePersonRelationshipInput,
   type FamilyDto,
+  type FamilyInvitationCodePreviewDto,
+  type FamilyInvitationDto,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
   type ListFamiliesQuery,
   type ListPeopleQuery,
   type MyDependentDto,
   type MyDependentsResponseDto,
+  type MyFamilyHubResponseDto,
+  type MyFamilyWithRoleDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
   type PaginatedFamiliesResponse,
   type PaginatedPeopleResponse,
+  type PendingDependentLinkRequestsResponseDto,
   type PersonDto,
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
@@ -42,6 +62,7 @@ import {
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
+  type UpdateMyFamilyInput,
   type UpdateMyPersonProfileInput,
   type UpdatePersonGuardianInput,
   type UpdatePersonInput,
@@ -315,4 +336,159 @@ export function deletePersonRelationship(
   relationshipId: string,
 ): Promise<void> {
   return apiClient.delete(`/people/${personId}/relationships/${relationshipId}`);
+}
+
+// --- Family Self-Service, Invitations & Dependent Link Requests (BL-014) ---
+
+export function getMyFamilyHub(apiClient: ApiClient): Promise<MyFamilyHubResponseDto> {
+  return apiClient.get('/people/me/family', MyFamilyHubResponseDtoSchema);
+}
+
+export function createMyFamily(
+  apiClient: ApiClient,
+  input: CreateMyFamilyInput,
+): Promise<MyFamilyWithRoleDto> {
+  return apiClient.post('/people/me/family', input, MyFamilyWithRoleSchema);
+}
+
+export function updateMyFamily(
+  apiClient: ApiClient,
+  input: UpdateMyFamilyInput,
+): Promise<MyFamilyWithRoleDto> {
+  return apiClient.patch('/people/me/family', input, MyFamilyWithRoleSchema);
+}
+
+export function leaveMyFamily(apiClient: ApiClient): Promise<void> {
+  return apiClient.post('/people/me/family/leave', {});
+}
+
+export function searchFamilyInviteCandidates(
+  apiClient: ApiClient,
+  search: string,
+  scope: 'family' | 'guardian' = 'family',
+): Promise<RelationshipCandidatesResponseDto> {
+  const params = new URLSearchParams({ search: search.trim(), scope });
+  return apiClient.get(
+    `/people/me/family/invite-candidates?${params.toString()}`,
+    RelationshipCandidatesResponseSchema,
+  );
+}
+
+export function createFamilyInvitation(
+  apiClient: ApiClient,
+  input: CreateFamilyInvitationInput,
+): Promise<FamilyInvitationDto> {
+  return apiClient.post('/people/me/family/invitations', input, FamilyInvitationDtoSchema);
+}
+
+export function previewFamilyInvitationByCode(
+  apiClient: ApiClient,
+  code: string,
+): Promise<FamilyInvitationCodePreviewDto> {
+  return apiClient.get(
+    `/people/me/family/invitations/code/${encodeURIComponent(code.trim())}`,
+    FamilyInvitationCodePreviewDtoSchema,
+  );
+}
+
+export function acceptFamilyInvitationById(
+  apiClient: ApiClient,
+  invitationId: string,
+): Promise<AcceptFamilyInvitationResponseDto> {
+  return apiClient.post(
+    `/people/me/family/invitations/${invitationId}/accept`,
+    {},
+    AcceptFamilyInvitationResponseDtoSchema,
+  );
+}
+
+export function acceptFamilyInvitationByCode(
+  apiClient: ApiClient,
+  code: string,
+): Promise<AcceptFamilyInvitationResponseDto> {
+  return apiClient.post(
+    `/people/me/family/invitations/code/${encodeURIComponent(code.trim())}/accept`,
+    {},
+    AcceptFamilyInvitationResponseDtoSchema,
+  );
+}
+
+export function declineFamilyInvitation(apiClient: ApiClient, invitationId: string): Promise<void> {
+  return apiClient.post(`/people/me/family/invitations/${invitationId}/decline`, {});
+}
+
+export function cancelFamilyInvitation(apiClient: ApiClient, invitationId: string): Promise<void> {
+  return apiClient.delete(`/people/me/family/invitations/${invitationId}`);
+}
+
+export function revokeMyDependentExternalGuardian(
+  apiClient: ApiClient,
+  dependentId: string,
+  linkId: string,
+): Promise<void> {
+  return apiClient.delete(`/people/me/dependents/${dependentId}/guardians/${linkId}`);
+}
+
+export function createMyDependentLinkRequest(
+  apiClient: ApiClient,
+  input: CreateMyDependentLinkRequestInput,
+): Promise<CreateDependentLinkRequestResponseDto> {
+  return apiClient.post(
+    '/people/me/dependent-link-requests',
+    input,
+    CreateDependentLinkRequestResponseDtoSchema,
+  );
+}
+
+export function approveMyDependentLinkRequest(
+  apiClient: ApiClient,
+  requestId: string,
+  input: ApproveMyDependentLinkRequestInput,
+): Promise<ApproveDependentLinkRequestResponseDto> {
+  return apiClient.post(
+    `/people/me/dependent-link-requests/${requestId}/approve`,
+    input,
+    ApproveDependentLinkRequestResponseDtoSchema,
+  );
+}
+
+export function rejectMyDependentLinkRequest(
+  apiClient: ApiClient,
+  requestId: string,
+): Promise<void> {
+  return apiClient.post(`/people/me/dependent-link-requests/${requestId}/reject`, {});
+}
+
+export function cancelMyDependentLinkRequest(
+  apiClient: ApiClient,
+  requestId: string,
+): Promise<void> {
+  return apiClient.delete(`/people/me/dependent-link-requests/${requestId}`);
+}
+
+export function listPendingDependentLinkRequests(
+  apiClient: ApiClient,
+): Promise<PendingDependentLinkRequestsResponseDto> {
+  return apiClient.get(
+    '/people/dependent-link-requests',
+    PendingDependentLinkRequestsResponseDtoSchema,
+  );
+}
+
+export function approveDependentLinkRequestByAdmin(
+  apiClient: ApiClient,
+  requestId: string,
+): Promise<ApproveDependentLinkRequestResponseDto> {
+  return apiClient.post(
+    `/people/dependent-link-requests/${requestId}/approve`,
+    {},
+    ApproveDependentLinkRequestResponseDtoSchema,
+  );
+}
+
+export function rejectDependentLinkRequestByAdmin(
+  apiClient: ApiClient,
+  requestId: string,
+): Promise<void> {
+  return apiClient.post(`/people/dependent-link-requests/${requestId}/reject`, {});
 }

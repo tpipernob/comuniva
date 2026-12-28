@@ -13,13 +13,19 @@ import {
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
   AddFamilyMemberSchema,
+  ApproveMyDependentLinkRequestSchema,
   ChurchRole,
+  CreateFamilyInvitationSchema,
   CreateFamilySchema,
+  CreateMyDependentLinkRequestSchema,
   CreateMyDependentSchema,
+  CreateMyFamilySchema,
   CreateMyPersonProfileSchema,
   CreatePersonGuardianSchema,
   CreatePersonRelationshipSchema,
   CreatePersonSchema,
+  FamilyInviteCandidatesQuerySchema,
+  InviteCodeSchema,
   LinkableUsersQuerySchema,
   ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
@@ -27,27 +33,41 @@ import {
   UpdateFamilyMemberSchema,
   UpdateFamilySchema,
   UpdateMyDependentSchema,
+  UpdateMyFamilySchema,
   UpdateMyPersonProfileSchema,
   UpdatePersonGuardianSchema,
   UpdatePersonSchema,
   UuidParamSchema,
+  type AcceptFamilyInvitationResponseDto,
   type AddFamilyMemberInput,
+  type ApproveDependentLinkRequestResponseDto,
+  type ApproveMyDependentLinkRequestInput,
+  type CreateDependentLinkRequestResponseDto,
   type CreateFamilyInput,
+  type CreateFamilyInvitationInput,
   type CreateMyDependentInput,
+  type CreateMyDependentLinkRequestInput,
+  type CreateMyFamilyInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
   type CreatePersonRelationshipInput,
   type FamilyDto,
+  type FamilyInvitationCodePreviewDto,
+  type FamilyInvitationDto,
+  type FamilyInviteCandidatesQuery,
   type LinkableUsersQuery,
   type LinkableUsersResponseDto,
   type ListFamiliesQuery,
   type ListPeopleQuery,
   type MyDependentDto,
   type MyDependentsResponseDto,
+  type MyFamilyHubResponseDto,
+  type MyFamilyWithRoleDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
   type PaginatedResponse,
+  type PendingDependentLinkRequestsResponseDto,
   type PersonDto,
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
@@ -59,6 +79,7 @@ import {
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
+  type UpdateMyFamilyInput,
   type UpdateMyPersonProfileInput,
   type UpdatePersonGuardianInput,
   type UpdatePersonInput,
@@ -160,6 +181,252 @@ export class PeopleController {
     @Body(new ZodValidationPipe(UpdateMyDependentSchema)) input: UpdateMyDependentInput,
   ): Promise<MyDependentDto> {
     return this.peopleService.updateMyDependent(actor, dependentId, input);
+  }
+
+  @Delete('me/dependents/:dependentId/guardians/:linkId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Revoga responsável externo de um dependente (nunca outro pai/mãe)',
+  })
+  @ApiResponse({ status: 204, description: 'Responsável externo revogado com sucesso' })
+  @ApiResponse({
+    status: 403,
+    description: 'Permissão insuficiente ou tentativa de revogar PARENT',
+  })
+  @ApiResponse({ status: 404, description: 'Vínculo não encontrado' })
+  async revokeMyDependentExternalGuardian(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('dependentId', new ZodValidationPipe(UuidParamSchema)) dependentId: string,
+    @Param('linkId', new ZodValidationPipe(UuidParamSchema)) linkId: string,
+  ): Promise<void> {
+    return this.peopleService.revokeMyDependentExternalGuardian(actor, dependentId, linkId);
+  }
+
+  @Get('me/family')
+  @ApiOperation({
+    summary: 'Retorna hub Minha Família (núcleo, convites e solicitações pendentes)',
+  })
+  @ApiResponse({ status: 200, description: 'Hub retornado com sucesso' })
+  @ApiResponse({ status: 403, description: 'Cadastro de pessoa inativo' })
+  async getMyFamilyHub(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<MyFamilyHubResponseDto> {
+    return this.peopleService.getMyFamilyHub(actor);
+  }
+
+  @Post('me/family')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Cria o núcleo familiar do membro autenticado' })
+  @ApiResponse({ status: 201, description: 'Família criada com sucesso' })
+  @ApiResponse({ status: 409, description: 'Usuário já pertence a uma família' })
+  async createMyFamily(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreateMyFamilySchema)) input: CreateMyFamilyInput,
+  ): Promise<MyFamilyWithRoleDto> {
+    return this.peopleService.createMyFamily(actor, input);
+  }
+
+  @Patch('me/family')
+  @ApiOperation({ summary: 'Renomeia o núcleo familiar do membro autenticado' })
+  @ApiResponse({ status: 200, description: 'Família atualizada com sucesso' })
+  @ApiResponse({ status: 403, description: 'Apenas cônjuge ou responsável pode renomear' })
+  @ApiResponse({ status: 404, description: 'Família não encontrada' })
+  async updateMyFamily(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(UpdateMyFamilySchema)) input: UpdateMyFamilyInput,
+  ): Promise<MyFamilyWithRoleDto> {
+    return this.peopleService.updateMyFamily(actor, input);
+  }
+
+  @Post('me/family/leave')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Sai do núcleo familiar preservando vínculos de guarda com filhos' })
+  @ApiResponse({ status: 204, description: 'Saída realizada com sucesso' })
+  @ApiResponse({ status: 404, description: 'Família não encontrada' })
+  async leaveMyFamily(@CurrentUser() actor: AuthenticatedContext): Promise<void> {
+    return this.peopleService.leaveMyFamily(actor);
+  }
+
+  @Get('me/family/invite-candidates')
+  @ApiOperation({
+    summary: 'Busca mínima de pessoas ativas da igreja para convite familiar (mín. 3 letras)',
+  })
+  @ApiResponse({ status: 200, description: 'Lista mínima de candidatos' })
+  @ApiResponse({ status: 422, description: 'Termo de busca com menos de 3 caracteres' })
+  async searchFamilyInviteCandidates(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Query(new ZodValidationPipe(FamilyInviteCandidatesQuerySchema))
+    query: FamilyInviteCandidatesQuery,
+  ): Promise<RelationshipCandidatesResponseDto> {
+    return this.peopleService.searchFamilyInviteCandidates(actor, query);
+  }
+
+  @Post('me/family/invitations')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Cria convite de família ou responsável externo (in-app ou código 7 dias)',
+  })
+  @ApiResponse({ status: 201, description: 'Convite criado com sucesso' })
+  @ApiResponse({ status: 409, description: 'Convite duplicado ou limite de cônjuges' })
+  async createFamilyInvitation(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreateFamilyInvitationSchema))
+    input: CreateFamilyInvitationInput,
+  ): Promise<FamilyInvitationDto> {
+    return this.peopleService.createFamilyInvitation(actor, input);
+  }
+
+  @Get('me/family/invitations/code/:code')
+  @ApiOperation({ summary: 'Prévia de confirmação para convite por código/link' })
+  @ApiResponse({ status: 200, description: 'Prévia do convite retornada' })
+  @ApiResponse({ status: 404, description: 'Convite inválido ou expirado' })
+  async previewFamilyInvitationByCode(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('code', new ZodValidationPipe(InviteCodeSchema)) code: string,
+  ): Promise<FamilyInvitationCodePreviewDto> {
+    return this.peopleService.previewFamilyInvitationByCode(actor, code);
+  }
+
+  @Post('me/family/invitations/code/:code/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Aceita convite de família ou responsável externo por código' })
+  @ApiResponse({ status: 200, description: 'Convite aceito com sucesso' })
+  @ApiResponse({ status: 409, description: 'Convite inválido, expirado ou conflito de família' })
+  async acceptFamilyInvitationByCode(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('code', new ZodValidationPipe(InviteCodeSchema)) code: string,
+  ): Promise<AcceptFamilyInvitationResponseDto> {
+    return this.peopleService.acceptFamilyInvitationByCode(actor, code);
+  }
+
+  @Post('me/family/invitations/:invitationId/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Aceita convite in-app recebido' })
+  @ApiResponse({ status: 200, description: 'Convite aceito com sucesso' })
+  @ApiResponse({ status: 404, description: 'Convite não encontrado' })
+  @ApiResponse({ status: 409, description: 'Convite inválido, expirado ou conflito de família' })
+  async acceptFamilyInvitationById(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('invitationId', new ZodValidationPipe(UuidParamSchema)) invitationId: string,
+  ): Promise<AcceptFamilyInvitationResponseDto> {
+    return this.peopleService.acceptFamilyInvitationById(actor, invitationId);
+  }
+
+  @Post('me/family/invitations/:invitationId/decline')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Recusa convite in-app recebido' })
+  @ApiResponse({ status: 204, description: 'Convite recusado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Convite pendente não encontrado' })
+  async declineFamilyInvitation(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('invitationId', new ZodValidationPipe(UuidParamSchema)) invitationId: string,
+  ): Promise<void> {
+    return this.peopleService.declineFamilyInvitation(actor, invitationId);
+  }
+
+  @Delete('me/family/invitations/:invitationId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Cancela/revoga convite enviado pendente' })
+  @ApiResponse({ status: 204, description: 'Convite cancelado com sucesso' })
+  @ApiResponse({ status: 404, description: 'Convite pendente não encontrado' })
+  async cancelFamilyInvitation(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('invitationId', new ZodValidationPipe(UuidParamSchema)) invitationId: string,
+  ): Promise<void> {
+    return this.peopleService.cancelFamilyInvitation(actor, invitationId);
+  }
+
+  @Post('me/dependent-link-requests')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Solicita vínculo com dependente possivelmente já cadastrado (sem vazamento de dados)',
+  })
+  @ApiResponse({ status: 201, description: 'Solicitação enviada com sucesso' })
+  async createMyDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreateMyDependentLinkRequestSchema))
+    input: CreateMyDependentLinkRequestInput,
+  ): Promise<CreateDependentLinkRequestResponseDto> {
+    return this.peopleService.createMyDependentLinkRequest(actor, input);
+  }
+
+  @Post('me/dependent-link-requests/:requestId/approve')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Aprova solicitação de vínculo recebida para um filho' })
+  @ApiResponse({ status: 200, description: 'Solicitação aprovada com sucesso' })
+  @ApiResponse({ status: 403, description: 'Sem permissão para aprovar' })
+  @ApiResponse({ status: 404, description: 'Solicitação não encontrada' })
+  async approveMyDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+    @Body(new ZodValidationPipe(ApproveMyDependentLinkRequestSchema))
+    input: ApproveMyDependentLinkRequestInput,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    return this.peopleService.approveMyDependentLinkRequest(actor, requestId, input);
+  }
+
+  @Post('me/dependent-link-requests/:requestId/reject')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Recusa solicitação de vínculo recebida para um filho' })
+  @ApiResponse({ status: 204, description: 'Solicitação recusada com sucesso' })
+  async rejectMyDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<void> {
+    return this.peopleService.rejectMyDependentLinkRequest(actor, requestId);
+  }
+
+  @Delete('me/dependent-link-requests/:requestId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Cancela solicitação de vínculo enviada pelo próprio usuário' })
+  @ApiResponse({ status: 204, description: 'Solicitação cancelada com sucesso' })
+  async cancelMyDependentLinkRequest(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<void> {
+    return this.peopleService.cancelMyDependentLinkRequest(actor, requestId);
+  }
+
+  @Get('dependent-link-requests')
+  @Roles(ChurchRole.ADMIN)
+  @ApiOperation({ summary: 'Lista solicitações pendentes de vínculo de dependentes (ADMIN)' })
+  @ApiResponse({ status: 200, description: 'Lista retornada com sucesso' })
+  async listPendingDependentLinkRequests(
+    @ChurchId() churchId: string,
+  ): Promise<PendingDependentLinkRequestsResponseDto> {
+    return this.peopleService.listPendingDependentLinkRequestsInChurch(churchId);
+  }
+
+  @Post('dependent-link-requests/:requestId/approve')
+  @Roles(ChurchRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Aprova solicitação de vínculo de dependente (ADMIN)' })
+  @ApiResponse({ status: 200, description: 'Solicitação aprovada com sucesso' })
+  async approveDependentLinkRequestByAdmin(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    return this.peopleService.approveDependentLinkRequestInChurch(
+      actor.churchId,
+      actor.userId,
+      requestId,
+    );
+  }
+
+  @Post('dependent-link-requests/:requestId/reject')
+  @Roles(ChurchRole.ADMIN)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Recusa solicitação de vínculo de dependente (ADMIN)' })
+  @ApiResponse({ status: 204, description: 'Solicitação recusada com sucesso' })
+  async rejectDependentLinkRequestByAdmin(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('requestId', new ZodValidationPipe(UuidParamSchema)) requestId: string,
+  ): Promise<void> {
+    return this.peopleService.rejectDependentLinkRequestInChurch(
+      actor.churchId,
+      actor.userId,
+      requestId,
+    );
   }
 
   @Get('me/relationships')

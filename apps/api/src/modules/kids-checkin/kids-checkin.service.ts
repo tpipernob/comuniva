@@ -22,6 +22,7 @@ import {
   normalizePersonNameForMatch,
   slugifyKidsRoomName,
   suggestKidsRoomForAge,
+  type ApproveDependentLinkRequestResponseDto,
   type BridgePendingAlertDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
@@ -41,6 +42,8 @@ import {
   type KidsChildSearchItemDto,
   type KidsChildrenSearchResponseDto,
   type KidsChurchSettingsDto,
+  type KidsGuardianCandidatesQuery,
+  type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
   type KidsSessionDetailDto,
@@ -56,6 +59,7 @@ import {
   type MyChildrenCareResponseDto,
   type MyKidsCheckinsResponseDto,
   type MyKidsChildSummaryDto,
+  type PendingDependentLinkRequestsResponseDto,
   type PersonGuardianDto,
   type PersonGuardianSummary,
   type PersonSummary,
@@ -1069,6 +1073,54 @@ export class KidsCheckinService {
   ): Promise<PersonGuardianDto> {
     await this.requireManageKids(actor);
     return this.peopleService.linkGuardianInChurch(actor.churchId, childPersonId, input);
+  }
+
+  async searchGuardianCandidates(
+    actor: AuthenticatedContext,
+    query: KidsGuardianCandidatesQuery = {},
+  ): Promise<KidsGuardianCandidatesResponseDto> {
+    await this.requireManageKids(actor);
+    const people = await this.peopleService.listActiveSummariesInChurch(
+      actor.churchId,
+      query.search,
+    );
+    return {
+      data: people.slice(0, 30).map((person) => ({
+        id: person.id,
+        fullName: person.fullName,
+        displayName: person.displayName,
+        phone: person.phone,
+        affiliation: person.affiliation,
+      })),
+    };
+  }
+
+  async listDependentLinkRequests(
+    actor: AuthenticatedContext,
+  ): Promise<PendingDependentLinkRequestsResponseDto> {
+    await this.requireManageKids(actor);
+    return this.peopleService.listPendingDependentLinkRequestsInChurch(actor.churchId);
+  }
+
+  async approveDependentLinkRequest(
+    actor: AuthenticatedContext,
+    requestId: string,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    await this.requireManageKids(actor);
+    return this.peopleService.approveDependentLinkRequestInChurch(
+      actor.churchId,
+      actor.userId,
+      requestId,
+    );
+  }
+
+  async rejectDependentLinkRequest(actor: AuthenticatedContext, requestId: string): Promise<void> {
+    await this.requireManageKids(actor);
+    return this.peopleService.rejectDependentLinkRequestInChurch(
+      actor.churchId,
+      actor.userId,
+      requestId,
+    );
   }
 
   // --- Sessions ---

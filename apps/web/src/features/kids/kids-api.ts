@@ -1,4 +1,5 @@
 import {
+  ApproveDependentLinkRequestResponseDtoSchema,
   KidsActorAccessDtoSchema,
   KidsAlertDtoSchema,
   KidsAlertsResponseSchema,
@@ -6,6 +7,7 @@ import {
   KidsChildProfileDtoSchema,
   KidsChildrenSearchResponseSchema,
   KidsChurchSettingsDtoSchema,
+  KidsGuardianCandidatesResponseDtoSchema,
   KidsRoomDtoSchema,
   KidsRoomsResponseSchema,
   KidsSessionDetailDtoSchema,
@@ -16,8 +18,10 @@ import {
   MyChildCareItemDtoSchema,
   MyChildrenCareResponseSchema,
   MyKidsCheckinsResponseSchema,
+  PendingDependentLinkRequestsResponseDtoSchema,
   PersonGuardianDtoSchema,
   SeedKidsRoomsResponseSchema,
+  type ApproveDependentLinkRequestResponseDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
   type CloseKidsSessionInput,
@@ -34,6 +38,7 @@ import {
   type KidsChildProfileDto,
   type KidsChildrenSearchResponseDto,
   type KidsChurchSettingsDto,
+  type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
   type KidsSessionDetailDto,
@@ -46,6 +51,7 @@ import {
   type MyChildCareItemDto,
   type MyChildrenCareResponseDto,
   type MyKidsCheckinsResponseDto,
+  type PendingDependentLinkRequestsResponseDto,
   type PersonGuardianDto,
   type QuickVisitorCheckinInput,
   type SearchKidsChildrenQuery,
@@ -154,6 +160,42 @@ export function linkKidsChildGuardian(
   input: CreatePersonGuardianInput,
 ): Promise<PersonGuardianDto> {
   return api.post(`/kids/children/${childPersonId}/guardians`, input, PersonGuardianDtoSchema);
+}
+
+export function searchKidsGuardianCandidates(
+  api: ApiClient,
+  search = '',
+): Promise<KidsGuardianCandidatesResponseDto> {
+  const params = new URLSearchParams();
+  if (search.trim().length > 0) {
+    params.set('search', search.trim());
+  }
+  const qs = params.toString();
+  return api.get(
+    qs ? `/kids/guardian-candidates?${qs}` : '/kids/guardian-candidates',
+    KidsGuardianCandidatesResponseDtoSchema,
+  );
+}
+
+export function listKidsDependentLinkRequests(
+  api: ApiClient,
+): Promise<PendingDependentLinkRequestsResponseDto> {
+  return api.get('/kids/dependent-link-requests', PendingDependentLinkRequestsResponseDtoSchema);
+}
+
+export function approveKidsDependentLinkRequest(
+  api: ApiClient,
+  requestId: string,
+): Promise<ApproveDependentLinkRequestResponseDto> {
+  return api.post(
+    `/kids/dependent-link-requests/${requestId}/approve`,
+    {},
+    ApproveDependentLinkRequestResponseDtoSchema,
+  );
+}
+
+export function rejectKidsDependentLinkRequest(api: ApiClient, requestId: string): Promise<void> {
+  return api.post(`/kids/dependent-link-requests/${requestId}/reject`, {});
 }
 
 export function listKidsSessions(

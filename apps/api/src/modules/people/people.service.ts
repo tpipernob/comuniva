@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Optional } from '@nestjs/common';
 import {
   ChurchRole,
   ErrorCode,
@@ -14,14 +14,24 @@ import {
   normalizeEmail,
   normalizeRelationshipPair,
   resolveRelationshipPerspective,
+  type AcceptFamilyInvitationResponseDto,
   type AddFamilyMemberInput,
+  type ApproveDependentLinkRequestResponseDto,
+  type ApproveMyDependentLinkRequestInput,
+  type CreateDependentLinkRequestResponseDto,
   type CreateFamilyInput,
+  type CreateFamilyInvitationInput,
   type CreateMyDependentInput,
+  type CreateMyDependentLinkRequestInput,
+  type CreateMyFamilyInput,
   type CreateMyPersonProfileInput,
   type CreatePersonGuardianInput,
   type CreatePersonInput,
   type CreatePersonRelationshipInput,
   type FamilyDto,
+  type FamilyInvitationCodePreviewDto,
+  type FamilyInvitationDto,
+  type FamilyInviteCandidatesQuery,
   type FamilyMemberDto,
   type GuardianLinkPersonSummaryDto,
   type LinkableUserDto,
@@ -32,10 +42,13 @@ import {
   type MyDependentDto,
   type MyDependentGuardianDto,
   type MyDependentsResponseDto,
+  type MyFamilyHubResponseDto,
   type MyFamilySummaryDto,
+  type MyFamilyWithRoleDto,
   type MyPersonProfileDto,
   type MyPersonResponseDto,
   type PaginatedResponse,
+  type PendingDependentLinkRequestsResponseDto,
   type PeopleOverviewCountsDto,
   type PersonDto,
   type PersonFamilyDetailResponseDto,
@@ -51,6 +64,7 @@ import {
   type UpdateFamilyInput,
   type UpdateFamilyMemberInput,
   type UpdateMyDependentInput,
+  type UpdateMyFamilyInput,
   type UpdateMyPersonProfileInput,
   type UpdatePersonBasicInput,
   type UpdatePersonGuardianInput,
@@ -76,6 +90,7 @@ import {
 import { PrismaService } from '../../common/database/prisma.service';
 import { AppException } from '../../common/errors/app.exception';
 import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import { PeopleFamilySelfService } from './people-family-self.service';
 
 type PersonWithRelations = Person & {
   user: User | null;
@@ -110,7 +125,14 @@ const FAMILY_ROLE_ORDER: Record<FamilyMemberRole, number> = {
 
 @Injectable()
 export class PeopleService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly familySelfService: PeopleFamilySelfService;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() familySelfService?: PeopleFamilySelfService,
+  ) {
+    this.familySelfService = familySelfService ?? new PeopleFamilySelfService(this.prisma);
+  }
 
   async list(churchId: string, query: ListPeopleQuery): Promise<PaginatedResponse<PersonDto>> {
     return this.listPeopleWithScope(churchId, query);
@@ -680,10 +702,41 @@ export class PeopleService {
         },
       });
 
+      const { familyId } = await this.familySelfService.ensureFamilyForPersonTx(
+        tx,
+        actor.churchId,
+        actorPerson,
+        PrismaFamilyMemberRole.RESPONSIBLE,
+      );
+
+      await tx.familyMember.createMany({
+        data: [
+          {
+            churchId: actor.churchId,
+            familyId,
+            personId: createdChild.id,
+            role: PrismaFamilyMemberRole.CHILD,
+          },
+        ],
+        skipDuplicates: true,
+      });
+
+      await this.familySelfService.syncFamilyGuardiansTx(tx, actor.churchId, familyId);
+
       return { child: createdChild, link: createdLink };
     });
 
-    return this.toMyDependentDto(link, child, []);
+    const coGuardians = await this.prisma.personGuardian.findMany({
+      where: {
+        churchId: actor.churchId,
+        dependentPersonId: child.id,
+        guardianPersonId: { not: actorPerson.id },
+      },
+      include: { guardianPerson: true },
+      orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
+    });
+
+    return this.toMyDependentDto(link, child, coGuardians);
   }
 
   async updateMyDependent(
@@ -774,6 +827,172 @@ export class PeopleService {
     });
 
     return this.toMyDependentDto(updatedLink, updatedChild, coGuardians);
+  }
+
+  // --- Self-service family hub, invitations & dependent link requests (BL-014) ---
+
+  async getMyFamilyHub(actor: AuthenticatedContext): Promise<MyFamilyHubResponseDto> {
+    const actorPerson = await this.findOrAutoLinkPersonForUser(
+      actor.churchId,
+      actor.userId,
+      actor.email,
+    );
+    return this.familySelfService.getMyFamilyHub(actor, actorPerson);
+  }
+
+  async createMyFamily(
+    actor: AuthenticatedContext,
+    input: CreateMyFamilyInput,
+  ): Promise<MyFamilyWithRoleDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.createMyFamily(actor, actorPerson, input);
+  }
+
+  async updateMyFamily(
+    actor: AuthenticatedContext,
+    input: UpdateMyFamilyInput,
+  ): Promise<MyFamilyWithRoleDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.updateMyFamily(actor, actorPerson, input);
+  }
+
+  async leaveMyFamily(actor: AuthenticatedContext): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.leaveMyFamily(actor, actorPerson);
+  }
+
+  async searchFamilyInviteCandidates(
+    actor: AuthenticatedContext,
+    query: FamilyInviteCandidatesQuery,
+  ): Promise<RelationshipCandidatesResponseDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.searchInviteCandidates(actor, actorPerson, query);
+  }
+
+  async createFamilyInvitation(
+    actor: AuthenticatedContext,
+    input: CreateFamilyInvitationInput,
+  ): Promise<FamilyInvitationDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.createInvitation(actor, actorPerson, input);
+  }
+
+  async previewFamilyInvitationByCode(
+    actor: AuthenticatedContext,
+    code: string,
+  ): Promise<FamilyInvitationCodePreviewDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.previewInvitationByCode(actor, actorPerson, code);
+  }
+
+  async acceptFamilyInvitationById(
+    actor: AuthenticatedContext,
+    invitationId: string,
+  ): Promise<AcceptFamilyInvitationResponseDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.acceptInvitationById(actor, actorPerson, invitationId);
+  }
+
+  async acceptFamilyInvitationByCode(
+    actor: AuthenticatedContext,
+    code: string,
+  ): Promise<AcceptFamilyInvitationResponseDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.acceptInvitationByCode(actor, actorPerson, code);
+  }
+
+  async declineFamilyInvitation(actor: AuthenticatedContext, invitationId: string): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.declineInvitation(actor, actorPerson, invitationId);
+  }
+
+  async cancelFamilyInvitation(actor: AuthenticatedContext, invitationId: string): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.cancelInvitation(actor, actorPerson, invitationId);
+  }
+
+  async revokeMyDependentExternalGuardian(
+    actor: AuthenticatedContext,
+    dependentId: string,
+    linkId: string,
+  ): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.revokeMyDependentExternalGuardian(
+      actor,
+      actorPerson,
+      dependentId,
+      linkId,
+    );
+  }
+
+  async createMyDependentLinkRequest(
+    actor: AuthenticatedContext,
+    input: CreateMyDependentLinkRequestInput,
+  ): Promise<CreateDependentLinkRequestResponseDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.createMyDependentLinkRequest(actor, actorPerson, input);
+  }
+
+  async approveMyDependentLinkRequest(
+    actor: AuthenticatedContext,
+    requestId: string,
+    input: ApproveMyDependentLinkRequestInput,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.approveMyDependentLinkRequest(
+      actor,
+      actorPerson,
+      requestId,
+      input,
+    );
+  }
+
+  async rejectMyDependentLinkRequest(
+    actor: AuthenticatedContext,
+    requestId: string,
+  ): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.rejectMyDependentLinkRequest(actor, actorPerson, requestId);
+  }
+
+  async cancelMyDependentLinkRequest(
+    actor: AuthenticatedContext,
+    requestId: string,
+  ): Promise<void> {
+    const actorPerson = await this.requireActiveActorPerson(actor);
+    return this.familySelfService.cancelMyDependentLinkRequest(actor, actorPerson, requestId);
+  }
+
+  // --- Staff dependent link request facade (ADMIN & Kids Leader) ---
+
+  async listPendingDependentLinkRequestsInChurch(
+    churchId: string,
+  ): Promise<PendingDependentLinkRequestsResponseDto> {
+    return this.familySelfService.listChurchPendingDependentLinkRequests(churchId);
+  }
+
+  async approveDependentLinkRequestInChurch(
+    churchId: string,
+    staffUserId: string,
+    requestId: string,
+  ): Promise<ApproveDependentLinkRequestResponseDto> {
+    return this.familySelfService.approveDependentLinkRequestByStaff(
+      churchId,
+      staffUserId,
+      requestId,
+    );
+  }
+
+  async rejectDependentLinkRequestInChurch(
+    churchId: string,
+    staffUserId: string,
+    requestId: string,
+  ): Promise<void> {
+    return this.familySelfService.rejectDependentLinkRequestByStaff(
+      churchId,
+      staffUserId,
+      requestId,
+    );
   }
 
   // --- Leadership guardian management (/:id/guardians) ---
