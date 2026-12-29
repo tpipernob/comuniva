@@ -1,4 +1,5 @@
 import type {
+  BatchCreateKidsCheckinInput,
   ChangeCheckinRoomInput,
   CheckoutKidsCheckinInput,
   CloseKidsSessionInput,
@@ -28,6 +29,7 @@ import { KIDS_ACCESS_QUERY_KEY, useKidsAccessQuery } from './kids-access-hook';
 import {
   addKidsTeamMember,
   approveKidsDependentLinkRequest,
+  batchCreateKidsCheckins,
   cancelKidsAlert,
   cancelKidsCheckin,
   cancelKidsSessionOpening,
@@ -452,6 +454,24 @@ export function useCreateKidsCheckinMutation() {
         qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
         qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
         qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
+    },
+  });
+}
+
+export function useBatchCreateKidsCheckinsMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, input }: { sessionId: string; input: BatchCreateKidsCheckinInput }) =>
+      batchCreateKidsCheckins(apiClient, sessionId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.childrenPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.myChildrenCheckins() }),
         qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
       ]);
     },

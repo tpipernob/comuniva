@@ -56,6 +56,10 @@ describe('KidsCheckinController', () => {
       closeSession: jest.fn().mockResolvedValue({}),
       cancelSessionOpening: jest.fn().mockResolvedValue(undefined),
       createCheckin: jest.fn().mockResolvedValue({}),
+      batchCreateCheckins: jest.fn().mockResolvedValue({
+        created: [],
+        skippedAlreadyCheckedInIds: [],
+      }),
       quickVisitorCheckin: jest.fn().mockResolvedValue({}),
       changeCheckinRoom: jest.fn().mockResolvedValue({}),
       updateVisitorCheckin: jest.fn().mockResolvedValue({}),
@@ -106,6 +110,10 @@ describe('KidsCheckinController', () => {
     await controller.closeSession(ACTOR, ID_1, { forceCloseWithActiveCheckins: true });
     await controller.cancelSessionOpening(ACTOR, ID_1);
     await controller.createCheckin(ACTOR, ID_1, { childPersonId: ID_1, roomId: ID_2 });
+    await controller.batchCreateCheckins(ACTOR, ID_1, {
+      roomId: ID_2,
+      childPersonIds: [ID_1],
+    });
     await controller.quickVisitorCheckin(ACTOR, ID_1, {
       childFullName: 'Sofia',
       childApproximateAgeYears: 4,

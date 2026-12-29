@@ -1,5 +1,6 @@
 import {
   ApproveDependentLinkRequestResponseDtoSchema,
+  BatchCreateKidsCheckinResponseSchema,
   KidsActorAccessDtoSchema,
   KidsAlertDtoSchema,
   KidsAlertsResponseSchema,
@@ -24,6 +25,8 @@ import {
   PersonGuardianDtoSchema,
   SeedKidsRoomsResponseSchema,
   type ApproveDependentLinkRequestResponseDto,
+  type BatchCreateKidsCheckinInput,
+  type BatchCreateKidsCheckinResponseDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
   type CloseKidsSessionInput,
@@ -287,6 +290,18 @@ export function createKidsCheckin(
   input: CreateKidsCheckinInput,
 ): Promise<KidsCheckinDto> {
   return api.post(`/kids/sessions/${sessionId}/checkins`, input, KidsCheckinDtoSchema);
+}
+
+export function batchCreateKidsCheckins(
+  api: ApiClient,
+  sessionId: string,
+  input: BatchCreateKidsCheckinInput,
+): Promise<BatchCreateKidsCheckinResponseDto> {
+  return api.post(
+    `/kids/sessions/${sessionId}/checkins/batch`,
+    input,
+    BatchCreateKidsCheckinResponseSchema,
+  );
 }
 
 export function quickVisitorKidsCheckin(

@@ -1,4 +1,4 @@
-import { ChurchRole, KidsTeamRole, type KidsRoomDto } from '@comuniva/shared';
+import { ChurchRole, KidsRoomCheckinMode, KidsTeamRole, type KidsRoomDto } from '@comuniva/shared';
 import { Calendar, Plus, Search, Sparkles, UserPlus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
@@ -12,7 +12,11 @@ import { PageHeader } from '@/components/ui/page-header';
 import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
 import { useKidsAccessQuery } from './kids-access-hook';
-import { KIDS_TEAM_ROLE_LABELS, getKidsErrorMessage } from './kids-helpers';
+import {
+  KIDS_ROOM_CHECKIN_MODE_LABELS,
+  KIDS_TEAM_ROLE_LABELS,
+  getKidsErrorMessage,
+} from './kids-helpers';
 import {
   useAddKidsTeamMemberMutation,
   useKidsRoomsQuery,
@@ -429,10 +433,19 @@ export function KidsTeamPage() {
                   className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
                 >
                   <div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <p className="text-sm font-medium text-ink">{room.name}</p>
                       <Badge variant={room.isActive ? 'primary' : 'warning'}>
                         {room.isActive ? 'Ativa' : 'Inativa'}
+                      </Badge>
+                      <Badge
+                        variant={
+                          room.checkinMode === KidsRoomCheckinMode.ATTENDANCE
+                            ? 'secondary'
+                            : 'outline'
+                        }
+                      >
+                        {KIDS_ROOM_CHECKIN_MODE_LABELS[room.checkinMode]}
                       </Badge>
                     </div>
                     <p className="text-xs text-muted">

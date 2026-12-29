@@ -110,18 +110,24 @@ export function ParentKidsView() {
                       </Badge>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-3">
+                    <div
+                      className={checkin.pickupCode ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-1'}
+                    >
                       <div className="flex flex-col justify-center rounded-lg border border-border bg-surface-muted/60 px-3.5 py-2.5">
                         <span className="text-xs font-medium text-muted">Sala</span>
                         <span className="text-base font-semibold text-ink">{checkin.roomName}</span>
                       </div>
 
-                      <div className="flex flex-col justify-center rounded-lg bg-primary-soft px-3.5 py-2.5">
-                        <span className="text-xs font-medium text-primary">Código de retirada</span>
-                        <span className="text-2xl font-bold leading-tight tabular-nums text-primary">
-                          #{checkin.pickupCode}
-                        </span>
-                      </div>
+                      {checkin.pickupCode ? (
+                        <div className="flex flex-col justify-center rounded-lg bg-primary-soft px-3.5 py-2.5">
+                          <span className="text-xs font-medium text-primary">
+                            Código de retirada
+                          </span>
+                          <span className="text-2xl font-bold leading-tight tabular-nums text-primary">
+                            #{checkin.pickupCode}
+                          </span>
+                        </div>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-col gap-1.5 text-xs text-muted">
@@ -156,11 +162,13 @@ export function ParentKidsView() {
                       </div>
                     ) : null}
 
-                    <p className="border-t border-border pt-2.5 text-xs text-muted">
-                      Apresente o código{' '}
-                      <strong className="font-semibold text-ink">#{checkin.pickupCode}</strong> na
-                      sala ao retirar a criança.
-                    </p>
+                    {checkin.pickupCode ? (
+                      <p className="border-t border-border pt-2.5 text-xs text-muted">
+                        Apresente o código{' '}
+                        <strong className="font-semibold text-ink">#{checkin.pickupCode}</strong> na
+                        sala ao retirar a criança.
+                      </p>
+                    ) : null}
                   </CardContent>
                 </Card>
               );
@@ -195,7 +203,8 @@ export function ParentKidsView() {
                       <Badge variant="secondary">Retirada</Badge>
                     </div>
                     <p className="text-xs text-muted">
-                      {checkout.roomName} · Código #{checkout.pickupCode}
+                      {checkout.roomName}
+                      {checkout.pickupCode ? ` · Código #${checkout.pickupCode}` : ''}
                       {checkout.checkedOutAt
                         ? ` · Retirada às ${formatKidsTime(checkout.checkedOutAt)}`
                         : ''}

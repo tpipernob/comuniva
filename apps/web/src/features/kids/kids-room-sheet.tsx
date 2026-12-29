@@ -1,4 +1,9 @@
-import { CreateKidsRoomSchema, UpdateKidsRoomSchema, type KidsRoomDto } from '@comuniva/shared';
+import {
+  CreateKidsRoomSchema,
+  KidsRoomCheckinMode,
+  UpdateKidsRoomSchema,
+  type KidsRoomDto,
+} from '@comuniva/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -25,6 +30,9 @@ function InnerRoomForm({ room, onClose, onSaved }: Omit<KidsRoomSheetProps, 'isO
   const [displayOrder, setDisplayOrder] = useState(String(room?.displayOrder ?? 10));
   const [capacity, setCapacity] = useState(room?.capacity ? String(room.capacity) : '');
   const [notes, setNotes] = useState(room?.notes ?? '');
+  const [checkinMode, setCheckinMode] = useState<KidsRoomCheckinMode>(
+    room?.checkinMode ?? KidsRoomCheckinMode.PICKUP_CODE,
+  );
   const [isActive, setIsActive] = useState(room?.isActive ?? true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
@@ -41,6 +49,7 @@ function InnerRoomForm({ room, onClose, onSaved }: Omit<KidsRoomSheetProps, 'isO
       displayOrder: Number(displayOrder),
       capacity: capacity.trim() ? Number(capacity) : null,
       notes,
+      checkinMode,
     };
 
     if (!isEditing) {
@@ -170,6 +179,44 @@ function InnerRoomForm({ room, onClose, onSaved }: Omit<KidsRoomSheetProps, 'isO
           disabled={isSubmitting}
         />
       </div>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-sm font-medium text-ink">Modo de check-in</legend>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border p-3 text-sm text-ink">
+          <input
+            type="radio"
+            name="room-checkin-mode"
+            value={KidsRoomCheckinMode.PICKUP_CODE}
+            checked={checkinMode === KidsRoomCheckinMode.PICKUP_CODE}
+            onChange={() => setCheckinMode(KidsRoomCheckinMode.PICKUP_CODE)}
+            disabled={isSubmitting}
+            className="mt-0.5 h-4 w-4 accent-primary"
+          />
+          <span className="flex flex-col">
+            <strong className="font-medium">Com código de retirada</strong>
+            <span className="text-xs text-muted">
+              Entrega pelos pais, código #XX e retirada obrigatória (ideal para menores).
+            </span>
+          </span>
+        </label>
+        <label className="flex cursor-pointer items-start gap-2.5 rounded-md border border-border p-3 text-sm text-ink">
+          <input
+            type="radio"
+            name="room-checkin-mode"
+            value={KidsRoomCheckinMode.ATTENDANCE}
+            checked={checkinMode === KidsRoomCheckinMode.ATTENDANCE}
+            onChange={() => setCheckinMode(KidsRoomCheckinMode.ATTENDANCE)}
+            disabled={isSubmitting}
+            className="mt-0.5 h-4 w-4 accent-primary"
+          />
+          <span className="flex flex-col">
+            <strong className="font-medium">Chamada (em lote)</strong>
+            <span className="text-xs text-muted">
+              Entrada em grupo sem código e sem retirada obrigatória (ideal para maiores).
+            </span>
+          </span>
+        </label>
+      </fieldset>
 
       {isEditing ? (
         <label className="flex cursor-pointer items-center gap-2 text-sm text-ink">

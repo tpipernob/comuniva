@@ -30,6 +30,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-013](#bl-013--sugerir-sala-automaticamente-pela-idade-e-confirmar-divergências-de-faixa-etária-no-check-in) | 2026-12-28 | `kids-checkin`       | Melhoria            | Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in | A definir  | Concluído |
 | [BL-014](#bl-014--autogestão-de-família-convites-de-cônjugeresponsável-e-solicitação-de-vínculo-de-filhos)      | 2026-12-28 | `people` / `kids`    | Melhoria            | Autogestão de família, convites de cônjuge/responsável e solicitação de vínculo de filhos    | Alta       | Concluído |
 | [BL-015](#bl-015--filtrar-e-buscar-pessoas-por-vaga-com-opção-de-exceção-e-troca-direta-na-edição-da-escala)    | 2026-12-29 | `worship-scheduling` | Melhoria            | Filtrar e buscar pessoas por vaga com opção de exceção e troca direta na edição da escala    | A definir  | Concluído |
+| [BL-016](#bl-016--permitir-fazer-check-in-de-várias-crianças-ao-mesmo-tempo)                                    | 2026-12-29 | `kids-checkin`       | Melhoria            | Permitir fazer check-in de várias crianças ao mesmo tempo                                    | A definir  | Concluído |
 
 ---
 
@@ -192,3 +193,20 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** A definir
 - **Status:** Concluído
 - **Descrição:** Facilitar a seleção e substituição de pessoas na edição manual da escala do Ministério de Louvor. Substituído o `<select>` nativo por um combobox com busca (sem diferenciar caixa/acentos, pesquisando por nome exibido e nome completo), ordenação alfabética consistente (`pt-BR`) por `displayName ?? fullName` em toda a tela de escalas (corrigindo a ordem anterior baseada em `fullName`), agrupamento em **Titulares** (`PRIMARY`) e **Reservas** (`SECONDARY`) filtrados pela vaga (e por gênero vocal ao clicar em chips de vaga de Vocal com gênero, com botão **"Ver todos os gêneros"**), botão fixo **"Mostrar outras pessoas (exceção)"** preservando o termo buscado, sinais compactos por pessoa (carga mensal, função já ocupada no culto, alertas não-bloqueantes de indisponibilidade/limite e bloqueio de duplicata como `Já nesta função`/`Atual`) e ação direta **"Trocar"** em cada pessoa já escalada via endpoint atômico `PATCH /api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments/:assignmentId`.
+
+### BL-016 — Permitir fazer check-in de várias crianças ao mesmo tempo
+
+- **Data:** 2026-12-29
+- **Solicitante:** A informar
+- **Módulo:** `kids-checkin`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Permitir selecionar e realizar o check-in de várias crianças ao mesmo tempo (em lote) no Ministério Infantil. O fluxo individual atual — baseado na entrega da criança pelos pais na recepção e emissão de código de retirada — atende bem às crianças menores, mas não se encaixa tão bem na realidade das crianças maiores, que muitas vezes chegam direto à sala e podem ser registradas em grupo de forma mais ágil.
+- **Escopo definido (triagem):**
+  - **Modo configurável por sala (`checkinMode`):** `PICKUP_CODE` (**Com código de retirada**, padrão das salas existentes) vs. `ATTENDANCE` (**Chamada — presença em lote**, padrão do preset `Juniores 9–11`, tudo editável por sala). Check-in em lote fica restrito às salas `ATTENDANCE`.
+  - **Entrada em lote ("Fazer chamada"):** botão dedicado em **Culto & Salas** ao filtrar uma sala `ATTENDANCE` e aba **"Chamada (em lote)"** em `+ Novo Check-in`, já filtrada pelas crianças da sala (`defaultRoomId`/faixa etária) com busca, checkboxes, **Selecionar todos / Limpar**, **"Mostrar outras crianças"**, confirmação única de divergência etária (`BL-013`) e **"Confirmar presença (N)"** (sem código `#XX` e sem recibo).
+  - **Visitante expresso em modo `ATTENDANCE`:** nome e telefone do responsável opcionais (mantidos para preenchimento quando houver) e sem tela de recibo; em salas `PICKUP_CODE`, responsável continua obrigatório.
+  - **Saída rápida, troca de sala e encerramento:** card `ATTENDANCE` sem `#XX` e com botão **"Registrar saída"** em 1 clique (opcional). Check-ins `ATTENDANCE` não travam o encerramento automático (`isAwaitingCheckoutClose`) nem manual (`SESSION_HAS_ACTIVE_CHECKINS`), contando apenas `pendingPickupCheckinsCount`, mas permanecem contabilizados no Histórico. Mover de `ATTENDANCE` → `PICKUP_CODE` gera `#XX` na hora e exibe para envio aos pais; mover de `PICKUP_CODE` → `ATTENDANCE` preserva o código histórico.
+  - **Telão e visão dos pais:** alertas para check-ins sem código (`pickupCode: null`, compatível com `holyrics-bridge`) usam o **primeiro nome da criança** mesmo em `CODE_ONLY`, sem sobrenome nem motivo interno. Em **Meus filhos**, o card exibe a sala e cuidados sem caixa de código de retirada.
+  - **Endpoint atômico:** `POST /api/v1/kids/sessions/:sessionId/checkins/batch` (sem incrementar `nextPickupNumber` e ignorando duplicatas já presentes). Ver [spec/SPEC-kids-batch-checkin.md](../spec/SPEC-kids-batch-checkin.md).

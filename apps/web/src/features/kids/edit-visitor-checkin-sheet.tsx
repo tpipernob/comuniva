@@ -157,7 +157,9 @@ function InnerEditVisitorCheckin({
       {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
       <div className="rounded-md border border-border bg-surface-muted/40 p-3">
-        <p className="text-sm font-semibold text-ink">#{checkin.pickupCode} · Visitante</p>
+        <p className="text-sm font-semibold text-ink">
+          {checkin.pickupCode ? `#${checkin.pickupCode} · Visitante` : 'Visitante'}
+        </p>
         <p className="text-xs text-muted">
           Corrija os dados cadastrados rapidamente durante o culto.
         </p>

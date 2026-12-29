@@ -12,6 +12,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
@@ -31,6 +32,8 @@ import {
   suggestKidsRoomForAge,
   zonedLocalToUtc,
   type ApproveDependentLinkRequestResponseDto,
+  type BatchCreateKidsCheckinInput,
+  type BatchCreateKidsCheckinResponseDto,
   type BridgePendingAlertDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
@@ -93,6 +96,7 @@ import {
   KidsAlertReason as PrismaKidsAlertReason,
   KidsAlertStatus as PrismaKidsAlertStatus,
   KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsRoomCheckinMode as PrismaKidsRoomCheckinMode,
   KidsSessionCloseReason as PrismaKidsSessionCloseReason,
   KidsSessionStatus as PrismaKidsSessionStatus,
   KidsTeamRole as PrismaKidsTeamRole,
@@ -325,6 +329,7 @@ export class KidsCheckinService {
         childDisplayName: link.dependent.displayName,
         roomId: checkin.roomId,
         roomName: checkin.room.name,
+        checkinMode: KidsRoomCheckinMode[checkin.checkinMode],
         pickupNumber: checkin.pickupNumber,
         pickupCode: checkin.pickupCode,
         status: KidsCheckinStatus[checkin.status],
@@ -792,6 +797,7 @@ export class KidsCheckinService {
         minAgeYears: preset.minAgeYears,
         maxAgeYears: preset.maxAgeYears,
         displayOrder: preset.displayOrder,
+        checkinMode: PrismaKidsRoomCheckinMode[preset.checkinMode],
         isActive: true,
       }),
     );
@@ -839,6 +845,9 @@ export class KidsCheckinService {
           displayOrder: input.displayOrder ?? 0,
           capacity: input.capacity ?? null,
           notes: input.notes ?? null,
+          checkinMode: input.checkinMode
+            ? PrismaKidsRoomCheckinMode[input.checkinMode]
+            : PrismaKidsRoomCheckinMode.PICKUP_CODE,
           isActive: true,
         },
       });
@@ -898,6 +907,9 @@ export class KidsCheckinService {
           ...(input.displayOrder !== undefined ? { displayOrder: input.displayOrder } : {}),
           ...(input.capacity !== undefined ? { capacity: input.capacity } : {}),
           ...(input.notes !== undefined ? { notes: input.notes } : {}),
+          ...(input.checkinMode !== undefined
+            ? { checkinMode: PrismaKidsRoomCheckinMode[input.checkinMode] }
+            : {}),
           ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
         },
       });
@@ -1462,7 +1474,13 @@ export class KidsCheckinService {
     const [checkins, rooms, activeAlerts, linkedSchedules] = await Promise.all([
       this.prisma.kidsCheckin.findMany({
         where: { churchId: actor.churchId, sessionId: { in: sessionIds } },
-        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+        select: {
+          sessionId: true,
+          roomId: true,
+          status: true,
+          childPersonId: true,
+          checkinMode: true,
+        },
       }),
       this.prisma.kidsRoom.findMany({
         where: { churchId: actor.churchId },
@@ -1626,7 +1644,7 @@ export class KidsCheckinService {
           }),
       this.prisma.kidsCheckin.findMany({
         where: { churchId, sessionId },
-        orderBy: [{ pickupNumber: 'asc' }],
+        orderBy: [{ pickupNumber: 'asc' }, { checkedInAt: 'asc' }],
       }),
       this.prisma.kidsParentAlert.findMany({
         where: {
@@ -1732,20 +1750,21 @@ export class KidsCheckinService {
       );
     }
 
-    const activeCount = await this.prisma.kidsCheckin.count({
+    const pendingPickupCount = await this.prisma.kidsCheckin.count({
       where: {
         churchId: actor.churchId,
         sessionId,
         status: PrismaKidsCheckinStatus.CHECKED_IN,
+        checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
       },
     });
 
-    if (activeCount > 0 && input.forceCloseWithActiveCheckins !== true) {
+    if (pendingPickupCount > 0 && input.forceCloseWithActiveCheckins !== true) {
       throw new AppException(
         ErrorCode.CONFLICT,
-        `Ainda há ${activeCount} criança(s) sem retirada registrada neste culto. Confirme para encerrar mesmo assim.`,
+        `Ainda há ${pendingPickupCount} criança(s) sem retirada registrada neste culto. Confirme para encerrar mesmo assim.`,
         HttpStatus.CONFLICT,
-        { reason: 'SESSION_HAS_ACTIVE_CHECKINS', activeCount },
+        { reason: 'SESSION_HAS_ACTIVE_CHECKINS', activeCount: pendingPickupCount },
       );
     }
 
@@ -1878,6 +1897,7 @@ export class KidsCheckinService {
     }
 
     const created = await this.createCheckinAtomic(actor, session.id, room.id, child.id, {
+      checkinMode: room.checkinMode,
       droppedOffByPersonId: input.droppedOffByPersonId ?? null,
       droppedOffByName: input.droppedOffByName ?? null,
       checkinNotes: input.checkinNotes ?? null,
@@ -1903,6 +1923,131 @@ export class KidsCheckinService {
     });
   }
 
+  async batchCreateCheckins(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    input: BatchCreateKidsCheckinInput,
+  ): Promise<BatchCreateKidsCheckinResponseDto> {
+    await this.requireOperateKids(actor);
+
+    const [session, room, children] = await Promise.all([
+      this.requireOpenSession(actor.churchId, sessionId),
+      this.requireActiveRoom(actor.churchId, input.roomId),
+      this.peopleService.findSummariesByIdsInChurch(actor.churchId, input.childPersonIds),
+    ]);
+
+    if (room.checkinMode !== PrismaKidsRoomCheckinMode.ATTENDANCE) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'Check-in em lote está disponível apenas para salas em modo Chamada.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
+    const activeChildById = new Map(children.filter((c) => c.isActive).map((c) => [c.id, c]));
+    const missingChildId = input.childPersonIds.find((id) => !activeChildById.has(id));
+    if (missingChildId) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Uma ou mais crianças selecionadas não foram encontradas ou estão inativas.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    let createdCheckins: KidsCheckin[] = [];
+    let skippedAlreadyCheckedInIds: string[] = [];
+
+    try {
+      const txResult = await this.prisma.$transaction(async (tx) => {
+        const existingActive = await tx.kidsCheckin.findMany({
+          where: {
+            churchId: actor.churchId,
+            sessionId: session.id,
+            childPersonId: { in: input.childPersonIds },
+            status: PrismaKidsCheckinStatus.CHECKED_IN,
+          },
+          select: { childPersonId: true },
+        });
+
+        const existingSet = new Set(existingActive.map((item) => item.childPersonId));
+        const toCreateIds = input.childPersonIds.filter((id) => !existingSet.has(id));
+        const skippedIds = input.childPersonIds.filter((id) => existingSet.has(id));
+
+        if (toCreateIds.length === 0) {
+          throw new AppException(
+            ErrorCode.CONFLICT,
+            'Todas as crianças selecionadas já estão presentes neste culto.',
+            HttpStatus.CONFLICT,
+          );
+        }
+
+        const created: KidsCheckin[] = [];
+        for (const childPersonId of toCreateIds) {
+          const record = await tx.kidsCheckin.create({
+            data: {
+              churchId: actor.churchId,
+              sessionId: session.id,
+              childPersonId,
+              roomId: room.id,
+              checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+              pickupNumber: null,
+              pickupCode: null,
+              status: PrismaKidsCheckinStatus.CHECKED_IN,
+              droppedOffByPersonId: null,
+              droppedOffByName: null,
+              checkedInByUserId: actor.userId,
+              checkinNotes: input.checkinNotes ?? null,
+            },
+          });
+          created.push(record);
+        }
+
+        return { created, skippedIds };
+      });
+      createdCheckins = txResult.created;
+      skippedAlreadyCheckedInIds = txResult.skippedIds;
+    } catch (error) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new AppException(
+          ErrorCode.CONFLICT,
+          'Uma ou mais crianças selecionadas acabaram de ser registradas por outro voluntário. Tente novamente.',
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw error;
+    }
+
+    const createdChildIds = createdCheckins.map((c) => c.childPersonId);
+    const [profiles, guardianLinks] = await Promise.all([
+      this.prisma.kidsChildProfile.findMany({
+        where: {
+          churchId: actor.churchId,
+          childPersonId: { in: createdChildIds },
+        },
+      }),
+      this.peopleService.listGuardiansForDependentsInChurch(actor.churchId, createdChildIds),
+    ]);
+
+    const profileByChildId = new Map(profiles.map((p) => [p.childPersonId, p]));
+    const guardiansByChildId = this.groupGuardianRefsByChild(guardianLinks);
+    const referenceDate = this.formatUtcDateToIso(session.sessionDate);
+
+    return {
+      created: createdCheckins.map((checkin) =>
+        this.toCheckinDto({
+          checkin,
+          child: activeChildById.get(checkin.childPersonId)!,
+          roomName: room.name,
+          profile: profileByChildId.get(checkin.childPersonId) ?? null,
+          guardians: guardiansByChildId.get(checkin.childPersonId) ?? [],
+          referenceDate,
+          activeAlert: null,
+        }),
+      ),
+      skippedAlreadyCheckedInIds,
+    };
+  }
+
   async quickVisitorCheckin(
     actor: AuthenticatedContext,
     sessionId: string,
@@ -1915,6 +2060,15 @@ export class KidsCheckinService {
       this.requireActiveRoom(actor.churchId, input.roomId),
     ]);
 
+    const hasGuardian = Boolean(input.guardianFullName && input.guardianFullName.trim().length > 0);
+    if (room.checkinMode === PrismaKidsRoomCheckinMode.PICKUP_CODE && !hasGuardian) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'O nome do responsável é obrigatório para salas com código de retirada.',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
     const sessionDateIso = this.formatUtcDateToIso(session.sessionDate);
     const derivedBirthDate =
       input.childBirthDate ??
@@ -1924,29 +2078,44 @@ export class KidsCheckinService {
 
     const affiliation = input.affiliation ?? PersonAffiliation.VISITOR;
 
-    const [child, guardian] = await Promise.all([
-      this.peopleService.createPersonForModule(actor.churchId, {
-        fullName: input.childFullName,
-        displayName: input.childDisplayName ?? null,
-        birthDate: derivedBirthDate,
-        gender: input.childGender ?? null,
-        affiliation,
-        userId: null,
-      }),
-      this.peopleService.createPersonForModule(actor.churchId, {
-        fullName: input.guardianFullName,
+    const child = await this.peopleService.createPersonForModule(actor.churchId, {
+      fullName: input.childFullName,
+      displayName: input.childDisplayName ?? null,
+      birthDate: derivedBirthDate,
+      gender: input.childGender ?? null,
+      affiliation,
+      userId: null,
+    });
+
+    let guardian: PersonSummary | null = null;
+    const guardians: KidsChildGuardianRefDto[] = [];
+    if (hasGuardian) {
+      guardian = await this.peopleService.createPersonForModule(actor.churchId, {
+        fullName: input.guardianFullName!.trim(),
         phone: input.guardianPhone ?? null,
         affiliation,
         userId: null,
-      }),
-    ]);
+      });
 
-    const guardianLink = await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
-      guardianPersonId: guardian.id,
-      relationship: input.guardianRelationship ?? GuardianRelationship.PARENT,
-      isPrimary: true,
-      canPickup: true,
-    });
+      const guardianLink = await this.peopleService.linkGuardianInChurch(actor.churchId, child.id, {
+        guardianPersonId: guardian.id,
+        relationship: input.guardianRelationship ?? GuardianRelationship.PARENT,
+        isPrimary: true,
+        canPickup: true,
+      });
+
+      guardians.push({
+        linkId: guardianLink.id,
+        guardianPersonId: guardian.id,
+        fullName: guardian.fullName,
+        displayName: guardian.displayName,
+        phone: guardian.phone,
+        relationship:
+          guardianLink.relationship ?? input.guardianRelationship ?? GuardianRelationship.PARENT,
+        isPrimary: guardianLink.isPrimary ?? true,
+        canPickup: guardianLink.canPickup ?? true,
+      });
+    }
 
     const hasCare = Boolean(input.allergies || input.medicalNotes || input.specialNeeds);
     const profile = hasCare
@@ -1962,29 +2131,18 @@ export class KidsCheckinService {
       : null;
 
     const created = await this.createCheckinAtomic(actor, session.id, room.id, child.id, {
-      droppedOffByPersonId: guardian.id,
-      droppedOffByName: guardian.fullName,
+      checkinMode: room.checkinMode,
+      droppedOffByPersonId: guardian?.id ?? null,
+      droppedOffByName: guardian?.fullName ?? null,
       checkinNotes: input.checkinNotes ?? null,
     });
-
-    const guardianRef: KidsChildGuardianRefDto = {
-      linkId: guardianLink.id,
-      guardianPersonId: guardian.id,
-      fullName: guardian.fullName,
-      displayName: guardian.displayName,
-      phone: guardian.phone,
-      relationship:
-        guardianLink.relationship ?? input.guardianRelationship ?? GuardianRelationship.PARENT,
-      isPrimary: guardianLink.isPrimary ?? true,
-      canPickup: guardianLink.canPickup ?? true,
-    };
 
     return this.toCheckinDto({
       checkin: created,
       child,
       roomName: room.name,
       profile,
-      guardians: [guardianRef],
+      guardians,
       referenceDate: sessionDateIso,
       activeAlert: null,
     });
@@ -2000,10 +2158,32 @@ export class KidsCheckinService {
     const existing = await this.requireActiveCheckin(actor.churchId, checkinId);
     const room = await this.requireActiveRoom(actor.churchId, input.roomId);
 
-    const updated = await this.prisma.kidsCheckin.update({
-      where: { id: existing.id },
-      data: { roomId: room.id },
-    });
+    const updated =
+      room.checkinMode === PrismaKidsRoomCheckinMode.PICKUP_CODE && existing.pickupNumber === null
+        ? await this.prisma.$transaction(async (tx) => {
+            const updatedSession = await tx.kidsCheckinSession.update({
+              where: { id: existing.sessionId },
+              data: { nextPickupNumber: { increment: 1 } },
+              select: { nextPickupNumber: true },
+            });
+            const pickupNumber = updatedSession.nextPickupNumber - 1;
+            return tx.kidsCheckin.update({
+              where: { id: existing.id },
+              data: {
+                roomId: room.id,
+                checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+                pickupNumber,
+                pickupCode: formatPickupCode(pickupNumber),
+              },
+            });
+          })
+        : await this.prisma.kidsCheckin.update({
+            where: { id: existing.id },
+            data: {
+              roomId: room.id,
+              checkinMode: room.checkinMode,
+            },
+          });
 
     return this.hydrateCheckinDto(actor.churchId, updated);
   }
@@ -2299,9 +2479,12 @@ export class KidsCheckinService {
     });
 
     if (recentBlocking) {
+      const targetLabel = checkin.pickupCode
+        ? `o código #${checkin.pickupCode}`
+        : child.displayName || child.fullName;
       throw new AppException(
         ErrorCode.CONFLICT,
-        `Já existe um aviso recente para o código #${checkin.pickupCode}. Aguarde ${KIDS_ALERT_COOLDOWN_SECONDS}s antes de disparar novamente.`,
+        `Já existe um aviso recente para ${targetLabel}. Aguarde ${KIDS_ALERT_COOLDOWN_SECONDS}s antes de disparar novamente.`,
         HttpStatus.CONFLICT,
         { reason: 'ALERT_COOLDOWN_ACTIVE' },
       );
@@ -2644,6 +2827,7 @@ export class KidsCheckinService {
     roomId: string,
     childPersonId: string,
     meta: {
+      checkinMode: PrismaKidsRoomCheckinMode;
       droppedOffByPersonId: string | null;
       droppedOffByName: string | null;
       checkinNotes: string | null;
@@ -2668,21 +2852,27 @@ export class KidsCheckinService {
           );
         }
 
-        const updatedSession = await tx.kidsCheckinSession.update({
-          where: { id: sessionId },
-          data: { nextPickupNumber: { increment: 1 } },
-          select: { nextPickupNumber: true },
-        });
+        let pickupNumber: number | null = null;
+        let pickupCode: string | null = null;
+        if (meta.checkinMode === PrismaKidsRoomCheckinMode.PICKUP_CODE) {
+          const updatedSession = await tx.kidsCheckinSession.update({
+            where: { id: sessionId },
+            data: { nextPickupNumber: { increment: 1 } },
+            select: { nextPickupNumber: true },
+          });
+          pickupNumber = updatedSession.nextPickupNumber - 1;
+          pickupCode = formatPickupCode(pickupNumber);
+        }
 
-        const pickupNumber = updatedSession.nextPickupNumber - 1;
         return tx.kidsCheckin.create({
           data: {
             churchId: actor.churchId,
             sessionId,
             childPersonId,
             roomId,
+            checkinMode: meta.checkinMode,
             pickupNumber,
-            pickupCode: formatPickupCode(pickupNumber),
+            pickupCode,
             status: PrismaKidsCheckinStatus.CHECKED_IN,
             droppedOffByPersonId: meta.droppedOffByPersonId,
             droppedOffByName: meta.droppedOffByName,
@@ -2808,12 +2998,13 @@ export class KidsCheckinService {
     ]);
 
     for (const session of overdueOpenSessions) {
-      const [activeCount, validCount] = await Promise.all([
+      const [pendingPickupCount, validCount] = await Promise.all([
         this.prisma.kidsCheckin.count({
           where: {
             churchId,
             sessionId: session.id,
             status: PrismaKidsCheckinStatus.CHECKED_IN,
+            checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
           },
         }),
         this.prisma.kidsCheckin.count({
@@ -2827,7 +3018,7 @@ export class KidsCheckinService {
         }),
       ]);
 
-      if (activeCount === 0) {
+      if (pendingPickupCount === 0) {
         await this.prisma.$transaction(async (tx) => {
           await tx.kidsCheckinSession.update({
             where: { id: session.id },
@@ -2968,14 +3159,15 @@ export class KidsCheckinService {
       return;
     }
 
-    const remainingActive = await tx.kidsCheckin.count({
+    const remainingPendingPickup = await tx.kidsCheckin.count({
       where: {
         churchId,
         sessionId,
         status: PrismaKidsCheckinStatus.CHECKED_IN,
+        checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
       },
     });
-    if (remainingActive > 0) {
+    if (remainingPendingPickup > 0) {
       return;
     }
 
@@ -3090,7 +3282,13 @@ export class KidsCheckinService {
     const [checkins, rooms, pendingAlertsCount, churchTimezone, schedule] = await Promise.all([
       this.prisma.kidsCheckin.findMany({
         where: { churchId, sessionId: session.id },
-        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+        select: {
+          sessionId: true,
+          roomId: true,
+          status: true,
+          childPersonId: true,
+          checkinMode: true,
+        },
       }),
       this.prisma.kidsRoom.findMany({ where: { churchId } }),
       this.prisma.kidsParentAlert.count({
@@ -3144,7 +3342,12 @@ export class KidsCheckinService {
 
   private buildSessionSummary(
     session: KidsCheckinSession,
-    checkins: Array<{ roomId: string; status: PrismaKidsCheckinStatus; childPersonId: string }>,
+    checkins: Array<{
+      roomId: string;
+      status: PrismaKidsCheckinStatus;
+      childPersonId: string;
+      checkinMode?: PrismaKidsRoomCheckinMode;
+    }>,
     summaryById: Map<string, PersonSummary>,
     roomById: Map<string, KidsRoom>,
     pendingAlertsCount: number,
@@ -3152,8 +3355,14 @@ export class KidsCheckinService {
     cancelContext?: { schedule?: KidsServiceSchedule | null; churchTimezone?: string },
   ): KidsSessionSummaryDto {
     const nonCancelled = checkins.filter((c) => c.status !== PrismaKidsCheckinStatus.CANCELLED);
-    const activeCheckinsCount = nonCancelled.filter(
+    const activeCheckins = nonCancelled.filter(
       (c) => c.status === PrismaKidsCheckinStatus.CHECKED_IN,
+    );
+    const activeCheckinsCount = activeCheckins.length;
+    const pendingPickupCheckinsCount = activeCheckins.filter(
+      (c) =>
+        (c.checkinMode ?? PrismaKidsRoomCheckinMode.PICKUP_CODE) ===
+        PrismaKidsRoomCheckinMode.PICKUP_CODE,
     ).length;
     const checkedOutCount = nonCancelled.filter(
       (c) => c.status === PrismaKidsCheckinStatus.CHECKED_OUT,
@@ -3181,7 +3390,7 @@ export class KidsCheckinService {
       session.status === PrismaKidsSessionStatus.OPEN &&
       session.scheduledCloseAt !== null &&
       now.getTime() >= session.scheduledCloseAt.getTime() &&
-      activeCheckinsCount > 0;
+      pendingPickupCheckinsCount > 0;
 
     const { canCancelOpening, scheduledOpenTime } = this.computeSessionCancelOpeningInfo({
       session,
@@ -3211,6 +3420,7 @@ export class KidsCheckinService {
       canCancelOpening,
       scheduledOpenTime,
       activeCheckinsCount,
+      pendingPickupCheckinsCount,
       checkedOutCount,
       totalCheckinsCount: nonCancelled.length,
       visitorsCount,
@@ -3282,6 +3492,7 @@ export class KidsCheckinService {
       displayOrder: room.displayOrder,
       capacity: room.capacity,
       notes: room.notes,
+      checkinMode: KidsRoomCheckinMode[room.checkinMode],
       isActive: room.isActive,
       createdAt: room.createdAt.toISOString(),
       updatedAt: room.updatedAt.toISOString(),
@@ -3333,6 +3544,7 @@ export class KidsCheckinService {
       childAffiliation: input.child.affiliation,
       roomId: input.checkin.roomId,
       roomName: input.roomName,
+      checkinMode: KidsRoomCheckinMode[input.checkin.checkinMode],
       pickupNumber: input.checkin.pickupNumber,
       pickupCode: input.checkin.pickupCode,
       status: KidsCheckinStatus[input.checkin.status],

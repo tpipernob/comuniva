@@ -5,6 +5,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
@@ -43,6 +44,7 @@ const ROOM: KidsRoomDto = {
   displayOrder: 20,
   capacity: 15,
   notes: null,
+  checkinMode: KidsRoomCheckinMode.PICKUP_CODE,
   isActive: true,
   createdAt: '2026-12-20T12:00:00.000Z',
   updatedAt: '2026-12-20T12:00:00.000Z',
@@ -68,6 +70,7 @@ const SESSION: KidsSessionSummaryDto = {
   canCancelOpening: false,
   scheduledOpenTime: null,
   activeCheckinsCount: 1,
+  pendingPickupCheckinsCount: 1,
   checkedOutCount: 0,
   totalCheckinsCount: 1,
   visitorsCount: 0,
@@ -92,6 +95,7 @@ const CHECKIN: KidsCheckinDto = {
   childAffiliation: PersonAffiliation.CHURCH,
   roomId: ROOM_ID,
   roomName: 'Jardim',
+  checkinMode: KidsRoomCheckinMode.PICKUP_CODE,
   pickupNumber: 1,
   pickupCode: '01',
   status: KidsCheckinStatus.CHECKED_IN,
@@ -1421,6 +1425,264 @@ describe('KidsPage (/kids)', () => {
       expect(
         await screen.findByText(/Abre às 09:00 · Culto às 09:30 · Encerra às 12:00/i),
       ).toBeInTheDocument();
+    });
+  });
+
+  describe('kids-batch-checkin (BL-016)', () => {
+    const JUNIORES_ROOM_ID = '550e8400-e29b-41d4-a716-446655440035';
+    const JUNIOR_CHILD_1_ID = '550e8400-e29b-41d4-a716-446655440061';
+    const JUNIOR_CHILD_2_ID = '550e8400-e29b-41d4-a716-446655440062';
+    const JUNIOR_CHECKIN_ID = '550e8400-e29b-41d4-a716-446655440071';
+
+    const JUNIORES_ROOM: KidsRoomDto = {
+      ...ROOM,
+      id: JUNIORES_ROOM_ID,
+      name: 'Juniores',
+      slug: 'juniores',
+      minAgeYears: 9,
+      maxAgeYears: 11,
+      displayOrder: 40,
+      checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+    };
+
+    const JUNIOR_CHECKIN: KidsCheckinDto = {
+      ...CHECKIN,
+      id: JUNIOR_CHECKIN_ID,
+      childPersonId: JUNIOR_CHILD_1_ID,
+      childFullName: 'Tiago Mendes',
+      childDisplayName: 'Tiago',
+      childAgeYears: 10,
+      roomId: JUNIORES_ROOM_ID,
+      roomName: 'Juniores',
+      checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+      pickupNumber: null,
+      pickupCode: null,
+    };
+
+    it('opens "Fazer chamada" for ATTENDANCE room, confirms batch check-in without receipt, and allows 1-click exit', async () => {
+      const user = userEvent.setup();
+      const postMock = vi.fn(async (path: string) => {
+        if (path === `/kids/sessions/${SESSION_ID}/checkins/batch`) {
+          return {
+            created: [
+              {
+                ...JUNIOR_CHECKIN,
+                id: '550e8400-e29b-41d4-a716-446655440072',
+                childPersonId: JUNIOR_CHILD_2_ID,
+                childFullName: 'Beatriz Rocha',
+                childDisplayName: 'Bia',
+              },
+            ],
+            skippedAlreadyCheckedInIds: [],
+          };
+        }
+        if (path === `/kids/checkins/${JUNIOR_CHECKIN_ID}/checkout`) {
+          return { ...JUNIOR_CHECKIN, status: KidsCheckinStatus.CHECKED_OUT };
+        }
+        return {};
+      });
+
+      const attendanceDetail: KidsSessionDetailDto = {
+        session: {
+          ...SESSION,
+          activeCheckinsCount: 1,
+          pendingPickupCheckinsCount: 0,
+          roomBreakdown: [
+            {
+              roomId: JUNIORES_ROOM_ID,
+              roomName: 'Juniores',
+              activeCount: 1,
+              checkedOutCount: 0,
+              totalCount: 1,
+            },
+          ],
+        },
+        rooms: [ROOM, JUNIORES_ROOM],
+        checkins: [JUNIOR_CHECKIN],
+        activeAlerts: [],
+      };
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              hasKidsDependents: false,
+              role: null,
+            };
+          }
+          if (path.startsWith('/kids/sessions?')) {
+            return {
+              data: [attendanceDetail.session],
+              initialDetail: attendanceDetail,
+              nextScheduledSession: null,
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === `/kids/sessions/${SESSION_ID}`) return attendanceDetail;
+          if (path === '/kids/rooms') return { data: [ROOM, JUNIORES_ROOM] };
+          if (path === '/kids/dependent-link-requests') return { data: [] };
+          if (path.startsWith('/kids/children')) {
+            return {
+              data: [
+                {
+                  childPersonId: JUNIOR_CHILD_1_ID,
+                  fullName: 'Tiago Mendes',
+                  displayName: 'Tiago',
+                  birthDate: '2016-05-10',
+                  ageYears: 10,
+                  gender: null,
+                  affiliation: PersonAffiliation.CHURCH,
+                  care: { allergies: null, medicalNotes: null, specialNeeds: null },
+                  defaultRoomId: null,
+                  internalNotes: null,
+                  suggestedRoomId: JUNIORES_ROOM_ID,
+                  isCheckedInActiveSession: true,
+                  guardians: [],
+                },
+                {
+                  childPersonId: JUNIOR_CHILD_2_ID,
+                  fullName: 'Beatriz Rocha',
+                  displayName: 'Bia',
+                  birthDate: '2016-03-12',
+                  ageYears: 10,
+                  gender: null,
+                  affiliation: PersonAffiliation.CHURCH,
+                  care: { allergies: null, medicalNotes: null, specialNeeds: null },
+                  defaultRoomId: null,
+                  internalNotes: null,
+                  suggestedRoomId: JUNIORES_ROOM_ID,
+                  isCheckedInActiveSession: false,
+                  guardians: [],
+                },
+              ],
+            };
+          }
+          return {};
+        }),
+        post: postMock,
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      // Filter by ATTENDANCE room -> shows "Fazer chamada" button and 1-click "Registrar saída"
+      await user.click(await screen.findByRole('button', { name: 'Juniores (1)' }));
+      expect(await screen.findByText('Tiago Mendes')).toBeInTheDocument();
+      expect(screen.queryByText('#null')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Registrar saída' })).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Fazer chamada' }));
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByLabelText('Marcar presença de Tiago Mendes')).toBeDisabled();
+      await user.click(within(dialog).getByLabelText('Marcar presença de Beatriz Rocha'));
+      await user.click(within(dialog).getByRole('button', { name: 'Confirmar presença (1)' }));
+
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/checkins/batch`,
+          { roomId: JUNIORES_ROOM_ID, childPersonIds: [JUNIOR_CHILD_2_ID] },
+          expect.anything(),
+        );
+      });
+      expect(
+        await screen.findByText('Presença confirmada para 1 criança(s) em Juniores.'),
+      ).toBeInTheDocument();
+
+      // 1-click exit sends empty object without opening CheckoutSheet
+      await user.click(screen.getByRole('button', { name: 'Registrar saída' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/checkins/${JUNIOR_CHECKIN_ID}/checkout`,
+          {},
+          expect.anything(),
+        );
+      });
+    });
+
+    it('hides pickup code box in parent view when child is in ATTENDANCE mode', async () => {
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('pais@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: false,
+              canOperateKids: false,
+              canViewAlerts: false,
+              canEditAlertSettings: false,
+              hasKidsDependents: true,
+              role: null,
+            };
+          }
+          if (path === '/kids/me/checkins') {
+            return {
+              activeCheckins: [
+                {
+                  id: JUNIOR_CHECKIN_ID,
+                  sessionId: SESSION_ID,
+                  sessionTitle: 'Culto Domingo Manhã',
+                  sessionDate: '2026-12-20',
+                  sessionStartTime: '09:30',
+                  sessionStatus: KidsSessionStatus.OPEN,
+                  childPersonId: JUNIOR_CHILD_1_ID,
+                  childFullName: 'Tiago Mendes',
+                  childDisplayName: 'Tiago',
+                  roomId: JUNIORES_ROOM_ID,
+                  roomName: 'Juniores',
+                  checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+                  pickupNumber: null,
+                  pickupCode: null,
+                  status: KidsCheckinStatus.CHECKED_IN,
+                  droppedOffByName: null,
+                  checkedInAt: '2026-12-20T12:30:00.000Z',
+                  checkedOutByName: null,
+                  checkedOutAt: null,
+                  checkinNotes: null,
+                  care: { allergies: null, medicalNotes: null, specialNeeds: null },
+                  activeAlert: null,
+                },
+              ],
+              recentCheckouts: [],
+              children: [
+                {
+                  childPersonId: JUNIOR_CHILD_1_ID,
+                  fullName: 'Tiago Mendes',
+                  displayName: 'Tiago',
+                  care: { allergies: null, medicalNotes: null, specialNeeds: null },
+                },
+              ],
+            };
+          }
+          return {};
+        }),
+        post: vi.fn(),
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      expect(await screen.findByText('Tiago Mendes')).toBeInTheDocument();
+      expect(screen.getByText('Juniores')).toBeInTheDocument();
+      expect(screen.queryByText('Código de retirada')).not.toBeInTheDocument();
+      expect(screen.queryByText(/Apresente o código/i)).not.toBeInTheDocument();
     });
   });
 });

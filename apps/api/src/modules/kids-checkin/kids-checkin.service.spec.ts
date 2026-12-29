@@ -7,6 +7,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
@@ -20,6 +21,7 @@ import {
   KidsAlertReason as PrismaKidsAlertReason,
   KidsAlertStatus as PrismaKidsAlertStatus,
   KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsRoomCheckinMode as PrismaKidsRoomCheckinMode,
   KidsSessionCloseReason as PrismaKidsSessionCloseReason,
   KidsSessionStatus as PrismaKidsSessionStatus,
   KidsTeamRole as PrismaKidsTeamRole,
@@ -117,6 +119,7 @@ function makeRoom(overrides: Record<string, unknown> = {}) {
     displayOrder: 20,
     capacity: 15,
     notes: null,
+    checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
     isActive: true,
     createdAt: NOW,
     updatedAt: NOW,
@@ -158,6 +161,7 @@ function makeCheckin(overrides: Record<string, unknown> = {}) {
     sessionId: SESSION_ID,
     childPersonId: CHILD_PERSON_ID,
     roomId: ROOM_ID,
+    checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
     pickupNumber: 1,
     pickupCode: '01',
     status: PrismaKidsCheckinStatus.CHECKED_IN,
@@ -1701,6 +1705,347 @@ describe('KidsCheckinService', () => {
       } finally {
         jest.useRealTimers();
       }
+    });
+  });
+
+  describe('kids-batch-checkin (BL-016)', () => {
+    const CHILD_2_ID = '550e8400-e29b-41d4-a716-446655440022';
+
+    it('seeds Juniores as ATTENDANCE and other default rooms as PICKUP_CODE', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
+      prisma.kidsRoom.createMany.mockResolvedValueOnce({ count: 4 });
+
+      await service.seedDefaultRooms(admin);
+
+      expect(prisma.kidsRoom.createMany).toHaveBeenCalledWith({
+        data: expect.arrayContaining([
+          expect.objectContaining({
+            slug: 'bercario',
+            checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+          }),
+          expect.objectContaining({
+            slug: 'juniores',
+            checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          }),
+        ]),
+        skipDuplicates: true,
+      });
+    });
+
+    it('rejects batch check-in for PICKUP_CODE rooms', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({ checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE }),
+      );
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([makeSummary()]);
+
+      await expect(
+        service.batchCreateCheckins(admin, SESSION_ID, {
+          roomId: ROOM_ID,
+          childPersonIds: [CHILD_PERSON_ID],
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    });
+
+    it('creates batch check-ins without incrementing nextPickupNumber and skips already checked-in', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const child1 = makeSummary({ id: CHILD_PERSON_ID, fullName: 'Lucas Silva' });
+      const child2 = makeSummary({ id: CHILD_2_ID, fullName: 'Pedro Souza' });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({
+          id: ROOM_2_ID,
+          name: 'Juniores',
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+        }),
+      );
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([child1, child2]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([{ childPersonId: CHILD_PERSON_ID }]);
+      prisma.kidsCheckin.create.mockResolvedValueOnce(
+        makeCheckin({
+          id: '550e8400-e29b-41d4-a716-446655440099',
+          childPersonId: CHILD_2_ID,
+          roomId: ROOM_2_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          pickupNumber: null,
+          pickupCode: null,
+        }),
+      );
+      prisma.kidsChildProfile.findMany.mockResolvedValueOnce([]);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([]);
+
+      const result = await service.batchCreateCheckins(admin, SESSION_ID, {
+        roomId: ROOM_2_ID,
+        childPersonIds: [CHILD_PERSON_ID, CHILD_2_ID],
+      });
+
+      expect(prisma.kidsCheckinSession.update).not.toHaveBeenCalled();
+      expect(result.skippedAlreadyCheckedInIds).toEqual([CHILD_PERSON_ID]);
+      expect(result.created).toHaveLength(1);
+      expect(result.created[0]?.checkinMode).toBe(KidsRoomCheckinMode.ATTENDANCE);
+      expect(result.created[0]?.pickupCode).toBeNull();
+      expect(result.created[0]?.pickupNumber).toBeNull();
+    });
+
+    it('throws CONFLICT if all children in batch are already checked in', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({
+          id: ROOM_2_ID,
+          name: 'Juniores',
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+        }),
+      );
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([makeSummary()]);
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([{ childPersonId: CHILD_PERSON_ID }]);
+
+      await expect(
+        service.batchCreateCheckins(admin, SESSION_ID, {
+          roomId: ROOM_2_ID,
+          childPersonIds: [CHILD_PERSON_ID],
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.CONFLICT,
+        status: HttpStatus.CONFLICT,
+      });
+    });
+
+    it('allows quick visitor check-in without guardian for ATTENDANCE room and requires it for PICKUP_CODE', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+
+      // PICKUP_CODE without guardian -> 422
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({ checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE }),
+      );
+      await expect(
+        service.quickVisitorCheckin(admin, SESSION_ID, {
+          childFullName: 'Visitante Menor',
+          childApproximateAgeYears: 4,
+          guardianFullName: null,
+          roomId: ROOM_ID,
+        }),
+      ).rejects.toMatchObject({
+        code: ErrorCode.VALIDATION_ERROR,
+        status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+
+      // ATTENDANCE without guardian -> ok, no guardian created, no code
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({
+          id: ROOM_2_ID,
+          name: 'Juniores',
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+        }),
+      );
+      peopleService.createPersonForModule.mockResolvedValueOnce(
+        makeSummary({
+          id: CHILD_PERSON_ID,
+          fullName: 'Visitante Maior',
+          affiliation: PersonAffiliation.VISITOR,
+        }),
+      );
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(null);
+      prisma.kidsCheckin.create.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_2_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          pickupNumber: null,
+          pickupCode: null,
+          droppedOffByPersonId: null,
+          droppedOffByName: null,
+        }),
+      );
+
+      const created = await service.quickVisitorCheckin(admin, SESSION_ID, {
+        childFullName: 'Visitante Maior',
+        childApproximateAgeYears: 10,
+        guardianFullName: null,
+        roomId: ROOM_2_ID,
+      });
+
+      expect(peopleService.createPersonForModule).toHaveBeenCalledTimes(1);
+      expect(peopleService.linkGuardianInChurch).not.toHaveBeenCalled();
+      expect(created.guardians).toEqual([]);
+      expect(created.pickupCode).toBeNull();
+      expect(created.checkinMode).toBe(KidsRoomCheckinMode.ATTENDANCE);
+    });
+
+    it('generates pickupCode when moving a check-in from ATTENDANCE to PICKUP_CODE', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_2_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          pickupNumber: null,
+          pickupCode: null,
+        }),
+      );
+      prisma.kidsRoom.findFirst
+        .mockResolvedValueOnce(
+          makeRoom({
+            id: ROOM_ID,
+            name: 'Primários',
+            checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeRoom({
+            id: ROOM_ID,
+            name: 'Primários',
+            checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+          }),
+        );
+      prisma.kidsCheckinSession.update.mockResolvedValueOnce({ nextPickupNumber: 5 });
+      prisma.kidsCheckin.update.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+          pickupNumber: 4,
+          pickupCode: '04',
+        }),
+      );
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(makeSummary());
+      prisma.kidsChildProfile.findUnique.mockResolvedValueOnce(null);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([]);
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+
+      const moved = await service.changeCheckinRoom(admin, CHECKIN_ID, { roomId: ROOM_ID });
+
+      expect(prisma.kidsCheckinSession.update).toHaveBeenCalledWith(
+        expect.objectContaining({ data: { nextPickupNumber: { increment: 1 } } }),
+      );
+      expect(moved.pickupNumber).toBe(4);
+      expect(moved.pickupCode).toBe('04');
+      expect(moved.checkinMode).toBe(KidsRoomCheckinMode.PICKUP_CODE);
+    });
+
+    it('preserves historical pickupCode when moving from PICKUP_CODE to ATTENDANCE', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+          pickupNumber: 3,
+          pickupCode: '03',
+        }),
+      );
+      prisma.kidsRoom.findFirst
+        .mockResolvedValueOnce(
+          makeRoom({
+            id: ROOM_2_ID,
+            name: 'Juniores',
+            checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeRoom({
+            id: ROOM_2_ID,
+            name: 'Juniores',
+            checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          }),
+        );
+      prisma.kidsCheckin.update.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_2_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          pickupNumber: 3,
+          pickupCode: '03',
+        }),
+      );
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(makeSummary());
+      prisma.kidsChildProfile.findUnique.mockResolvedValueOnce(null);
+      peopleService.listGuardiansForDependentsInChurch.mockResolvedValueOnce([]);
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+
+      const moved = await service.changeCheckinRoom(admin, CHECKIN_ID, { roomId: ROOM_2_ID });
+
+      expect(prisma.kidsCheckinSession.update).not.toHaveBeenCalled();
+      expect(moved.pickupCode).toBe('03');
+      expect(moved.checkinMode).toBe(KidsRoomCheckinMode.ATTENDANCE);
+    });
+
+    it('triggers alert using first name without code for ATTENDANCE check-ins', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckin.findFirst.mockResolvedValueOnce(
+        makeCheckin({
+          roomId: ROOM_2_ID,
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+          pickupNumber: null,
+          pickupCode: null,
+        }),
+      );
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsRoom.findFirst.mockResolvedValueOnce(
+        makeRoom({
+          id: ROOM_2_ID,
+          name: 'Juniores',
+          checkinMode: PrismaKidsRoomCheckinMode.ATTENDANCE,
+        }),
+      );
+      peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(
+        makeSummary({ fullName: 'Pedro Henrique Silva' }),
+      );
+      prisma.kidsChurchSettings.findUnique.mockResolvedValueOnce(null); // defaults to CODE_ONLY
+      prisma.kidsParentAlert.findFirst.mockResolvedValueOnce(null);
+      prisma.kidsParentAlert.create.mockResolvedValueOnce(
+        makeAlert({
+          roomId: ROOM_2_ID,
+          pickupCode: null,
+          displayMessage:
+            'Ministério Infantil (Juniores) — Responsável por Pedro, favor comparecer',
+          room: { name: 'Juniores' },
+        }),
+      );
+
+      const alert = await service.triggerAlert(admin, CHECKIN_ID, {});
+
+      expect(alert.pickupCode).toBeNull();
+      expect(alert.displayMessage).toBe(
+        'Ministério Infantil (Juniores) — Responsável por Pedro, favor comparecer',
+      );
+    });
+
+    it('does not block manual close when only ATTENDANCE check-ins remain active', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      // pendingPickupCount = 0
+      prisma.kidsCheckin.count.mockResolvedValueOnce(0).mockResolvedValueOnce(2);
+      prisma.kidsCheckinSession.update.mockResolvedValueOnce(
+        makeSession({
+          status: PrismaKidsSessionStatus.CLOSED,
+          closeReason: PrismaKidsSessionCloseReason.MANUAL,
+        }),
+      );
+      prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 0 });
+      prisma.kidsCheckin.findMany.mockResolvedValueOnce([]);
+      prisma.kidsRoom.findMany.mockResolvedValueOnce([]);
+      prisma.kidsParentAlert.count.mockResolvedValueOnce(0);
+      prisma.church.findUnique.mockResolvedValueOnce({ timezone: 'America/Sao_Paulo' });
+      peopleService.findSummariesByIdsInChurch.mockResolvedValueOnce([]);
+
+      const closed = await service.closeSession(admin, SESSION_ID, {
+        forceCloseWithActiveCheckins: false,
+      });
+
+      expect(closed.status).toBe(KidsSessionStatus.CLOSED);
+      expect(prisma.kidsCheckin.count).toHaveBeenNthCalledWith(1, {
+        where: {
+          churchId: CHURCH_ID,
+          sessionId: SESSION_ID,
+          status: PrismaKidsCheckinStatus.CHECKED_IN,
+          checkinMode: PrismaKidsRoomCheckinMode.PICKUP_CODE,
+        },
+      });
     });
   });
 });

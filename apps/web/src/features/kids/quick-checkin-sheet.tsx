@@ -1,5 +1,6 @@
 import {
   GuardianRelationship,
+  KidsRoomCheckinMode,
   PersonAffiliation,
   PersonGender,
   QuickVisitorCheckinSchema,
@@ -8,10 +9,11 @@ import {
   formatCheckinReceiptForWhatsApp,
   suggestKidsRoomForAge,
   type KidsCheckinDto,
+  type KidsChildSearchItemDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
-import { Check, Copy, ExternalLink, Search, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { AlertTriangle, Check, Copy, ExternalLink, Search, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,11 +22,14 @@ import { useAuth } from '@/features/auth/auth-context';
 import { GUARDIAN_RELATIONSHIP_LABELS } from '@/features/people/people-helpers';
 import { getKidsErrorMessage } from './kids-helpers';
 import {
+  useBatchCreateKidsCheckinsMutation,
   useCreateKidsCheckinMutation,
   useKidsChildrenSearchQuery,
   useQuickVisitorCheckinMutation,
 } from './kids-hooks';
 import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
+
+export type QuickCheckinMode = 'batch' | 'registered' | 'visitor';
 
 function parseAgeInput(raw: string): number | null {
   const trimmed = raw.trim();
@@ -38,18 +43,29 @@ function parseAgeInput(raw: string): number | null {
   return num;
 }
 
+function normalizeSearchText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export interface QuickCheckinSheetProps {
   isOpen: boolean;
   sessionId: string | null;
   sessionTitle: string;
   rooms: KidsRoomDto[];
+  initialMode?: QuickCheckinMode;
+  initialRoomId?: string | null;
   onClose: () => void;
+  onCompleted?: (message: string) => void;
 }
 
 const SELECT_CLASS =
   'flex h-10 w-full rounded-md border border-border bg-surface px-3 py-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-50';
 
-function ReceiptView({
+export function PickupReceiptContent({
   checkin,
   sessionTitle,
   onDone,
@@ -60,13 +76,14 @@ function ReceiptView({
 }) {
   const { church } = useAuth();
   const [copied, setCopied] = useState(false);
+  const pickupCode = checkin.pickupCode ?? '';
 
   const message = formatCheckinReceiptForWhatsApp({
     churchName: church?.name ?? 'Comuniva',
     sessionTitle,
     childName: checkin.childDisplayName || checkin.childFullName,
     roomName: checkin.roomName,
-    pickupCode: checkin.pickupCode,
+    pickupCode,
   });
 
   const primaryPhone =
@@ -91,7 +108,7 @@ function ReceiptView({
         <p className="text-xs font-medium uppercase tracking-wider text-success">
           Código para retirada
         </p>
-        <p className="mt-1 text-5xl font-bold tracking-tight text-ink">#{checkin.pickupCode}</p>
+        <p className="mt-1 text-5xl font-bold tracking-tight text-ink">#{pickupCode}</p>
       </div>
 
       <div className="space-y-1">
@@ -130,14 +147,40 @@ function ReceiptView({
   );
 }
 
+function isChildExpectedInRoom(child: KidsChildSearchItemDto, roomId: string): boolean {
+  if (child.defaultRoomId) {
+    return child.defaultRoomId === roomId;
+  }
+  return child.suggestedRoomId === roomId;
+}
+
 function InnerQuickCheckin({
   sessionId,
   sessionTitle,
   rooms,
+  initialMode,
+  initialRoomId,
   onClose,
+  onCompleted,
 }: Omit<QuickCheckinSheetProps, 'isOpen' | 'sessionId'> & { sessionId: string }) {
   const activeRooms = rooms.filter((r) => r.isActive);
-  const [mode, setMode] = useState<'registered' | 'visitor'>('registered');
+  const attendanceRooms = activeRooms.filter(
+    (r) => r.checkinMode === KidsRoomCheckinMode.ATTENDANCE,
+  );
+  const defaultBatchRoomId =
+    initialRoomId && attendanceRooms.some((r) => r.id === initialRoomId)
+      ? initialRoomId
+      : (attendanceRooms[0]?.id ?? '');
+  const resolvedInitialMode: QuickCheckinMode =
+    initialMode === 'batch' && attendanceRooms.length > 0
+      ? 'batch'
+      : initialMode && initialMode !== 'batch'
+        ? initialMode
+        : attendanceRooms.length > 0 && defaultBatchRoomId === initialRoomId
+          ? 'batch'
+          : 'registered';
+
+  const [mode, setMode] = useState<QuickCheckinMode>(resolvedInitialMode);
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedRooms, setSelectedRooms] = useState<Record<string, string>>({});
@@ -147,6 +190,15 @@ function InnerQuickCheckin({
   } | null>(null);
   const [receipt, setReceipt] = useState<KidsCheckinDto | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  // Batch (Chamada) fields
+  const [batchRoomId, setBatchRoomId] = useState(defaultBatchRoomId);
+  const [batchSearch, setBatchSearch] = useState('');
+  const [showOtherChildren, setShowOtherChildren] = useState(false);
+  const [selectedBatchChildIds, setSelectedBatchChildIds] = useState<string[]>([]);
+  const [pendingBatchMismatchChildren, setPendingBatchMismatchChildren] = useState<
+    KidsChildSearchItemDto[]
+  >([]);
 
   // Visitor fields
   const [childFullName, setChildFullName] = useState('');
@@ -158,8 +210,10 @@ function InnerQuickCheckin({
   const [guardianRelationship, setGuardianRelationship] = useState<GuardianRelationship>(
     GuardianRelationship.PARENT,
   );
-  const [visitorRoomId, setVisitorRoomId] = useState('');
-  const [visitorRoomTouchedManually, setVisitorRoomTouchedManually] = useState(false);
+  const [visitorRoomId, setVisitorRoomId] = useState(initialRoomId ?? '');
+  const [visitorRoomTouchedManually, setVisitorRoomTouchedManually] = useState(
+    Boolean(initialRoomId),
+  );
   const [pendingVisitorMismatch, setPendingVisitorMismatch] = useState(false);
 
   useEffect(() => {
@@ -169,12 +223,69 @@ function InnerQuickCheckin({
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const searchQuery = useKidsChildrenSearchQuery(
+  const registeredSearchQuery = useKidsChildrenSearchQuery(
     { search: debouncedSearch || undefined, sessionId },
     mode === 'registered' && !receipt,
   );
+  const batchSearchQuery = useKidsChildrenSearchQuery({ sessionId }, mode === 'batch' && !receipt);
   const checkinMutation = useCreateKidsCheckinMutation();
+  const batchCheckinMutation = useBatchCreateKidsCheckinsMutation();
   const visitorMutation = useQuickVisitorCheckinMutation();
+
+  const selectedBatchRoom = attendanceRooms.find((r) => r.id === batchRoomId) ?? null;
+
+  const { visibleBatchChildren, hiddenMatchesCount } = useMemo(() => {
+    const all = [...(batchSearchQuery.data?.data ?? [])].sort((a, b) =>
+      (a.displayName || a.fullName).localeCompare(b.displayName || b.fullName, 'pt-BR'),
+    );
+    if (!batchRoomId) {
+      return { visibleBatchChildren: [], hiddenMatchesCount: 0 };
+    }
+
+    const normTerm = normalizeSearchText(batchSearch);
+    const digitsTerm = batchSearch.replace(/\D/g, '');
+    const matchesSearch = (child: KidsChildSearchItemDto) => {
+      if (!normTerm && !digitsTerm) return true;
+      const childMatch =
+        normTerm.length > 0 &&
+        (normalizeSearchText(child.fullName).includes(normTerm) ||
+          (child.displayName ? normalizeSearchText(child.displayName).includes(normTerm) : false));
+      const guardianMatch = child.guardians.some((g) => {
+        const nameHit =
+          normTerm.length > 0 &&
+          (normalizeSearchText(g.fullName).includes(normTerm) ||
+            (g.displayName ? normalizeSearchText(g.displayName).includes(normTerm) : false));
+        const phoneHit =
+          digitsTerm.length >= 3 && g.phone
+            ? g.phone.replace(/\D/g, '').includes(digitsTerm)
+            : false;
+        return nameHit || phoneHit;
+      });
+      return childMatch || guardianMatch;
+    };
+
+    const matching = all.filter(matchesSearch);
+    if (showOtherChildren) {
+      return { visibleBatchChildren: matching, hiddenMatchesCount: 0 };
+    }
+    const expected = matching.filter((child) => isChildExpectedInRoom(child, batchRoomId));
+    return {
+      visibleBatchChildren: expected,
+      hiddenMatchesCount: matching.length - expected.length,
+    };
+  }, [batchSearchQuery.data?.data, batchRoomId, batchSearch, showOtherChildren]);
+
+  const selectableVisibleIds = useMemo(
+    () =>
+      visibleBatchChildren
+        .filter((child) => !child.isCheckedInActiveSession)
+        .map((child) => child.childPersonId),
+    [visibleBatchChildren],
+  );
+
+  const selectedVisitorRoom = activeRooms.find((r) => r.id === visitorRoomId) ?? null;
+  const isVisitorAttendanceRoom =
+    selectedVisitorRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE;
 
   const parsedVisitorAge = parseAgeInput(childApproximateAgeYears);
   const visitorAgeEval = evaluateKidsRoomAgeMatch({
@@ -184,7 +295,15 @@ function InnerQuickCheckin({
   });
 
   if (receipt) {
-    return <ReceiptView checkin={receipt} sessionTitle={sessionTitle} onDone={onClose} />;
+    return <PickupReceiptContent checkin={receipt} sessionTitle={sessionTitle} onDone={onClose} />;
+  }
+
+  function finishWithoutReceipt(message: string) {
+    if (onCompleted) {
+      onCompleted(message);
+    } else {
+      onClose();
+    }
   }
 
   async function executeRegisteredCheckin(childPersonId: string, roomId: string) {
@@ -195,10 +314,82 @@ function InnerQuickCheckin({
         sessionId,
         input: { childPersonId, roomId },
       });
+      if (result.pickupCode === null) {
+        finishWithoutReceipt(
+          `Presença registrada para ${result.childFullName} (${result.roomName}).`,
+        );
+        return;
+      }
       setReceipt(result);
     } catch (error) {
       setErrorMessage(getKidsErrorMessage(error, 'Não foi possível realizar o check-in.'));
     }
+  }
+
+  async function executeBatchCheckin() {
+    setErrorMessage(null);
+    setPendingBatchMismatchChildren([]);
+    if (!batchRoomId) {
+      setErrorMessage('Selecione uma sala em modo Chamada.');
+      return;
+    }
+    if (selectedBatchChildIds.length === 0) {
+      setErrorMessage('Selecione ao menos uma criança.');
+      return;
+    }
+
+    try {
+      const result = await batchCheckinMutation.mutateAsync({
+        sessionId,
+        input: {
+          roomId: batchRoomId,
+          childPersonIds: selectedBatchChildIds,
+        },
+      });
+      const roomName = selectedBatchRoom?.name ?? 'sala';
+      const createdCount = result.created.length;
+      const skippedCount = result.skippedAlreadyCheckedInIds.length;
+      const message =
+        skippedCount > 0
+          ? `Presença confirmada para ${createdCount} criança(s) em ${roomName} (${skippedCount} já estava(m) presente(s)).`
+          : `Presença confirmada para ${createdCount} criança(s) em ${roomName}.`;
+      finishWithoutReceipt(message);
+    } catch (error) {
+      setErrorMessage(getKidsErrorMessage(error, 'Não foi possível confirmar a chamada.'));
+    }
+  }
+
+  function handleBatchConfirmClick() {
+    setErrorMessage(null);
+    if (!batchRoomId) {
+      setErrorMessage('Selecione uma sala em modo Chamada.');
+      return;
+    }
+    if (selectedBatchChildIds.length === 0) {
+      setErrorMessage('Selecione ao menos uma criança.');
+      return;
+    }
+
+    const allChildren = batchSearchQuery.data?.data ?? [];
+    const byId = new Map(allChildren.map((c) => [c.childPersonId, c]));
+    const mismatched = selectedBatchChildIds
+      .map((id) => byId.get(id))
+      .filter((child): child is KidsChildSearchItemDto => {
+        if (!child) return false;
+        return evaluateKidsRoomAgeMatch({
+          rooms: activeRooms,
+          selectedRoomId: batchRoomId,
+          ageYears: child.ageYears,
+          defaultRoomId: child.defaultRoomId,
+        }).requiresConfirmation;
+      });
+
+    if (mismatched.length > 0) {
+      setPendingBatchMismatchChildren(mismatched);
+      return;
+    }
+
+    void executeBatchCheckin();
   }
 
   async function executeVisitorCheckin(targetRoomId: string) {
@@ -214,13 +405,21 @@ function InnerQuickCheckin({
       return;
     }
 
+    const targetRoom = activeRooms.find((r) => r.id === targetRoomId) ?? null;
+    const isTargetAttendance = targetRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE;
+
+    if (!isTargetAttendance && guardianFullName.trim().length === 0) {
+      setErrorMessage('Informe o nome do responsável para salas com código de retirada.');
+      return;
+    }
+
     const parsed = QuickVisitorCheckinSchema.safeParse({
       childFullName,
       childApproximateAgeYears: parsedVisitorAge,
       childGender: childGender || null,
       affiliation: PersonAffiliation.VISITOR,
       allergies,
-      guardianFullName,
+      guardianFullName: guardianFullName.trim() || null,
       guardianPhone,
       guardianRelationship,
       roomId: targetRoomId,
@@ -233,6 +432,12 @@ function InnerQuickCheckin({
 
     try {
       const result = await visitorMutation.mutateAsync({ sessionId, input: parsed.data });
+      if (result.pickupCode === null) {
+        finishWithoutReceipt(
+          `Visitante ${result.childFullName} registrado(a) em ${result.roomName}.`,
+        );
+        return;
+      }
       setReceipt(result);
     } catch (error) {
       setErrorMessage(
@@ -255,13 +460,18 @@ function InnerQuickCheckin({
       return;
     }
 
+    if (!isVisitorAttendanceRoom && guardianFullName.trim().length === 0) {
+      setErrorMessage('Informe o nome do responsável para salas com código de retirada.');
+      return;
+    }
+
     const parsed = QuickVisitorCheckinSchema.safeParse({
       childFullName,
       childApproximateAgeYears: parsedVisitorAge,
       childGender: childGender || null,
       affiliation: PersonAffiliation.VISITOR,
       allergies,
-      guardianFullName,
+      guardianFullName: guardianFullName.trim() || null,
       guardianPhone,
       guardianRelationship,
       roomId: visitorRoomId,
@@ -280,9 +490,36 @@ function InnerQuickCheckin({
     await executeVisitorCheckin(visitorRoomId);
   }
 
+  function toggleBatchChild(childPersonId: string) {
+    setPendingBatchMismatchChildren([]);
+    setSelectedBatchChildIds((prev) =>
+      prev.includes(childPersonId)
+        ? prev.filter((id) => id !== childPersonId)
+        : [...prev, childPersonId],
+    );
+  }
+
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-surface-muted/40 p-1">
+      <div
+        className={`grid gap-2 rounded-md border border-border bg-surface-muted/40 p-1 ${
+          attendanceRooms.length > 0 ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
+        {attendanceRooms.length > 0 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === 'batch' ? 'primary' : 'ghost'}
+            onClick={() => {
+              setMode('batch');
+              setErrorMessage(null);
+              setPendingBatchMismatchChildren([]);
+            }}
+          >
+            Chamada (em lote)
+          </Button>
+        ) : null}
         <Button
           type="button"
           size="sm"
@@ -315,6 +552,247 @@ function InnerQuickCheckin({
         </Alert>
       ) : null}
 
+      {mode === 'batch' ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="batch-room" className="text-sm font-medium text-ink">
+              Sala em modo Chamada
+            </label>
+            <select
+              id="batch-room"
+              value={batchRoomId}
+              onChange={(e) => {
+                setBatchRoomId(e.target.value);
+                setSelectedBatchChildIds([]);
+                setPendingBatchMismatchChildren([]);
+              }}
+              className={SELECT_CLASS}
+            >
+              {attendanceRooms.map((room) => (
+                <option key={room.id} value={room.id}>
+                  {room.name} ({room.minAgeYears}–{room.maxAgeYears} anos)
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="relative">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted"
+              aria-hidden="true"
+            />
+            <Input
+              aria-label="Buscar criança na chamada"
+              value={batchSearch}
+              onChange={(e) => setBatchSearch(e.target.value)}
+              placeholder="Nome da criança, responsável ou telefone..."
+              className="pl-9"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={selectableVisibleIds.length === 0}
+                onClick={() => {
+                  setPendingBatchMismatchChildren([]);
+                  setSelectedBatchChildIds((prev) =>
+                    Array.from(new Set([...prev, ...selectableVisibleIds])),
+                  );
+                }}
+              >
+                Selecionar todos
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={selectedBatchChildIds.length === 0}
+                onClick={() => {
+                  setPendingBatchMismatchChildren([]);
+                  setSelectedBatchChildIds([]);
+                }}
+              >
+                Limpar
+              </Button>
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 text-muted">
+              <input
+                type="checkbox"
+                checked={showOtherChildren}
+                onChange={(e) => {
+                  setShowOtherChildren(e.target.checked);
+                  setPendingBatchMismatchChildren([]);
+                }}
+                className="h-3.5 w-3.5 accent-primary"
+              />
+              <span>Mostrar outras crianças</span>
+            </label>
+          </div>
+
+          {batchSearchQuery.isPending ? (
+            <p className="py-4 text-center text-sm text-muted">Carregando lista da chamada...</p>
+          ) : null}
+
+          {batchSearchQuery.isSuccess && visibleBatchChildren.length === 0 ? (
+            <div className="space-y-2 py-4 text-center text-sm text-muted">
+              <p>
+                {showOtherChildren
+                  ? 'Nenhuma criança encontrada.'
+                  : 'Nenhuma criança prevista para esta sala.'}
+              </p>
+              {!showOtherChildren && hiddenMatchesCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setShowOtherChildren(true)}
+                >
+                  Mostrar outras crianças ({hiddenMatchesCount})
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {batchSearchQuery.isSuccess && visibleBatchChildren.length > 0 ? (
+            <div className="flex max-h-72 flex-col gap-2 overflow-y-auto pr-1">
+              {visibleBatchChildren.map((child) => {
+                const isSelected = selectedBatchChildIds.includes(child.childPersonId);
+                const hasCare = Boolean(
+                  child.care.allergies || child.care.medicalNotes || child.care.specialNeeds,
+                );
+                const ageEval = evaluateKidsRoomAgeMatch({
+                  rooms: activeRooms,
+                  selectedRoomId: batchRoomId || null,
+                  ageYears: child.ageYears,
+                  defaultRoomId: child.defaultRoomId,
+                });
+
+                return (
+                  <label
+                    key={child.childPersonId}
+                    className={`flex items-start gap-2.5 rounded-md border p-3 text-sm ${
+                      child.isCheckedInActiveSession
+                        ? 'cursor-not-allowed border-border bg-surface-muted/40 opacity-70'
+                        : isSelected
+                          ? 'cursor-pointer border-primary bg-primary-soft/30'
+                          : 'cursor-pointer border-border hover:bg-surface-muted/30'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Marcar presença de ${child.fullName}`}
+                      checked={isSelected}
+                      disabled={child.isCheckedInActiveSession}
+                      onChange={() => toggleBatchChild(child.childPersonId)}
+                      className="mt-0.5 h-4 w-4 accent-primary"
+                    />
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-medium text-ink">{child.fullName}</span>
+                        {child.ageYears !== null ? (
+                          <Badge variant="secondary">{child.ageYears} anos</Badge>
+                        ) : null}
+                        {child.affiliation === PersonAffiliation.VISITOR ? (
+                          <Badge variant="warning">Visitante</Badge>
+                        ) : null}
+                        {hasCare ? <Badge variant="warning">Alergia / Cuidados</Badge> : null}
+                        {child.isCheckedInActiveSession ? (
+                          <Badge variant="primary">Já presente</Badge>
+                        ) : null}
+                        {ageEval.requiresConfirmation && !child.isCheckedInActiveSession ? (
+                          <Badge variant="warning">Fora da faixa</Badge>
+                        ) : null}
+                      </div>
+                      {child.guardians.length > 0 ? (
+                        <p className="text-xs text-muted">
+                          Resp.:{' '}
+                          {child.guardians.map((g) => g.displayName || g.fullName).join(' · ')}
+                        </p>
+                      ) : null}
+                    </div>
+                  </label>
+                );
+              })}
+
+              {!showOtherChildren && hiddenMatchesCount > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setShowOtherChildren(true)}
+                >
+                  Mostrar outras crianças ({hiddenMatchesCount})
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {pendingBatchMismatchChildren.length > 0 && selectedBatchRoom ? (
+            <div className="flex flex-col gap-2 rounded-md border border-warning-border bg-warning-bg p-3 text-xs text-warning">
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <div className="space-y-1">
+                  <p className="font-semibold">
+                    Algumas crianças estão fora da faixa de {selectedBatchRoom.name} (
+                    {selectedBatchRoom.minAgeYears}–{selectedBatchRoom.maxAgeYears} anos):
+                  </p>
+                  <ul className="list-inside list-disc space-y-0.5 text-ink">
+                    {pendingBatchMismatchChildren.map((child) => (
+                      <li key={child.childPersonId}>
+                        {child.displayName || child.fullName}
+                        {child.ageYears !== null ? ` (${child.ageYears} anos)` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setPendingBatchMismatchChildren([])}
+                  disabled={batchCheckinMutation.isPending}
+                >
+                  Revisar seleção
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={batchCheckinMutation.isPending}
+                  onClick={() => {
+                    void executeBatchCheckin();
+                  }}
+                >
+                  {batchCheckinMutation.isPending
+                    ? 'Confirmando...'
+                    : `Confirmar mesmo assim (${selectedBatchChildIds.length})`}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex justify-end gap-2 border-t border-border pt-3">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              disabled={batchCheckinMutation.isPending || selectedBatchChildIds.length === 0}
+              onClick={handleBatchConfirmClick}
+            >
+              {batchCheckinMutation.isPending
+                ? 'Confirmando...'
+                : `Confirmar presença (${selectedBatchChildIds.length})`}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {mode === 'registered' ? (
         <div className="flex flex-col gap-3">
           <div className="relative">
@@ -331,19 +809,19 @@ function InnerQuickCheckin({
             />
           </div>
 
-          {searchQuery.isPending ? (
+          {registeredSearchQuery.isPending ? (
             <p className="py-4 text-center text-sm text-muted">Buscando crianças...</p>
           ) : null}
 
-          {searchQuery.isSuccess && searchQuery.data.data.length === 0 ? (
+          {registeredSearchQuery.isSuccess && registeredSearchQuery.data.data.length === 0 ? (
             <p className="py-4 text-center text-sm text-muted">
               Nenhuma criança encontrada. Use a aba Visitante expresso para cadastrar na hora.
             </p>
           ) : null}
 
-          {searchQuery.isSuccess ? (
+          {registeredSearchQuery.isSuccess ? (
             <div className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-1">
-              {searchQuery.data.data.map((child) => {
+              {registeredSearchQuery.data.data.map((child) => {
                 const chosenRoomId =
                   selectedRooms[child.childPersonId] ?? child.suggestedRoomId ?? '';
                 const hasCare = Boolean(
@@ -507,7 +985,9 @@ function InnerQuickCheckin({
             </div>
           ) : null}
         </div>
-      ) : (
+      ) : null}
+
+      {mode === 'visitor' ? (
         <form
           onSubmit={(e) => {
             void handleVisitorSubmit(e);
@@ -587,14 +1067,14 @@ function InnerQuickCheckin({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1">
               <label htmlFor="vis-guardian-name" className="text-sm font-medium text-ink">
-                Nome do responsável
+                {isVisitorAttendanceRoom ? 'Nome do responsável (opcional)' : 'Nome do responsável'}
               </label>
               <Input
                 id="vis-guardian-name"
                 value={guardianFullName}
                 onChange={(e) => setGuardianFullName(e.target.value)}
                 placeholder="Ex.: Fernanda Costa"
-                required
+                required={!isVisitorAttendanceRoom}
               />
             </div>
             <div className="flex flex-col gap-1">
@@ -718,7 +1198,7 @@ function InnerQuickCheckin({
             </Button>
           </div>
         </form>
-      )}
+      ) : null}
     </div>
   );
 }
@@ -750,7 +1230,7 @@ export function QuickCheckinSheet(props: QuickCheckinSheetProps) {
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
           <h2 id="quick-checkin-title" className="text-base font-semibold text-ink">
-            Novo Check-in
+            {props.initialMode === 'batch' ? 'Fazer chamada' : 'Novo Check-in'}
           </h2>
           <Button
             type="button"
@@ -764,11 +1244,14 @@ export function QuickCheckinSheet(props: QuickCheckinSheetProps) {
         </div>
         <div className="overflow-y-auto px-5 py-4">
           <InnerQuickCheckin
-            key={props.sessionId}
+            key={`${props.sessionId}:${props.initialMode ?? 'default'}:${props.initialRoomId ?? 'none'}`}
             sessionId={props.sessionId}
             sessionTitle={props.sessionTitle}
             rooms={props.rooms}
+            initialMode={props.initialMode}
+            initialRoomId={props.initialRoomId}
             onClose={props.onClose}
+            onCompleted={props.onCompleted}
           />
         </div>
       </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BatchCreateKidsCheckinSchema,
   CreateKidsRoomSchema,
   CreateKidsServiceScheduleSchema,
   CreateKidsSessionSchema,
@@ -9,6 +10,8 @@ import {
   KidsAlertStatus,
   KidsCheckinDtoSchema,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
+  KidsRoomDtoSchema,
   KidsSessionCloseReason,
   KidsSessionStatus,
   KidsSessionSummaryDtoSchema,
@@ -795,5 +798,117 @@ describe('kids-auto-sessions schemas and timezone helpers', () => {
     });
     expect(listParsed.data[0]?.closeReason).toBeNull();
     expect(KidsSessionCloseReason.AUTO_SAFETY_CAP).toBe('AUTO_SAFETY_CAP');
+  });
+});
+
+describe('kids-batch-checkin schemas and helpers', () => {
+  it('validates checkinMode in room schemas and defaults DTOs to PICKUP_CODE', () => {
+    expect(
+      CreateKidsRoomSchema.parse({
+        name: 'Juniores',
+        minAgeYears: 9,
+        maxAgeYears: 11,
+        checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+      }).checkinMode,
+    ).toBe(KidsRoomCheckinMode.ATTENDANCE);
+
+    expect(
+      UpdateKidsRoomSchema.parse({
+        checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+      }),
+    ).toEqual({ checkinMode: KidsRoomCheckinMode.ATTENDANCE });
+
+    const roomDto = KidsRoomDtoSchema.parse({
+      id: '550e8400-e29b-41d4-a716-446655440030',
+      churchId: '550e8400-e29b-41d4-a716-446655440000',
+      name: 'Berçário',
+      slug: 'bercario',
+      minAgeYears: 0,
+      maxAgeYears: 2,
+      displayOrder: 10,
+      capacity: null,
+      notes: null,
+      isActive: true,
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+    });
+    expect(roomDto.checkinMode).toBe(KidsRoomCheckinMode.PICKUP_CODE);
+
+    const sessionDto = KidsSessionSummaryDtoSchema.parse({
+      id: '550e8400-e29b-41d4-a716-446655440040',
+      churchId: '550e8400-e29b-41d4-a716-446655440000',
+      title: 'Culto Domingo Manhã',
+      sessionDate: '2026-12-20',
+      startTime: '09:30',
+      status: KidsSessionStatus.OPEN,
+      notes: null,
+      activeCheckinsCount: 2,
+      checkedOutCount: 0,
+      totalCheckinsCount: 2,
+      visitorsCount: 0,
+      pendingAlertsCount: 0,
+      roomBreakdown: [],
+      closedAt: null,
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+    });
+    expect(sessionDto.pendingPickupCheckinsCount).toBe(0);
+  });
+
+  it('validates BatchCreateKidsCheckinSchema with unique UUIDs', () => {
+    const roomId = '550e8400-e29b-41d4-a716-446655440030';
+    const childA = '550e8400-e29b-41d4-a716-446655440021';
+    const childB = '550e8400-e29b-41d4-a716-446655440022';
+
+    expect(BatchCreateKidsCheckinSchema.safeParse({ roomId, childPersonIds: [] }).success).toBe(
+      false,
+    );
+    expect(
+      BatchCreateKidsCheckinSchema.safeParse({ roomId, childPersonIds: [childA, childA] }).success,
+    ).toBe(false);
+    expect(
+      BatchCreateKidsCheckinSchema.parse({
+        roomId,
+        childPersonIds: [childA, childB],
+        checkinNotes: '  ',
+      }),
+    ).toEqual({
+      roomId,
+      childPersonIds: [childA, childB],
+      checkinNotes: null,
+    });
+  });
+
+  it('allows optional guardianFullName in QuickVisitorCheckinSchema while rejecting 1-char name', () => {
+    const base = {
+      childFullName: 'Lucas Andrade',
+      childApproximateAgeYears: 10,
+      roomId: '550e8400-e29b-41d4-a716-446655440030',
+    };
+    expect(
+      QuickVisitorCheckinSchema.parse({ ...base, guardianFullName: '' }).guardianFullName,
+    ).toBe(null);
+    expect(QuickVisitorCheckinSchema.safeParse({ ...base, guardianFullName: 'A' }).success).toBe(
+      false,
+    );
+    expect(
+      QuickVisitorCheckinSchema.parse({ ...base, guardianFullName: '  Maria Andrade  ' })
+        .guardianFullName,
+    ).toBe('Maria Andrade');
+  });
+
+  it('formats alert display message using first name without code when pickupCode is null', () => {
+    const message = formatKidsAlertDisplayMessage({
+      mode: KidsAlertDisplayMode.CODE_ONLY,
+      prefix: 'Ministério Infantil',
+      roomName: 'Juniores',
+      pickupCode: null,
+      childFirstName: 'Pedro Henrique Silva',
+    });
+    expect(message).toBe(
+      'Ministério Infantil (Juniores) — Responsável por Pedro, favor comparecer',
+    );
+    expect(message).not.toContain('Silva');
+    expect(message).not.toContain('#');
   });
 });

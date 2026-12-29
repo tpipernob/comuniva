@@ -41,6 +41,18 @@ export const KidsAlertDisplayModeSchema = z.enum([
   KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
 ]);
 
+export const KidsRoomCheckinMode = {
+  PICKUP_CODE: 'PICKUP_CODE',
+  ATTENDANCE: 'ATTENDANCE',
+} as const;
+
+export type KidsRoomCheckinMode = (typeof KidsRoomCheckinMode)[keyof typeof KidsRoomCheckinMode];
+
+export const KidsRoomCheckinModeSchema = z.enum([
+  KidsRoomCheckinMode.PICKUP_CODE,
+  KidsRoomCheckinMode.ATTENDANCE,
+]);
+
 export const KidsSessionStatus = {
   OPEN: 'OPEN',
   CLOSED: 'CLOSED',
@@ -320,11 +332,15 @@ export function formatKidsAlertDisplayMessage(input: {
   mode: KidsAlertDisplayMode;
   prefix: string;
   roomName: string;
-  pickupCode: string;
+  pickupCode: string | null;
   childFirstName: string;
 }): string {
   const prefix = input.prefix.trim() || DEFAULT_KIDS_ALERT_PREFIX;
   const header = `${prefix} (${input.roomName.trim()})`;
+  if (!input.pickupCode) {
+    const safeFirstName = extractChildFirstName(input.childFirstName);
+    return `${header} — Responsável por ${safeFirstName}, favor comparecer`;
+  }
   if (input.mode === KidsAlertDisplayMode.CODE_AND_FIRST_NAME) {
     const safeFirstName = extractChildFirstName(input.childFirstName);
     return `${header} — Responsável por ${safeFirstName} (#${input.pickupCode}), favor comparecer`;
@@ -593,6 +609,7 @@ export const CreateKidsRoomSchema = z
     displayOrder: z.number().int().min(0).max(999).optional(),
     capacity: z.number().int().min(1, 'A capacidade mínima é 1.').max(500).nullable().optional(),
     notes: optionalNullableTrimmed(240, 'As observações devem ter no máximo 240 caracteres.'),
+    checkinMode: KidsRoomCheckinModeSchema.optional(),
   })
   .refine((data) => data.maxAgeYears >= data.minAgeYears, {
     message: 'A idade máxima deve ser maior ou igual à idade mínima.',
@@ -613,6 +630,7 @@ export const UpdateKidsRoomSchema = z
     displayOrder: z.number().int().min(0).max(999).optional(),
     capacity: z.number().int().min(1).max(500).nullable().optional(),
     notes: optionalNullableTrimmed(240, 'As observações devem ter no máximo 240 caracteres.'),
+    checkinMode: KidsRoomCheckinModeSchema.optional(),
     isActive: z.boolean().optional(),
   })
   .refine(
@@ -623,6 +641,7 @@ export const UpdateKidsRoomSchema = z
       data.displayOrder !== undefined ||
       data.capacity !== undefined ||
       data.notes !== undefined ||
+      data.checkinMode !== undefined ||
       data.isActive !== undefined,
     { message: 'Informe ao menos um campo para atualizar.' },
   )
@@ -843,6 +862,21 @@ export const CreateKidsCheckinSchema = z.object({
 
 export type CreateKidsCheckinInput = z.infer<typeof CreateKidsCheckinSchema>;
 
+export const BatchCreateKidsCheckinSchema = z.object({
+  roomId: z.string().uuid('Sala inválida.'),
+  childPersonIds: z
+    .array(z.string().uuid('Criança inválida.'))
+    .min(1, 'Selecione ao menos uma criança.')
+    .max(100, 'Selecione no máximo 100 crianças por vez.')
+    .refine((ids) => new Set(ids).size === ids.length, 'Há crianças duplicadas na seleção.'),
+  checkinNotes: optionalNullableTrimmed(
+    240,
+    'As observações do check-in devem ter no máximo 240 caracteres.',
+  ),
+});
+
+export type BatchCreateKidsCheckinInput = z.infer<typeof BatchCreateKidsCheckinSchema>;
+
 export const QuickVisitorCheckinSchema = z
   .object({
     childFullName: z
@@ -870,11 +904,10 @@ export const QuickVisitorCheckinSchema = z
       400,
       'As necessidades especiais devem ter no máximo 400 caracteres.',
     ),
-    guardianFullName: z
-      .string()
-      .trim()
-      .min(2, 'O nome do responsável deve ter pelo menos 2 caracteres.')
-      .max(120, 'O nome do responsável deve ter no máximo 120 caracteres.'),
+    guardianFullName: optionalNullableTrimmed(
+      120,
+      'O nome do responsável deve ter no máximo 120 caracteres.',
+    ),
     guardianPhone: optionalNullableTrimmed(30, 'O telefone deve ter no máximo 30 caracteres.'),
     guardianRelationship: GuardianRelationshipSchema.optional(),
     roomId: z.string().uuid('Sala inválida.'),
@@ -882,6 +915,10 @@ export const QuickVisitorCheckinSchema = z
       240,
       'As observações do check-in devem ter no máximo 240 caracteres.',
     ),
+  })
+  .refine((data) => !data.guardianFullName || data.guardianFullName.length >= 2, {
+    message: 'O nome do responsável deve ter pelo menos 2 caracteres.',
+    path: ['guardianFullName'],
   })
   .refine(
     (data) =>
@@ -1070,6 +1107,7 @@ export const KidsRoomDtoSchema = z.object({
   displayOrder: z.number().int(),
   capacity: z.number().int().nullable(),
   notes: z.string().nullable(),
+  checkinMode: KidsRoomCheckinModeSchema.default(KidsRoomCheckinMode.PICKUP_CODE),
   isActive: z.boolean(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
@@ -1235,6 +1273,7 @@ export const KidsSessionSummaryDtoSchema = z.object({
   canCancelOpening: z.boolean().default(false),
   scheduledOpenTime: z.string().nullable().default(null),
   activeCheckinsCount: z.number().int(),
+  pendingPickupCheckinsCount: z.number().int().default(0),
   checkedOutCount: z.number().int(),
   totalCheckinsCount: z.number().int(),
   visitorsCount: z.number().int(),
@@ -1254,7 +1293,7 @@ export const KidsAlertDtoSchema = z.object({
   checkinId: z.string().uuid(),
   roomId: z.string().uuid(),
   roomName: z.string(),
-  pickupCode: z.string(),
+  pickupCode: z.string().nullable(),
   reason: KidsAlertReasonSchema.nullable(),
   internalNote: z.string().nullable(),
   displayMessage: z.string(),
@@ -1287,8 +1326,9 @@ export const KidsCheckinDtoSchema = z.object({
   childAffiliation: PersonAffiliationSchema,
   roomId: z.string().uuid(),
   roomName: z.string(),
-  pickupNumber: z.number().int(),
-  pickupCode: z.string(),
+  checkinMode: KidsRoomCheckinModeSchema.default(KidsRoomCheckinMode.PICKUP_CODE),
+  pickupNumber: z.number().int().nullable(),
+  pickupCode: z.string().nullable(),
   status: KidsCheckinStatusSchema,
   care: KidsChildCareDtoSchema,
   defaultRoomId: z.string().uuid().nullable().default(null),
@@ -1305,6 +1345,15 @@ export const KidsCheckinDtoSchema = z.object({
 });
 
 export type KidsCheckinDto = z.infer<typeof KidsCheckinDtoSchema>;
+
+export const BatchCreateKidsCheckinResponseSchema = z.object({
+  created: z.array(KidsCheckinDtoSchema),
+  skippedAlreadyCheckedInIds: z.array(z.string().uuid()),
+});
+
+export type BatchCreateKidsCheckinResponseDto = z.infer<
+  typeof BatchCreateKidsCheckinResponseSchema
+>;
 
 export const KidsSessionDetailDtoSchema = z.object({
   session: KidsSessionSummaryDtoSchema,
@@ -1329,7 +1378,7 @@ export const BridgePendingAlertDtoSchema = z.object({
   churchId: z.string().uuid(),
   sessionId: z.string().uuid(),
   roomName: z.string(),
-  pickupCode: z.string(),
+  pickupCode: z.string().nullable(),
   displayMessage: z.string(),
   durationSeconds: z.number().int(),
   triggeredAt: z.string().datetime(),
@@ -1359,8 +1408,9 @@ export const MyChildCheckinDtoSchema = z.object({
   childDisplayName: z.string().nullable(),
   roomId: z.string().uuid(),
   roomName: z.string(),
-  pickupNumber: z.number().int(),
-  pickupCode: z.string(),
+  checkinMode: KidsRoomCheckinModeSchema.default(KidsRoomCheckinMode.PICKUP_CODE),
+  pickupNumber: z.number().int().nullable(),
+  pickupCode: z.string().nullable(),
   status: KidsCheckinStatusSchema,
   droppedOffByName: z.string().nullable(),
   checkedInAt: z.string().datetime(),

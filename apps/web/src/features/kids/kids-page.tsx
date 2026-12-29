@@ -1,6 +1,7 @@
 import {
   ChurchRole,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
   PersonAffiliation,
@@ -48,6 +49,7 @@ import {
   useCancelKidsCheckinMutation,
   useCancelKidsSessionOpeningMutation,
   useChangeCheckinRoomMutation,
+  useCheckoutKidsCheckinMutation,
   useCloseKidsSessionMutation,
   useDeleteKidsScheduleMutation,
   useExtendKidsSessionMutation,
@@ -66,7 +68,11 @@ import { KidsSubNav } from './kids-subnav';
 import { KidsScheduleSheet } from './kids-schedule-sheet';
 import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
-import { QuickCheckinSheet } from './quick-checkin-sheet';
+import {
+  PickupReceiptContent,
+  QuickCheckinSheet,
+  type QuickCheckinMode,
+} from './quick-checkin-sheet';
 import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
@@ -106,7 +112,12 @@ export function KidsPage() {
     useState<KidsSessionSummaryDto | null>(null);
 
   // Sheets
-  const [checkinSheetOpen, setCheckinSheetOpen] = useState(false);
+  const [checkinSheetState, setCheckinSheetState] = useState<{
+    isOpen: boolean;
+    initialMode?: QuickCheckinMode;
+    initialRoomId?: string | null;
+  }>({ isOpen: false });
+  const [movedCodeReceipt, setMovedCodeReceipt] = useState<KidsCheckinDto | null>(null);
   const [checkoutTarget, setCheckoutTarget] = useState<KidsCheckinDto | null>(null);
   const [alertTarget, setAlertTarget] = useState<KidsCheckinDto | null>(null);
   const [careTarget, setCareTarget] = useState<KidsCheckinDto | null>(null);
@@ -171,6 +182,7 @@ export function KidsPage() {
   const closeSessionMutation = useCloseKidsSessionMutation();
   const cancelSessionOpeningMutation = useCancelKidsSessionOpeningMutation();
   const changeRoomMutation = useChangeCheckinRoomMutation();
+  const checkoutMutation = useCheckoutKidsCheckinMutation();
   const cancelCheckinMutation = useCancelKidsCheckinMutation();
   const updateScheduleMutation = useUpdateKidsScheduleMutation();
   const deleteScheduleMutation = useDeleteKidsScheduleMutation();
@@ -181,6 +193,8 @@ export function KidsPage() {
 
   const rooms = roomsQuery.data?.data ?? [];
   const activeRooms = rooms.filter((r) => r.isActive);
+  const filteredActiveRoom =
+    roomFilterId === 'all' ? null : (activeRooms.find((r) => r.id === roomFilterId) ?? null);
   const checkins = (detailQuery.data?.checkins ?? []).filter(
     (c) => c.status === KidsCheckinStatus.CHECKED_IN,
   );
@@ -282,13 +296,41 @@ export function KidsPage() {
 
   async function handleMoveRoom(checkinId: string, roomId: string) {
     setFeedback(null);
+    const previous = checkins.find((c) => c.id === checkinId) ?? null;
     try {
-      await changeRoomMutation.mutateAsync({ checkinId, input: { roomId } });
+      const updated = await changeRoomMutation.mutateAsync({ checkinId, input: { roomId } });
+      if (previous && previous.pickupCode === null && updated.pickupCode !== null) {
+        setMovedCodeReceipt(updated);
+        setFeedback({
+          variant: 'success',
+          message: `${updated.childFullName} movida para ${updated.roomName} com código #${updated.pickupCode}.`,
+        });
+        return;
+      }
       setFeedback({ variant: 'success', message: 'Criança movida de sala.' });
     } catch (error) {
       setFeedback({
         variant: 'danger',
         message: getKidsErrorMessage(error, 'Não foi possível trocar a sala.'),
+      });
+    }
+  }
+
+  async function handleQuickExit(checkin: KidsCheckinDto) {
+    setFeedback(null);
+    try {
+      await checkoutMutation.mutateAsync({
+        checkinId: checkin.id,
+        input: {},
+      });
+      setFeedback({
+        variant: 'success',
+        message: `Saída registrada para ${checkin.childFullName}.`,
+      });
+    } catch (error) {
+      setFeedback({
+        variant: 'danger',
+        message: getKidsErrorMessage(error, 'Não foi possível registrar a saída.'),
       });
     }
   }
@@ -302,7 +344,9 @@ export function KidsPage() {
       setCancelTarget(null);
       setFeedback({
         variant: 'success',
-        message: `Check-in de ${target.childFullName} (#${target.pickupCode}) cancelado.`,
+        message: target.pickupCode
+          ? `Check-in de ${target.childFullName} (#${target.pickupCode}) cancelado.`
+          : `Check-in de ${target.childFullName} cancelado.`,
       });
     } catch (error) {
       setCancelTarget(null);
@@ -436,8 +480,38 @@ export function KidsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      {activeSessionId &&
+                      filteredActiveRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE ? (
+                        <Button
+                          size="sm"
+                          onClick={() =>
+                            setCheckinSheetState({
+                              isOpen: true,
+                              initialMode: 'batch',
+                              initialRoomId: filteredActiveRoom.id,
+                            })
+                          }
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                          <span>Fazer chamada</span>
+                        </Button>
+                      ) : null}
                       {activeSessionId ? (
-                        <Button size="sm" onClick={() => setCheckinSheetOpen(true)}>
+                        <Button
+                          size="sm"
+                          variant={
+                            filteredActiveRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE
+                              ? 'outline'
+                              : 'primary'
+                          }
+                          onClick={() =>
+                            setCheckinSheetState({
+                              isOpen: true,
+                              initialMode: 'registered',
+                              initialRoomId: filteredActiveRoom?.id ?? null,
+                            })
+                          }
+                        >
                           <Plus className="h-4 w-4" aria-hidden="true" />
                           <span>Novo Check-in</span>
                         </Button>
@@ -627,8 +701,8 @@ export function KidsPage() {
                                   )
                                 : '')}
                           </strong>{' '}
-                          — aguardando retirada de {detailQuery.data.session.activeCheckinsCount}{' '}
-                          criança(s).
+                          — aguardando retirada de{' '}
+                          {detailQuery.data.session.pendingPickupCheckinsCount} criança(s).
                         </span>
                         <div className="flex flex-wrap gap-2">
                           <Button
@@ -821,9 +895,11 @@ export function KidsPage() {
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0 space-y-1">
                                   <div className="flex flex-wrap items-center gap-2">
-                                    <span className="inline-flex h-8 items-center rounded-md bg-primary px-2.5 text-sm font-bold text-primary-fg">
-                                      #{checkin.pickupCode}
-                                    </span>
+                                    {checkin.pickupCode ? (
+                                      <span className="inline-flex h-8 items-center rounded-md bg-primary px-2.5 text-sm font-bold text-primary-fg">
+                                        #{checkin.pickupCode}
+                                      </span>
+                                    ) : null}
                                     <h3 className="text-base font-semibold text-ink">
                                       {checkin.childFullName}
                                     </h3>
@@ -997,9 +1073,21 @@ export function KidsPage() {
                                   <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
                                   <span>Cancelar check-in</span>
                                 </Button>
-                                <Button size="sm" onClick={() => setCheckoutTarget(checkin)}>
-                                  Registrar retirada
-                                </Button>
+                                {checkin.checkinMode === KidsRoomCheckinMode.ATTENDANCE ? (
+                                  <Button
+                                    size="sm"
+                                    disabled={checkoutMutation.isPending}
+                                    onClick={() => {
+                                      void handleQuickExit(checkin);
+                                    }}
+                                  >
+                                    Registrar saída
+                                  </Button>
+                                ) : (
+                                  <Button size="sm" onClick={() => setCheckoutTarget(checkin)}>
+                                    Registrar retirada
+                                  </Button>
+                                )}
                               </div>
                             </CardContent>
                           </Card>
@@ -1201,12 +1289,48 @@ export function KidsPage() {
       ) : null}
 
       <QuickCheckinSheet
-        isOpen={checkinSheetOpen}
+        isOpen={checkinSheetState.isOpen}
         sessionId={activeSessionId}
         sessionTitle={detailQuery.data?.session.title ?? 'Culto'}
         rooms={rooms}
-        onClose={() => setCheckinSheetOpen(false)}
+        initialMode={checkinSheetState.initialMode}
+        initialRoomId={checkinSheetState.initialRoomId}
+        onClose={() => setCheckinSheetState({ isOpen: false })}
+        onCompleted={(message) => {
+          setCheckinSheetState({ isOpen: false });
+          setFeedback({ variant: 'success', message });
+        }}
       />
+
+      {movedCodeReceipt ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMovedCodeReceipt(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="moved-code-receipt-title"
+            className="flex w-full max-w-md flex-col gap-3 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+          >
+            <div className="space-y-1 text-center">
+              <h2 id="moved-code-receipt-title" className="text-base font-semibold text-ink">
+                Código de retirada gerado
+              </h2>
+              <p className="text-xs text-muted">
+                Como a criança foi movida para uma sala com código, repasse este código aos pais.
+              </p>
+            </div>
+            <PickupReceiptContent
+              checkin={movedCodeReceipt}
+              sessionTitle={detailQuery.data?.session.title ?? 'Culto'}
+              onDone={() => setMovedCodeReceipt(null)}
+            />
+          </div>
+        </div>
+      ) : null}
 
       <CheckoutSheet
         isOpen={checkoutTarget !== null}
@@ -1409,11 +1533,12 @@ export function KidsPage() {
                 {formatKidsDate(confirmCloseSession.sessionDate)}
                 {confirmCloseSession.startTime ? ` às ${confirmCloseSession.startTime}` : ''})
               </p>
-              {confirmCloseSession.activeCheckinsCount > 0 ? (
+              {confirmCloseSession.pendingPickupCheckinsCount > 0 ? (
                 <Alert variant="warning">
                   Ainda há{' '}
                   <strong>
-                    {confirmCloseSession.activeCheckinsCount} criança(s) sem retirada registrada
+                    {confirmCloseSession.pendingPickupCheckinsCount} criança(s) sem retirada
+                    registrada
                   </strong>
                   . Ao encerrar agora, o status &ldquo;Em sala&rdquo; dos pais será fechado e
                   eventuais avisos pendentes serão cancelados.
@@ -1447,14 +1572,14 @@ export function KidsPage() {
                 onClick={() => {
                   void handleCloseSession(
                     confirmCloseSession.id,
-                    confirmCloseSession.activeCheckinsCount > 0,
+                    confirmCloseSession.pendingPickupCheckinsCount > 0,
                   );
                 }}
               >
                 {closeSessionMutation.isPending
                   ? 'Encerrando...'
-                  : confirmCloseSession.activeCheckinsCount > 0
-                    ? `Encerrar mesmo com ${confirmCloseSession.activeCheckinsCount} criança(s) presentes`
+                  : confirmCloseSession.pendingPickupCheckinsCount > 0
+                    ? `Encerrar mesmo com ${confirmCloseSession.pendingPickupCheckinsCount} criança(s) presentes`
                     : 'Confirmar encerramento'}
               </Button>
             </div>
@@ -1484,7 +1609,9 @@ export function KidsPage() {
               <p className="text-sm text-muted">
                 Tem certeza que deseja cancelar o check-in de{' '}
                 <strong className="text-ink">
-                  #{cancelTarget.pickupCode} · {cancelTarget.childFullName}
+                  {cancelTarget.pickupCode
+                    ? `#${cancelTarget.pickupCode} · ${cancelTarget.childFullName}`
+                    : cancelTarget.childFullName}
                 </strong>
                 ?
               </p>

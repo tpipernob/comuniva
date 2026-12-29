@@ -13,6 +13,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import {
+  BatchCreateKidsCheckinSchema,
   ChangeCheckinRoomSchema,
   CheckoutKidsCheckinSchema,
   ChurchRole,
@@ -39,6 +40,8 @@ import {
   UpsertMyChildCareSchema,
   UuidParamSchema,
   type ApproveDependentLinkRequestResponseDto,
+  type BatchCreateKidsCheckinInput,
+  type BatchCreateKidsCheckinResponseDto,
   type ChangeCheckinRoomInput,
   type CheckoutKidsCheckinInput,
   type CloseKidsSessionInput,
@@ -403,6 +406,17 @@ export class KidsCheckinController {
     @Body(new ZodValidationPipe(CreateKidsCheckinSchema)) input: CreateKidsCheckinInput,
   ): Promise<KidsCheckinDto> {
     return this.kidsService.createCheckin(actor, sessionId, input);
+  }
+
+  @Post('sessions/:sessionId/checkins/batch')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Check-in em lote para sala em modo Chamada (sem código)' })
+  async batchCreateCheckins(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('sessionId', new ZodValidationPipe(UuidParamSchema)) sessionId: string,
+    @Body(new ZodValidationPipe(BatchCreateKidsCheckinSchema)) input: BatchCreateKidsCheckinInput,
+  ): Promise<BatchCreateKidsCheckinResponseDto> {
+    return this.kidsService.batchCreateCheckins(actor, sessionId, input);
   }
 
   @Post('sessions/:sessionId/quick-visitor-checkin')

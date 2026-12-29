@@ -3,6 +3,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
@@ -18,6 +19,11 @@ export const KIDS_TEAM_ROLE_LABELS: Record<KidsTeamRole, string> = {
 export const KIDS_ALERT_DISPLAY_MODE_LABELS: Record<KidsAlertDisplayMode, string> = {
   [KidsAlertDisplayMode.CODE_ONLY]: 'Somente código + sala (mais privacidade)',
   [KidsAlertDisplayMode.CODE_AND_FIRST_NAME]: 'Código + primeiro nome + sala',
+};
+
+export const KIDS_ROOM_CHECKIN_MODE_LABELS: Record<KidsRoomCheckinMode, string> = {
+  [KidsRoomCheckinMode.PICKUP_CODE]: 'Com código',
+  [KidsRoomCheckinMode.ATTENDANCE]: 'Chamada',
 };
 
 export const KIDS_ALERT_REASON_LABELS: Record<KidsAlertReason, string> = {

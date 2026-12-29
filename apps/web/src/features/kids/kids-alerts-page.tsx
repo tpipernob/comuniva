@@ -360,12 +360,14 @@ export function KidsAlertsPage() {
                             </p>
                           </div>
 
-                          <div className="rounded-md border border-border bg-surface px-3 py-1 text-center">
-                            <span className="block text-xs text-muted">Código</span>
-                            <span className="text-xl font-bold text-primary">
-                              #{alert.pickupCode}
-                            </span>
-                          </div>
+                          {alert.pickupCode ? (
+                            <div className="rounded-md border border-border bg-surface px-3 py-1 text-center">
+                              <span className="block text-xs text-muted">Código</span>
+                              <span className="text-xl font-bold text-primary">
+                                #{alert.pickupCode}
+                              </span>
+                            </div>
+                          ) : null}
                         </div>
 
                         {alert.reason ? (

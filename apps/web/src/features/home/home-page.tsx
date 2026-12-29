@@ -389,7 +389,9 @@ export function HomePage() {
                           <p className="truncate text-xs text-muted">
                             {myActiveCheckins.length > 0
                               ? myActiveCheckins
-                                  .map((c) => `${c.roomName} · #${c.pickupCode}`)
+                                  .map((c) =>
+                                    c.pickupCode ? `${c.roomName} · #${c.pickupCode}` : c.roomName,
+                                  )
                                   .join(' · ')
                               : 'Acompanhe sala e código de retirada dos seus filhos.'}
                           </p>
@@ -589,7 +591,9 @@ export function HomePage() {
                       <p className="text-sm font-semibold text-ink">{dep.fullName}</p>
                       {activeCheckin ? (
                         <Badge variant="success" dot>
-                          {activeCheckin.roomName} · #{activeCheckin.pickupCode}
+                          {activeCheckin.pickupCode
+                            ? `${activeCheckin.roomName} · #${activeCheckin.pickupCode}`
+                            : activeCheckin.roomName}
                         </Badge>
                       ) : null}
                     </div>

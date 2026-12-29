@@ -948,6 +948,13 @@ enum KidsAlertDisplayMode {
   @@map("kids_alert_display_mode")
 }
 
+enum KidsRoomCheckinMode {
+  PICKUP_CODE
+  ATTENDANCE
+
+  @@map("kids_room_checkin_mode")
+}
+
 enum KidsSessionStatus {
   OPEN
   CLOSED
@@ -1034,8 +1041,9 @@ model KidsRoom {
   maxAgeYears  Int      @map("max_age_years")
   displayOrder Int      @default(0) @map("display_order")
   capacity     Int?
-  notes        String?  @db.VarChar(240)
-  isActive     Boolean  @default(true) @map("is_active")
+  notes        String?             @db.VarChar(240)
+  checkinMode  KidsRoomCheckinMode @default(PICKUP_CODE) @map("checkin_mode")
+  isActive     Boolean             @default(true) @map("is_active")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -1136,10 +1144,11 @@ model KidsCheckin {
   churchId             String            @map("church_id") @db.Uuid
   sessionId            String            @map("session_id") @db.Uuid
   childPersonId        String            @map("child_person_id") @db.Uuid
-  roomId               String            @map("room_id") @db.Uuid
-  pickupNumber         Int               @map("pickup_number")
-  pickupCode           String            @map("pickup_code") @db.VarChar(12)
-  status               KidsCheckinStatus @default(CHECKED_IN)
+  roomId               String              @map("room_id") @db.Uuid
+  checkinMode          KidsRoomCheckinMode @default(PICKUP_CODE) @map("checkin_mode")
+  pickupNumber         Int?                @map("pickup_number")
+  pickupCode           String?             @map("pickup_code") @db.VarChar(12)
+  status               KidsCheckinStatus   @default(CHECKED_IN)
   droppedOffByPersonId String?           @map("dropped_off_by_person_id") @db.Uuid
   droppedOffByName     String?           @map("dropped_off_by_name") @db.VarChar(120)
   checkedInByUserId    String?           @map("checked_in_by_user_id") @db.Uuid
@@ -1181,7 +1190,7 @@ model KidsParentAlert {
   sessionId           String               @map("session_id") @db.Uuid
   checkinId           String               @map("checkin_id") @db.Uuid
   roomId              String               @map("room_id") @db.Uuid
-  pickupCode          String               @map("pickup_code") @db.VarChar(12)
+  pickupCode          String?              @map("pickup_code") @db.VarChar(12)
   reason              KidsAlertReason      @default(OTHER)
   internalNote        String?              @map("internal_note") @db.VarChar(200)
   displayMessage      String               @map("display_message") @db.VarChar(240)

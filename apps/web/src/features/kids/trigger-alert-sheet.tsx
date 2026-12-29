@@ -57,7 +57,9 @@ function InnerTriggerAlert({
 
       <div className="rounded-md border border-border bg-surface-muted/40 p-3">
         <p className="text-sm font-semibold text-ink">
-          #{checkin.pickupCode} · {checkin.childFullName}
+          {checkin.pickupCode
+            ? `#${checkin.pickupCode} · ${checkin.childFullName}`
+            : checkin.childFullName}
         </p>
         <p className="text-xs text-muted">Sala: {checkin.roomName}</p>
       </div>

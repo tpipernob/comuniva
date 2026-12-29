@@ -125,17 +125,21 @@ export function HomeKidsStatusCard({ activeCheckins, targetHref }: HomeKidsStatu
                   </div>
                 </div>
 
-                <div
-                  className={cn(
-                    'flex shrink-0 flex-col items-center justify-center rounded-lg px-3.5 py-2 text-center',
-                    isAlerting ? 'bg-warning-bg text-warning' : 'bg-primary-soft text-primary',
-                  )}
-                >
-                  <span className="text-[10px] font-semibold uppercase tracking-wide">Código</span>
-                  <span className="text-2xl font-bold leading-tight tabular-nums">
-                    #{item.pickupCode}
-                  </span>
-                </div>
+                {item.pickupCode ? (
+                  <div
+                    className={cn(
+                      'flex shrink-0 flex-col items-center justify-center rounded-lg px-3.5 py-2 text-center',
+                      isAlerting ? 'bg-warning-bg text-warning' : 'bg-primary-soft text-primary',
+                    )}
+                  >
+                    <span className="text-[10px] font-semibold uppercase tracking-wide">
+                      Código
+                    </span>
+                    <span className="text-2xl font-bold leading-tight tabular-nums">
+                      #{item.pickupCode}
+                    </span>
+                  </div>
+                ) : null}
               </div>
 
               {item.activeAlert ? (
