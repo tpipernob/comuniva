@@ -51,6 +51,7 @@ describe('WorshipSchedulingController', () => {
       generateOptions: jest.fn(),
       replaceAssignments: jest.fn(),
       addServiceAssignment: jest.fn(),
+      updateServiceAssignment: jest.fn(),
       removeServiceAssignment: jest.fn(),
     } as unknown as jest.Mocked<WorshipSchedulingService>;
 
@@ -181,6 +182,17 @@ describe('WorshipSchedulingController', () => {
       functionId: FN_ID,
       teamMemberId: MEMBER_ID,
     });
+
+    await controller.updateServiceAssignment(ACTOR, SCHEDULE_ID, SERVICE_ID, ASSIGNMENT_ID, {
+      teamMemberId: MEMBER_ID,
+    });
+    expect(service.updateServiceAssignment).toHaveBeenCalledWith(
+      ACTOR,
+      SCHEDULE_ID,
+      SERVICE_ID,
+      ASSIGNMENT_ID,
+      { teamMemberId: MEMBER_ID },
+    );
 
     await controller.removeServiceAssignment(ACTOR, SCHEDULE_ID, SERVICE_ID, ASSIGNMENT_ID);
     expect(service.removeServiceAssignment).toHaveBeenCalledWith(

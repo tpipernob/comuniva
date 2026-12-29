@@ -485,6 +485,23 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
           };
           return currentDetail as never;
         }
+        if (
+          path.startsWith(
+            `/worship-scheduling/schedules/${SCHEDULE_ID}/services/${SERVICE_ID}/assignments/`,
+          )
+        ) {
+          return {
+            service: currentDetail.services[0]!,
+            diagnostics: currentDetail.diagnostics ?? {
+              unfilledSlots: [],
+              hardViolations: [],
+              softViolations: [],
+              warnings: [],
+              suggestions: [],
+              memberWorkloads: [],
+            },
+          } as never;
+        }
         throw new Error(`Unexpected PATCH ${path}`);
       }) as ApiClient['patch'],
       delete: vi.fn(),
@@ -508,10 +525,8 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
       screen.getByLabelText('Função para adicionar em Culto Domingo Noite'),
       FN_GUITAR_ID,
     );
-    await user.selectOptions(
-      screen.getByLabelText('Membro para adicionar em Culto Domingo Noite'),
-      MEMBER_GUITAR_ID,
-    );
+    await user.click(screen.getByRole('button', { name: 'Membro para adicionar em Culto Domingo Noite' }));
+    await user.click(await screen.findByRole('option', { name: /Lucas/i }));
     await user.click(screen.getByRole('button', { name: 'Adicionar' }));
 
     expect(
@@ -519,6 +534,18 @@ describe('WorshipSchedulingPage (/worship/schedules)', () => {
         'Lucas foi escalado(a) em Culto Domingo Noite apesar da indisponibilidade obrigatória.',
       ),
     ).toBeInTheDocument();
+
+    // Inline "Trocar" calls PATCH on the assignment endpoint
+    await user.click(screen.getByRole('button', { name: 'Trocar Carlão em Ministro de Louvor' }));
+    await user.click(screen.getByRole('button', { name: /Mostrar outras pessoas \(exceção\)/i }));
+    await user.click(screen.getByRole('option', { name: /Lucas/i }));
+    await waitFor(() => {
+      expect(apiClient.patch).toHaveBeenCalledWith(
+        `/worship-scheduling/schedules/${SCHEDULE_ID}/services/${SERVICE_ID}/assignments/550e8400-e29b-41d4-a716-446655440701`,
+        { teamMemberId: MEMBER_GUITAR_ID },
+        expect.anything(),
+      );
+    });
 
     await user.click(screen.getByRole('button', { name: 'Publicar escala' }));
     expect(await screen.findByText('Publicada')).toBeInTheDocument();

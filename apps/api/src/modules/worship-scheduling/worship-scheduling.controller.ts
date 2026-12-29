@@ -24,6 +24,7 @@ import {
   ListWorshipSchedulesQuerySchema,
   ReplaceDefaultSlotsSchema,
   ReplaceScheduleAssignmentsSchema,
+  UpdateServiceAssignmentSchema,
   UpdateWorshipConstraintSchema,
   UpdateWorshipScheduleSchema,
   UpdateWorshipServiceSchema,
@@ -43,6 +44,7 @@ import {
   type ListWorshipSchedulesQuery,
   type ReplaceDefaultSlotsInput,
   type ReplaceScheduleAssignmentsInput,
+  type UpdateServiceAssignmentInput,
   type UpdateWorshipConstraintInput,
   type UpdateWorshipScheduleInput,
   type UpdateWorshipServiceInput,
@@ -348,6 +350,29 @@ export class WorshipSchedulingController {
     input: CreateServiceAssignmentInput,
   ): Promise<WorshipServiceMutationResponseDto> {
     return this.worshipSchedulingService.addServiceAssignment(actor, id, serviceId, input);
+  }
+
+  @Patch('schedules/:id/services/:serviceId/assignments/:assignmentId')
+  @ApiOperation({ summary: 'Troca o membro de uma atribuição existente em um culto (edição livre)' })
+  @ApiResponse({ status: 200, description: 'Atribuição atualizada com alertas não-bloqueantes' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente para gerenciar escalas' })
+  @ApiResponse({ status: 404, description: 'Escala, culto, atribuição ou membro não encontrado' })
+  @ApiResponse({ status: 409, description: 'Membro já escalado nesta função neste culto' })
+  async updateServiceAssignment(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Param('serviceId', new ZodValidationPipe(UuidParamSchema)) serviceId: string,
+    @Param('assignmentId', new ZodValidationPipe(UuidParamSchema)) assignmentId: string,
+    @Body(new ZodValidationPipe(UpdateServiceAssignmentSchema))
+    input: UpdateServiceAssignmentInput,
+  ): Promise<WorshipServiceMutationResponseDto> {
+    return this.worshipSchedulingService.updateServiceAssignment(
+      actor,
+      id,
+      serviceId,
+      assignmentId,
+      input,
+    );
   }
 
   @Delete('schedules/:id/services/:serviceId/assignments/:assignmentId')

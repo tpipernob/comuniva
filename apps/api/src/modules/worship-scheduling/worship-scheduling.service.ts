@@ -24,6 +24,7 @@ import {
   type ListWorshipSchedulesQuery,
   type ReplaceDefaultSlotsInput,
   type ReplaceScheduleAssignmentsInput,
+  type UpdateServiceAssignmentInput,
   type UpdateWorshipConstraintInput,
   type UpdateWorshipScheduleInput,
   type UpdateWorshipServiceInput,
@@ -1317,6 +1318,71 @@ export class WorshipSchedulingService {
         );
       }
       throw error;
+    }
+
+    const record = await this.loadFullScheduleRecord(actor.churchId, schedule.id);
+    const diagnostics = await this.computeLiveDiagnostics(actor.churchId, record);
+    const updatedService = record.services.find((s) => s.id === service.id)!;
+
+    return {
+      service: this.toServiceDto(updatedService, true),
+      diagnostics,
+    };
+  }
+
+  async updateServiceAssignment(
+    actor: AuthenticatedContext,
+    scheduleId: string,
+    serviceId: string,
+    assignmentId: string,
+    input: UpdateServiceAssignmentInput,
+  ): Promise<WorshipServiceMutationResponseDto> {
+    await this.requireCanManage(actor);
+    const schedule = await this.findScheduleOrThrow(actor.churchId, scheduleId);
+    const service = await this.findServiceInScheduleOrThrow(actor.churchId, schedule.id, serviceId);
+
+    const existing = await this.prisma.worshipServiceAssignment.findFirst({
+      where: {
+        id: assignmentId,
+        churchId: actor.churchId,
+        serviceId: service.id,
+      },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Atribuição não encontrada neste culto.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const member = await this.prisma.worshipTeamMember.findFirst({
+      where: { id: input.teamMemberId, churchId: actor.churchId },
+    });
+    if (!member) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Membro da equipe de louvor não encontrado nesta igreja.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (existing.teamMemberId !== input.teamMemberId) {
+      try {
+        await this.prisma.worshipServiceAssignment.update({
+          where: { id: existing.id },
+          data: { teamMemberId: input.teamMemberId },
+        });
+      } catch (error) {
+        if (this.isPrismaUniqueViolation(error)) {
+          throw new AppException(
+            ErrorCode.CONFLICT,
+            'Este membro já está escalado nesta mesma função neste culto.',
+            HttpStatus.CONFLICT,
+          );
+        }
+        throw error;
+      }
     }
 
     const record = await this.loadFullScheduleRecord(actor.churchId, schedule.id);

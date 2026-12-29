@@ -24,6 +24,7 @@ import {
   type ListWorshipSchedulesQuery,
   type ReplaceDefaultSlotsInput,
   type ReplaceScheduleAssignmentsInput,
+  type UpdateServiceAssignmentInput,
   type UpdateWorshipConstraintInput,
   type UpdateWorshipScheduleInput,
   type UpdateWorshipServiceInput,
@@ -275,6 +276,20 @@ export function addServiceAssignment(
 ): Promise<WorshipServiceMutationResponseDto> {
   return apiClient.post(
     `/worship-scheduling/schedules/${scheduleId}/services/${serviceId}/assignments`,
+    input,
+    WorshipServiceMutationResponseSchema,
+  );
+}
+
+export function updateServiceAssignment(
+  apiClient: ApiClient,
+  scheduleId: string,
+  serviceId: string,
+  assignmentId: string,
+  input: UpdateServiceAssignmentInput,
+): Promise<WorshipServiceMutationResponseDto> {
+  return apiClient.patch(
+    `/worship-scheduling/schedules/${scheduleId}/services/${serviceId}/assignments/${assignmentId}`,
     input,
     WorshipServiceMutationResponseSchema,
   );

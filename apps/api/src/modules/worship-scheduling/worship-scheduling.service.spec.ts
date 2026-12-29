@@ -334,6 +334,7 @@ function createMockPrisma() {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn(),
       createMany: jest.fn().mockResolvedValue({ count: 0 }),
+      update: jest.fn(),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       delete: jest.fn(),
       count: jest.fn().mockResolvedValue(0),
@@ -997,6 +998,131 @@ describe('WorshipSchedulingService', () => {
         code: ErrorCode.CONFLICT,
       });
       expect(prisma.worshipScheduleConstraint.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('updateServiceAssignment', () => {
+    const ASSIGNMENT_ID = '00000000-0000-4000-8000-000000000601';
+
+    it('swaps assignment member atomically and returns updated service with diagnostics', async () => {
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipScheduleService.findFirst.mockResolvedValue({ id: SERVICE_ID });
+      prisma.worshipServiceAssignment.findFirst.mockResolvedValue({
+        id: ASSIGNMENT_ID,
+        churchId: CHURCH_ID,
+        serviceId: SERVICE_ID,
+        functionId: FN_GUITAR,
+        teamMemberId: MEMBER_1,
+      });
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({ id: MEMBER_2, churchId: CHURCH_ID });
+      prisma.worshipServiceAssignment.update.mockResolvedValue({
+        id: ASSIGNMENT_ID,
+        teamMemberId: MEMBER_2,
+      });
+
+      const res = await service.updateServiceAssignment(
+        LEADER_ACTOR,
+        SCHEDULE_ID,
+        SERVICE_ID,
+        ASSIGNMENT_ID,
+        { teamMemberId: MEMBER_2 },
+      );
+
+      expect(prisma.worshipServiceAssignment.update).toHaveBeenCalledWith({
+        where: { id: ASSIGNMENT_ID },
+        data: { teamMemberId: MEMBER_2 },
+      });
+      expect(res.service.id).toBe(SERVICE_ID);
+      expect(res.diagnostics).toBeDefined();
+    });
+
+    it('is a no-op on update when the same member is provided', async () => {
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipScheduleService.findFirst.mockResolvedValue({ id: SERVICE_ID });
+      prisma.worshipServiceAssignment.findFirst.mockResolvedValue({
+        id: ASSIGNMENT_ID,
+        churchId: CHURCH_ID,
+        serviceId: SERVICE_ID,
+        functionId: FN_GUITAR,
+        teamMemberId: MEMBER_1,
+      });
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({ id: MEMBER_1, churchId: CHURCH_ID });
+
+      const res = await service.updateServiceAssignment(
+        LEADER_ACTOR,
+        SCHEDULE_ID,
+        SERVICE_ID,
+        ASSIGNMENT_ID,
+        { teamMemberId: MEMBER_1 },
+      );
+
+      expect(prisma.worshipServiceAssignment.update).not.toHaveBeenCalled();
+      expect(res.service.id).toBe(SERVICE_ID);
+    });
+
+    it('throws 404 when assignment is missing', async () => {
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipScheduleService.findFirst.mockResolvedValue({ id: SERVICE_ID });
+      prisma.worshipServiceAssignment.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateServiceAssignment(LEADER_ACTOR, SCHEDULE_ID, SERVICE_ID, ASSIGNMENT_ID, {
+          teamMemberId: MEMBER_2,
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+      });
+    });
+
+    it('throws 404 when replacement member does not belong to church', async () => {
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipScheduleService.findFirst.mockResolvedValue({ id: SERVICE_ID });
+      prisma.worshipServiceAssignment.findFirst.mockResolvedValue({
+        id: ASSIGNMENT_ID,
+        churchId: CHURCH_ID,
+        serviceId: SERVICE_ID,
+        functionId: FN_GUITAR,
+        teamMemberId: MEMBER_1,
+      });
+      prisma.worshipTeamMember.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateServiceAssignment(LEADER_ACTOR, SCHEDULE_ID, SERVICE_ID, ASSIGNMENT_ID, {
+          teamMemberId: MEMBER_2,
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.NOT_FOUND,
+        code: ErrorCode.NOT_FOUND,
+      });
+    });
+
+    it('throws 409 on unique violation when target member is already assigned to the same function', async () => {
+      prisma.worshipSchedule.findFirst.mockResolvedValue(createFullScheduleRecord());
+      prisma.worshipScheduleService.findFirst.mockResolvedValue({ id: SERVICE_ID });
+      prisma.worshipServiceAssignment.findFirst.mockResolvedValue({
+        id: ASSIGNMENT_ID,
+        churchId: CHURCH_ID,
+        serviceId: SERVICE_ID,
+        functionId: FN_GUITAR,
+        teamMemberId: MEMBER_1,
+      });
+      prisma.worshipTeamMember.findFirst.mockResolvedValue({ id: MEMBER_2, churchId: CHURCH_ID });
+      prisma.worshipServiceAssignment.update.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+
+      await expect(
+        service.updateServiceAssignment(LEADER_ACTOR, SCHEDULE_ID, SERVICE_ID, ASSIGNMENT_ID, {
+          teamMemberId: MEMBER_2,
+        }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.CONFLICT,
+        code: ErrorCode.CONFLICT,
+      });
     });
   });
 });

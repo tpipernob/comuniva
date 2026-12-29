@@ -9,6 +9,7 @@ import type {
   ListWorshipSchedulesQuery,
   ReplaceDefaultSlotsInput,
   ReplaceScheduleAssignmentsInput,
+  UpdateServiceAssignmentInput,
   UpdateWorshipConstraintInput,
   UpdateWorshipScheduleInput,
   UpdateWorshipServiceInput,
@@ -33,6 +34,7 @@ import {
   removeServiceAssignment,
   replaceDefaultWorshipSlots,
   replaceScheduleAssignments,
+  updateServiceAssignment,
   updateWorshipConstraint,
   updateWorshipSchedule,
   updateWorshipService,
@@ -274,6 +276,25 @@ export function useAddServiceAssignmentMutation(scheduleId: string) {
       serviceId: string;
       input: CreateServiceAssignmentInput;
     }) => addServiceAssignment(apiClient, scheduleId, serviceId, input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: worshipSchedulingKeys.all });
+    },
+  });
+}
+
+export function useUpdateServiceAssignmentMutation(scheduleId: string) {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      serviceId,
+      assignmentId,
+      input,
+    }: {
+      serviceId: string;
+      assignmentId: string;
+      input: UpdateServiceAssignmentInput;
+    }) => updateServiceAssignment(apiClient, scheduleId, serviceId, assignmentId, input),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: worshipSchedulingKeys.all });
     },

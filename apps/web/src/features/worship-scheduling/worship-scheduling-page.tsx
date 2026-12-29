@@ -37,6 +37,7 @@ import {
 import { ConstraintSheet } from './constraint-sheet';
 import { DefaultSlotsSheet } from './default-slots-sheet';
 import { ScheduleAssignmentsEditor } from './schedule-assignments-editor';
+import { sortMembersByDisplayName } from './schedule-member-picker-helpers';
 import { WorshipSubNav } from '@/features/worship-team/worship-subnav';
 import { ScheduleCreateSheet } from './schedule-create-sheet';
 import { ServiceEditorSheet } from './service-editor-sheet';
@@ -62,6 +63,7 @@ import {
   useGenerateScheduleOptionsMutation,
   useRemoveServiceAssignmentMutation,
   useReplaceScheduleAssignmentsMutation,
+  useUpdateServiceAssignmentMutation,
   useUpdateWorshipScheduleMutation,
   useWorshipScheduleDetailQuery,
   useWorshipSchedulesQuery,
@@ -106,6 +108,7 @@ export function WorshipSchedulingPage() {
   const generateOptionsMutation = useGenerateScheduleOptionsMutation(activeScheduleId);
   const replaceAssignmentsMutation = useReplaceScheduleAssignmentsMutation(activeScheduleId);
   const addAssignmentMutation = useAddServiceAssignmentMutation(activeScheduleId);
+  const updateAssignmentMutation = useUpdateServiceAssignmentMutation(activeScheduleId);
   const removeAssignmentMutation = useRemoveServiceAssignmentMutation(activeScheduleId);
 
   const [activeTab, setActiveTab] = useState<ManagerTab>('services');
@@ -141,7 +144,10 @@ export function WorshipSchedulingPage() {
 
   const detail = detailQuery.data ?? null;
   const activeFunctions = useMemo(() => functionsQuery.data?.data ?? [], [functionsQuery.data]);
-  const activeMembers = useMemo(() => membersQuery.data?.data ?? [], [membersQuery.data]);
+  const activeMembers = useMemo(
+    () => sortMembersByDisplayName(membersQuery.data?.data ?? []),
+    [membersQuery.data],
+  );
   const defaultSlots = useMemo(() => defaultSlotsQuery.data?.data ?? [], [defaultSlotsQuery.data]);
 
   const filteredConstraints = useMemo(() => {
@@ -236,6 +242,23 @@ export function WorshipSchedulingPage() {
       await addAssignmentMutation.mutateAsync({
         serviceId,
         input: { functionId, teamMemberId },
+      });
+    } catch (error) {
+      setFeedback({ variant: 'danger', message: getSchedulingErrorMessage(error) });
+    }
+  }
+
+  async function handleUpdateAssignment(
+    serviceId: string,
+    assignmentId: string,
+    teamMemberId: string,
+  ) {
+    setFeedback(null);
+    try {
+      await updateAssignmentMutation.mutateAsync({
+        serviceId,
+        assignmentId,
+        input: { teamMemberId },
       });
     } catch (error) {
       setFeedback({ variant: 'danger', message: getSchedulingErrorMessage(error) });
@@ -892,11 +915,16 @@ export function WorshipSchedulingPage() {
                       canManage
                       myTeamMemberId={myMembership?.id ?? null}
                       isMutating={
-                        addAssignmentMutation.isPending || removeAssignmentMutation.isPending
+                        addAssignmentMutation.isPending ||
+                        updateAssignmentMutation.isPending ||
+                        removeAssignmentMutation.isPending
                       }
                       copiedServiceId={copiedServiceId}
                       onAddAssignment={(serviceId, functionId, teamMemberId) => {
                         void handleAddAssignment(serviceId, functionId, teamMemberId);
+                      }}
+                      onUpdateAssignment={(serviceId, assignmentId, teamMemberId) => {
+                        void handleUpdateAssignment(serviceId, assignmentId, teamMemberId);
                       }}
                       onRemoveAssignment={(serviceId, assignmentId) => {
                         void handleRemoveAssignment(serviceId, assignmentId);

@@ -16,6 +16,7 @@ import {
   Image as ImageIcon,
   Plus,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -23,6 +24,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/cn';
+import { ScheduleMemberPicker } from './schedule-member-picker';
 import { SLOT_GENDER_LABELS, formatServiceDatePtBr } from './worship-scheduling-helpers';
 
 export interface ScheduleAssignmentsEditorProps {
@@ -34,18 +36,29 @@ export interface ScheduleAssignmentsEditorProps {
   isMutating: boolean;
   copiedServiceId: string | null;
   onAddAssignment: (serviceId: string, functionId: string, teamMemberId: string) => void;
+  onUpdateAssignment?: (serviceId: string, assignmentId: string, teamMemberId: string) => void;
   onRemoveAssignment: (serviceId: string, assignmentId: string) => void;
   onCopyServiceWhatsApp: (service: WorshipScheduleServiceDto) => void;
   onOpenServiceImage?: (service: WorshipScheduleServiceDto) => void;
 }
 
-function getMemberDisplayName(member: WorshipTeamMemberPublicDto): string {
-  const display = member.person.displayName?.trim();
-  return display && display.length > 0 ? display : member.person.fullName;
-}
-
 function buildSlotKey(functionId: string, vocalGender: WorshipSlotGender): string {
   return `${functionId}:${vocalGender}`;
+}
+
+function resolveSwapVocalGender(
+  service: WorshipScheduleServiceDto,
+  assignment: WorshipScheduleServiceDto['assignments'][number],
+): WorshipSlotGender {
+  if (assignment.functionCategory !== WorshipFunctionCategory.VOCAL || !assignment.memberGender) {
+    return WorshipSlotGender.ANY;
+  }
+  const candidateGender =
+    assignment.memberGender === 'MALE' ? WorshipSlotGender.MALE : WorshipSlotGender.FEMALE;
+  const hasMatchingSlot = service.slots.some(
+    (slot) => slot.functionId === assignment.functionId && slot.vocalGender === candidateGender,
+  );
+  return hasMatchingSlot ? candidateGender : WorshipSlotGender.ANY;
 }
 
 export function ScheduleAssignmentsEditor({
@@ -57,12 +70,13 @@ export function ScheduleAssignmentsEditor({
   isMutating,
   copiedServiceId,
   onAddAssignment,
+  onUpdateAssignment,
   onRemoveAssignment,
   onCopyServiceWhatsApp,
   onOpenServiceImage,
 }: ScheduleAssignmentsEditorProps) {
   const [draftSelection, setDraftSelection] = useState<
-    Record<string, { functionId: string; teamMemberId: string }>
+    Record<string, { functionId: string; vocalGender: WorshipSlotGender; teamMemberId: string }>
   >({});
   const [onlyUnfilled, setOnlyUnfilled] = useState(false);
   const [showDiagnosticsDetails, setShowDiagnosticsDetails] = useState(false);
@@ -108,22 +122,27 @@ export function ScheduleAssignmentsEditor({
     const existing = draftSelection[serviceId];
     return {
       functionId: existing?.functionId || functions[0]?.id || '',
-      teamMemberId: existing?.teamMemberId || teamMembers[0]?.id || '',
+      vocalGender: existing?.vocalGender ?? WorshipSlotGender.ANY,
+      teamMemberId: existing?.teamMemberId ?? '',
     };
   }
 
-  function handleSelectMissingSlot(serviceId: string, functionId: string) {
-    setDraftSelection((prev) => {
-      const current = prev[serviceId];
-      return {
-        ...prev,
-        [serviceId]: {
-          functionId,
-          teamMemberId: current?.teamMemberId || teamMembers[0]?.id || '',
-        },
-      };
-    });
+  function handleSelectMissingSlot(
+    serviceId: string,
+    functionId: string,
+    vocalGender: WorshipSlotGender,
+  ) {
+    setDraftSelection((prev) => ({
+      ...prev,
+      [serviceId]: {
+        functionId,
+        vocalGender,
+        teamMemberId: '',
+      },
+    }));
   }
+
+  const functionsById = useMemo(() => new Map(functions.map((fn) => [fn.id, fn])), [functions]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -353,13 +372,21 @@ export function ScheduleAssignmentsEditor({
                       );
 
                       if (canManage && unfilled && unfilled.missingCount > 0) {
-                        const isSelected = draft.functionId === slot.functionId;
+                        const isSelected =
+                          draft.functionId === slot.functionId &&
+                          draft.vocalGender === slot.vocalGender;
                         return (
                           <button
                             key={slot.id}
                             type="button"
                             title={unfilled.reasons[0] ?? `Selecionar ${label}`}
-                            onClick={() => handleSelectMissingSlot(service.id, slot.functionId)}
+                            onClick={() =>
+                              handleSelectMissingSlot(
+                                service.id,
+                                slot.functionId,
+                                slot.vocalGender,
+                              )
+                            }
                             className={cn(
                               'inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
                               isSelected
@@ -424,16 +451,36 @@ export function ScheduleAssignmentsEditor({
                           </div>
 
                           {canManage ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={isMutating}
-                              aria-label={`Remover ${assignment.memberName} de ${assignment.functionName}`}
-                              onClick={() => onRemoveAssignment(service.id, assignment.id)}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Button>
+                            <div className="flex shrink-0 items-center gap-1">
+                              {onUpdateAssignment ? (
+                                <ScheduleMemberPicker
+                                  mode="swap"
+                                  ariaLabel={`Trocar ${assignment.memberName} em ${assignment.functionName}`}
+                                  teamMembers={teamMembers}
+                                  allServices={detail.services}
+                                  service={service}
+                                  constraints={detail.constraints}
+                                  targetFunction={functionsById.get(assignment.functionId) ?? null}
+                                  vocalGender={resolveSwapVocalGender(service, assignment)}
+                                  currentAssignmentId={assignment.id}
+                                  currentAssigneeMemberId={assignment.teamMemberId}
+                                  disabled={isMutating}
+                                  onSelect={(teamMemberId) =>
+                                    onUpdateAssignment(service.id, assignment.id, teamMemberId)
+                                  }
+                                />
+                              ) : null}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={isMutating}
+                                aria-label={`Remover ${assignment.memberName} de ${assignment.functionName}`}
+                                onClick={() => onRemoveAssignment(service.id, assignment.id)}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            </div>
                           ) : null}
                         </div>
                       );
@@ -442,55 +489,99 @@ export function ScheduleAssignmentsEditor({
                 )}
 
                 {canManage && functions.length > 0 && teamMembers.length > 0 ? (
-                  <div className="grid grid-cols-1 gap-2 border-t border-border pt-3 sm:grid-cols-[1fr_1fr_auto]">
-                    <select
-                      aria-label={`Função para adicionar em ${service.title}`}
-                      value={draft.functionId}
-                      onChange={(event) =>
-                        setDraftSelection((prev) => ({
-                          ...prev,
-                          [service.id]: { ...draft, functionId: event.target.value },
-                        }))
-                      }
-                      className="h-10 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      {functions.map((fn) => (
-                        <option key={fn.id} value={fn.id}>
-                          {fn.name}
-                        </option>
-                      ))}
-                    </select>
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
+                    {draft.vocalGender !== WorshipSlotGender.ANY ? (
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-2.5 py-0.5 text-[11px] font-medium text-primary">
+                          <span>Filtro de vocal: {SLOT_GENDER_LABELS[draft.vocalGender]}</span>
+                          <button
+                            type="button"
+                            aria-label="Limpar filtro de gênero vocal"
+                            onClick={() =>
+                              setDraftSelection((prev) => ({
+                                ...prev,
+                                [service.id]: {
+                                  ...draft,
+                                  vocalGender: WorshipSlotGender.ANY,
+                                },
+                              }))
+                            }
+                            className="cursor-pointer rounded-full p-0.5 hover:bg-primary/15"
+                          >
+                            <X className="h-3 w-3" aria-hidden="true" />
+                          </button>
+                        </span>
+                      </div>
+                    ) : null}
 
-                    <select
-                      aria-label={`Membro para adicionar em ${service.title}`}
-                      value={draft.teamMemberId}
-                      onChange={(event) =>
-                        setDraftSelection((prev) => ({
-                          ...prev,
-                          [service.id]: { ...draft, teamMemberId: event.target.value },
-                        }))
-                      }
-                      className="h-10 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      {teamMembers.map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {getMemberDisplayName(member)}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                      <select
+                        aria-label={`Função para adicionar em ${service.title}`}
+                        value={draft.functionId}
+                        onChange={(event) =>
+                          setDraftSelection((prev) => ({
+                            ...prev,
+                            [service.id]: {
+                              functionId: event.target.value,
+                              vocalGender: WorshipSlotGender.ANY,
+                              teamMemberId: '',
+                            },
+                          }))
+                        }
+                        className="h-10 rounded-md border border-border bg-surface px-2.5 text-xs text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        {functions.map((fn) => (
+                          <option key={fn.id} value={fn.id}>
+                            {fn.name}
+                          </option>
+                        ))}
+                      </select>
 
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      disabled={isMutating || !draft.functionId || !draft.teamMemberId}
-                      onClick={() =>
-                        onAddAssignment(service.id, draft.functionId, draft.teamMemberId)
-                      }
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>Adicionar</span>
-                    </Button>
+                      <ScheduleMemberPicker
+                        mode="select"
+                        ariaLabel={`Membro para adicionar em ${service.title}`}
+                        teamMembers={teamMembers}
+                        allServices={detail.services}
+                        service={service}
+                        constraints={detail.constraints}
+                        targetFunction={functionsById.get(draft.functionId) ?? null}
+                        vocalGender={draft.vocalGender}
+                        selectedMemberId={draft.teamMemberId}
+                        disabled={isMutating}
+                        onSelect={(teamMemberId) =>
+                          setDraftSelection((prev) => ({
+                            ...prev,
+                            [service.id]: { ...draft, teamMemberId },
+                          }))
+                        }
+                        onClearVocalGender={() =>
+                          setDraftSelection((prev) => ({
+                            ...prev,
+                            [service.id]: {
+                              ...draft,
+                              vocalGender: WorshipSlotGender.ANY,
+                            },
+                          }))
+                        }
+                      />
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={isMutating || !draft.functionId || !draft.teamMemberId}
+                        onClick={() => {
+                          onAddAssignment(service.id, draft.functionId, draft.teamMemberId);
+                          setDraftSelection((prev) => ({
+                            ...prev,
+                            [service.id]: { ...draft, teamMemberId: '' },
+                          }));
+                        }}
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Adicionar</span>
+                      </Button>
+                    </div>
                   </div>
                 ) : null}
               </CardContent>

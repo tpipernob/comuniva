@@ -620,6 +620,12 @@ export const CreateServiceAssignmentSchema = z.object({
 
 export type CreateServiceAssignmentInput = z.infer<typeof CreateServiceAssignmentSchema>;
 
+export const UpdateServiceAssignmentSchema = z.object({
+  teamMemberId: z.string().uuid('Selecione um membro válido.'),
+});
+
+export type UpdateServiceAssignmentInput = z.infer<typeof UpdateServiceAssignmentSchema>;
+
 export const ScheduleServiceIdParamSchema = z.object({
   id: z.string().uuid('Identificador de escala inválido.'),
   serviceId: z.string().uuid('Identificador de culto inválido.'),
