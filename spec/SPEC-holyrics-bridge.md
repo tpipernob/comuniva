@@ -13,7 +13,7 @@
 Conectar automaticamente os avisos de chamada de pais do módulo [`kids-checkin`](./SPEC-kids-checkin.md) ao **Holyrics** instalado no computador Windows da igreja **com custo zero** (sem Holyrics Plano Avançado e sem abrir portas no roteador da igreja), combinando:
 
 1. **Pareamento seguro de pontes por igreja (`holyrics_bridges`)** gerenciado exclusivamente por `ADMIN`, com token opaco exibido uma única vez e armazenado no banco apenas como hash SHA-256.
-2. **Protocolo outbound HTTPS leve** (`agent/poll` + `agent/alerts/:id/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), que mantém o status de saúde da ponte visível no Comuniva e evita _cold start_ da API em nuvem (Cloud Run / Render) durante o culto.
+2. **Protocolo outbound HTTPS leve** (`agent/poll` + `agent/alerts/:id/ack`) autenticado por `BridgeTokenGuard` (`X-Bridge-Token`), que mantém o status de saúde da ponte visível no Comuniva e evita _cold start_ da API em nuvem (Cloud Run) durante o culto.
 3. **Micro-agente local para Windows (`apps/holyrics-bridge`)** em TypeScript/Node.js 22+ LTS (zero dependências pesadas, `fetch` nativo) com adapter configurável para a **API Local gratuita do Holyrics** (`http://127.0.0.1:<porta>/api/<endpoint>?token=<token>`), deduplicação em memória, backoff exponencial e fallback garantido pela **Central de Avisos** web (`/kids/alerts`) caso a ponte ou o Holyrics fiquem indisponíveis.
 4. **Validação antes do culto:** indicador de status em tempo real (**Online**, **Holyrics inacessível**, **Offline**) e botão **Enviar aviso de teste** sem precisar abrir sessão nem cadastrar criança.
 

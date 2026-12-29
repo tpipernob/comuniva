@@ -133,7 +133,6 @@ comuniva/
 ├── tasks/                   # Planos de implementação e checklists
 ├── Dockerfile               # Build multi-estágio raiz para Google Cloud Run (API)
 ├── docker-compose.yml       # Orquestração API + Web + PostgreSQL opcional (local-db)
-├── render.yaml              # Alternativa de deploy da API no Render
 ├── vercel.json              # Configuração de deploy estático do frontend na Vercel
 ├── PERF.md                  # Baseline de performance, ledger de otimizações e guards
 └── .env.example             # Template de variáveis de ambiente
@@ -265,7 +264,7 @@ pnpm --filter @comuniva/api prisma:seed
 ### Deploy em Produção
 
 - **API principal (`Google Cloud Run` — `southamerica-east1`):** empacotada via [`Dockerfile`](Dockerfile) na raiz (build multi-estágio com contexto raiz para deploy contínuo via GitHub, porta padrão `8080`, `HEALTHCHECK` em `/api/v1/health` e suporte a `RUN_MIGRATIONS_ON_START=true` via [`apps/api/docker-entrypoint.sh`](apps/api/docker-entrypoint.sh)), mantendo baixa latência junto ao banco na região `sa-east-1` (São Paulo).
-- **Alternativa de deploy da API (Render / containers):** [`apps/api/Dockerfile`](apps/api/Dockerfile) e [`render.yaml`](render.yaml) seguem disponíveis como alternativa pronta para execução em provedores de containers ou infraestrutura própria.
+- **Alternativa de deploy da API (containers / VPS):** [`apps/api/Dockerfile`](apps/api/Dockerfile) segue disponível para execução em infraestrutura própria ou outros provedores de containers.
 - **Frontend (`apps/web`):** build estático SPA servido via hospedagem estática ([`vercel.json`](vercel.json)) ou Nginx ([`apps/web/Dockerfile`](apps/web/Dockerfile) / [`apps/web/nginx.conf`](apps/web/nginx.conf)).
 - **Ponte local Holyrics (`apps/holyrics-bridge`):** consulte [`apps/holyrics-bridge/README.md`](apps/holyrics-bridge/README.md) para instalação e configuração passo a passo no computador Windows da projeção.
 - **Checklist de produção:**
