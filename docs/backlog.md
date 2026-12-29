@@ -29,6 +29,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-012](#bl-012--iniciar-e-finalizar-o-culto-no-kids-de-maneira-automática)                                    | 2026-12-28 | `kids-checkin`       | Melhoria            | Iniciar e finalizar o culto no kids de maneira automática                                    | A definir  | Concluído |
 | [BL-013](#bl-013--sugerir-sala-automaticamente-pela-idade-e-confirmar-divergências-de-faixa-etária-no-check-in) | 2026-12-28 | `kids-checkin`       | Melhoria            | Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in | A definir  | Concluído |
 | [BL-014](#bl-014--autogestão-de-família-convites-de-cônjugeresponsável-e-solicitação-de-vínculo-de-filhos)      | 2026-12-28 | `people` / `kids`    | Melhoria            | Autogestão de família, convites de cônjuge/responsável e solicitação de vínculo de filhos    | Alta       | Concluído |
+| [BL-015](#bl-015--filtrar-e-buscar-pessoas-por-vaga-com-opção-de-exceção-e-troca-direta-na-edição-da-escala)    | 2026-12-29 | `worship-scheduling` | Melhoria            | Filtrar e buscar pessoas por vaga com opção de exceção e troca direta na edição da escala    | A definir  | Concluído |
 
 ---
 
@@ -181,3 +182,13 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Prioridade:** Alta
 - **Status:** Concluído
 - **Descrição:** Unificar a experiência **Minha Família** em `/profile` permitindo que membros criem e gerenciem seu núcleo familiar (criação híbrida: botão explícito + automática ao cadastrar 1º filho ou convidar cônjuge), convidem cônjuge/responsável ou responsável externo via busca in-app ou código/link de 7 dias para WhatsApp, sincronizem automaticamente `SPOUSE`/`RESPONSIBLE` ↔ `CHILD` em `person_guardians`, unifiquem famílias solo com aviso, solicitem vínculo no alerta de duplicidade sem vazamento de dados, e exponham UI de vincular 2º responsável e fila de solicitações pendentes para Líder do Infantil (`/kids`) e Admin (`/people`). Ver [spec/SPEC-people-family-self-service.md](../spec/SPEC-people-family-self-service.md).
+
+### BL-015 — Filtrar e buscar pessoas por vaga com opção de exceção e troca direta na edição da escala
+
+- **Data:** 2026-12-29
+- **Solicitante:** A informar
+- **Módulo:** `worship-scheduling`
+- **Tipo:** Melhoria
+- **Prioridade:** A definir
+- **Status:** Concluído
+- **Descrição:** Facilitar a seleção e substituição de pessoas na edição manual da escala do Ministério de Louvor. Substituído o `<select>` nativo por um combobox com busca (sem diferenciar caixa/acentos, pesquisando por nome exibido e nome completo), ordenação alfabética consistente (`pt-BR`) por `displayName ?? fullName` em toda a tela de escalas (corrigindo a ordem anterior baseada em `fullName`), agrupamento em **Titulares** (`PRIMARY`) e **Reservas** (`SECONDARY`) filtrados pela vaga (e por gênero vocal ao clicar em chips de vaga de Vocal com gênero, com botão **"Ver todos os gêneros"**), botão fixo **"Mostrar outras pessoas (exceção)"** preservando o termo buscado, sinais compactos por pessoa (carga mensal, função já ocupada no culto, alertas não-bloqueantes de indisponibilidade/limite e bloqueio de duplicata como `Já nesta função`/`Atual`) e ação direta **"Trocar"** em cada pessoa já escalada via endpoint atômico `PATCH /api/v1/worship-scheduling/schedules/:id/services/:serviceId/assignments/:assignmentId`.
