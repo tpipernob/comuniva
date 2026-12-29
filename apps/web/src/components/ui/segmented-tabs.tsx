@@ -21,11 +21,19 @@ export function SegmentedTabs<T extends string = string>({
   ariaLabel,
   className,
 }: SegmentedTabsProps<T>) {
+  const usesMobileGrid = items.length >= 4;
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn('flex w-full items-center gap-1 rounded-md bg-surface-muted p-1', className)}
+      className={cn(
+        'no-scrollbar w-full max-w-full gap-1 rounded-md bg-surface-muted p-1',
+        usesMobileGrid
+          ? 'grid grid-cols-2 sm:flex sm:items-center sm:overflow-x-auto'
+          : 'flex items-center overflow-x-auto',
+        className,
+      )}
     >
       {items.map((item) => {
         const isActive = item.id === activeId;
@@ -37,13 +45,18 @@ export function SegmentedTabs<T extends string = string>({
             aria-selected={isActive}
             onClick={() => onChange(item.id)}
             className={cn(
-              'min-h-9 flex-1 cursor-pointer rounded-[9px] px-3 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
+              'flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-[9px] px-2.5 text-center text-[13px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 sm:px-3',
+              usesMobileGrid ? 'sm:flex-1 sm:shrink-0' : 'shrink-0 flex-1',
               isActive
                 ? 'bg-surface font-semibold text-primary shadow-xs'
                 : 'font-medium text-muted hover:text-ink',
             )}
           >
-            {item.label}
+            <span
+              className={usesMobileGrid ? 'truncate sm:overflow-visible sm:text-clip' : undefined}
+            >
+              {item.label}
+            </span>
           </button>
         );
       })}
@@ -64,10 +77,18 @@ export interface SegmentedNavTabsProps {
 }
 
 export function SegmentedNavTabs({ items, ariaLabel, className }: SegmentedNavTabsProps) {
+  const usesMobileGrid = items.length >= 4;
+
   return (
     <nav
       aria-label={ariaLabel}
-      className={cn('flex w-full items-center gap-1 rounded-md bg-surface-muted p-1', className)}
+      className={cn(
+        'no-scrollbar w-full max-w-full gap-1 rounded-md bg-surface-muted p-1',
+        usesMobileGrid
+          ? 'grid grid-cols-2 sm:flex sm:items-center sm:overflow-x-auto'
+          : 'flex items-center overflow-x-auto',
+        className,
+      )}
     >
       {items.map((item) => (
         <NavLink
@@ -76,14 +97,19 @@ export function SegmentedNavTabs({ items, ariaLabel, className }: SegmentedNavTa
           end={item.end}
           className={({ isActive }) =>
             cn(
-              'flex min-h-9 flex-1 items-center justify-center rounded-[9px] px-3 text-[13px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1',
+              'flex min-h-9 min-w-0 items-center justify-center rounded-[9px] px-2.5 text-center text-[13px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 sm:px-3',
+              usesMobileGrid ? 'sm:flex-1 sm:shrink-0' : 'shrink-0 flex-1',
               isActive
                 ? 'bg-surface font-semibold text-primary shadow-xs'
                 : 'font-medium text-muted hover:text-ink',
             )
           }
         >
-          {item.label}
+          <span
+            className={usesMobileGrid ? 'truncate sm:overflow-visible sm:text-clip' : undefined}
+          >
+            {item.label}
+          </span>
         </NavLink>
       ))}
     </nav>
