@@ -159,6 +159,11 @@ model Church {
   kidsParentAlerts                 KidsParentAlert[]
   holyricsBridges                  HolyricsBridge[]
   holyricsBridgeTestAlerts         HolyricsBridgeTestAlert[]
+  kidsAnnualSchedules              KidsAnnualSchedule[]
+  kidsRotationTeams                KidsRotationTeam[]
+  kidsRotationTeamMembers          KidsRotationTeamMember[]
+  kidsScheduleOccurrences          KidsScheduleOccurrence[]
+  kidsScheduleRoomLessons          KidsScheduleRoomLesson[]
 
   @@map("churches")
 }
@@ -191,6 +196,8 @@ model User {
   createdHolyricsBridges    HolyricsBridge[]                 @relation("HolyricsBridgeCreatedByUser")
   requestedHolyricsTests    HolyricsBridgeTestAlert[]        @relation("HolyricsTestAlertRequestedByUser")
   resolvedDependentLinkRequests DependentLinkRequest[]         @relation("DependentLinkRequestResolvedByUser")
+  createdKidsAnnualSchedules    KidsAnnualSchedule[]           @relation("KidsAnnualScheduleCreatedByUser")
+  updatedKidsScheduleRoomLessons KidsScheduleRoomLesson[]      @relation("KidsScheduleRoomLessonUpdatedByUser")
 
   @@map("users")
 }
@@ -1010,6 +1017,7 @@ model KidsTeamMember {
 
   church Church @relation(fields: [churchId], references: [id], onDelete: Restrict)
   person Person @relation(fields: [personId], references: [id], onDelete: Restrict)
+  rotationTeamMembers KidsRotationTeamMember[]
 
   @@unique([churchId, personId])
   @@index([churchId, isActive])
@@ -1035,6 +1043,8 @@ model KidsRoom {
   childProfiles KidsChildProfile[]
   checkins      KidsCheckin[]
   parentAlerts  KidsParentAlert[]
+  rotationTeamMembers KidsRotationTeamMember[]
+  scheduleRoomLessons KidsScheduleRoomLesson[]
 
   @@unique([churchId, slug])
   @@index([churchId, isActive, displayOrder, minAgeYears, name])
@@ -1263,4 +1273,152 @@ model HolyricsBridgeTestAlert {
   @@index([bridgeId])
   @@index([requestedByUserId])
   @@map("holyrics_bridge_test_alerts")
+}
+
+// --- Kids Scheduling Module ---
+
+enum KidsAnnualScheduleStatus {
+  DRAFT
+  PUBLISHED
+
+  @@map("kids_annual_schedule_status")
+}
+
+enum KidsRotationOccurrenceStatus {
+  SCHEDULED
+  NO_KIDS
+
+  @@map("kids_rotation_occurrence_status")
+}
+
+enum KidsLessonMaterialStatus {
+  PENDING
+  DELIVERED
+
+  @@map("kids_lesson_material_status")
+}
+
+model KidsAnnualSchedule {
+  id              String                   @id @default(uuid()) @db.Uuid
+  churchId        String                   @map("church_id") @db.Uuid
+  year            Int                      @db.SmallInt
+  title           String                   @db.VarChar(120)
+  status          KidsAnnualScheduleStatus @default(DRAFT)
+  notes           String?                  @db.Text
+  publishedAt     DateTime?                @map("published_at") @db.Timestamptz(6)
+  createdByUserId String?                  @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church                   @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  createdByUser User?                    @relation("KidsAnnualScheduleCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  teams         KidsRotationTeam[]
+  teamMembers   KidsRotationTeamMember[]
+  occurrences   KidsScheduleOccurrence[]
+
+  @@unique([churchId, year])
+  @@index([churchId, status, year])
+  @@index([createdByUserId])
+  @@map("kids_annual_schedules")
+}
+
+model KidsRotationTeam {
+  id               String   @id @default(uuid()) @db.Uuid
+  churchId         String   @map("church_id") @db.Uuid
+  annualScheduleId String   @map("annual_schedule_id") @db.Uuid
+  name             String   @db.VarChar(60)
+  colorHex         String   @map("color_hex") @db.VarChar(7)
+  rotationOrder    Int      @map("rotation_order") @db.SmallInt
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church         Church                   @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  annualSchedule KidsAnnualSchedule       @relation(fields: [annualScheduleId], references: [id], onDelete: Cascade)
+  members        KidsRotationTeamMember[]
+  occurrences    KidsScheduleOccurrence[]
+
+  @@unique([annualScheduleId, name])
+  @@index([churchId, annualScheduleId, rotationOrder])
+  @@index([annualScheduleId])
+  @@map("kids_rotation_teams")
+}
+
+model KidsRotationTeamMember {
+  id               String   @id @default(uuid()) @db.Uuid
+  churchId         String   @map("church_id") @db.Uuid
+  annualScheduleId String   @map("annual_schedule_id") @db.Uuid
+  teamId           String   @map("team_id") @db.Uuid
+  roomId           String   @map("room_id") @db.Uuid
+  kidsTeamMemberId String   @map("kids_team_member_id") @db.Uuid
+  displayOrder     Int      @default(0) @map("display_order") @db.SmallInt
+  notes            String?  @db.VarChar(200)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church         Church             @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  annualSchedule KidsAnnualSchedule @relation(fields: [annualScheduleId], references: [id], onDelete: Cascade)
+  team           KidsRotationTeam   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  room           KidsRoom           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  kidsTeamMember KidsTeamMember     @relation(fields: [kidsTeamMemberId], references: [id], onDelete: Restrict)
+
+  @@unique([teamId, roomId, kidsTeamMemberId])
+  @@index([churchId, annualScheduleId])
+  @@index([teamId, roomId, displayOrder])
+  @@index([roomId])
+  @@index([kidsTeamMemberId])
+  @@map("kids_rotation_team_members")
+}
+
+model KidsScheduleOccurrence {
+  id               String                       @id @default(uuid()) @db.Uuid
+  churchId         String                       @map("church_id") @db.Uuid
+  annualScheduleId String                       @map("annual_schedule_id") @db.Uuid
+  serviceDate      DateTime                     @map("service_date") @db.Date
+  startTime        String?                      @map("start_time") @db.VarChar(5)
+  title            String                       @db.VarChar(100)
+  teamId           String?                      @map("team_id") @db.Uuid
+  status           KidsRotationOccurrenceStatus @default(SCHEDULED)
+  isExtraService   Boolean                      @default(false) @map("is_extra_service")
+  isTeamOverride   Boolean                      @default(false) @map("is_team_override")
+  notes            String?                      @db.VarChar(300)
+  createdAt        DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church         Church                   @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  annualSchedule KidsAnnualSchedule       @relation(fields: [annualScheduleId], references: [id], onDelete: Cascade)
+  team           KidsRotationTeam?        @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  lessons        KidsScheduleRoomLesson[]
+
+  @@index([churchId, serviceDate])
+  @@index([annualScheduleId, serviceDate])
+  @@index([teamId])
+  @@map("kids_schedule_occurrences")
+}
+
+model KidsScheduleRoomLesson {
+  id                  String                   @id @default(uuid()) @db.Uuid
+  churchId            String                   @map("church_id") @db.Uuid
+  occurrenceId        String                   @map("occurrence_id") @db.Uuid
+  roomId              String                   @map("room_id") @db.Uuid
+  lessonTitle         String?                  @map("lesson_title") @db.VarChar(160)
+  materialStatus      KidsLessonMaterialStatus @default(PENDING) @map("material_status")
+  materialDeliveredAt DateTime?                @map("material_delivered_at") @db.Timestamptz(6)
+  materialNotes       String?                  @map("material_notes") @db.VarChar(400)
+  materialUrl         String?                  @map("material_url") @db.Text
+  updatedByUserId     String?                  @map("updated_by_user_id") @db.Uuid
+  createdAt           DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church                 @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  occurrence    KidsScheduleOccurrence @relation(fields: [occurrenceId], references: [id], onDelete: Cascade)
+  room          KidsRoom               @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  updatedByUser User?                  @relation("KidsScheduleRoomLessonUpdatedByUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([occurrenceId, roomId])
+  @@index([churchId, roomId])
+  @@index([occurrenceId])
+  @@index([roomId])
+  @@index([updatedByUserId])
+  @@map("kids_schedule_room_lessons")
 }

@@ -1,6 +1,6 @@
 # Capability Map: Comuniva — V1 (Louvor), V2 (Infantil + Holyrics) & V3 (Membros e Famílias)
 
-Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20) · V3 Aprovada (2026-12-25) · V4 Aprovada (2026-12-26)  
+Status: V1 Concluída (2026-12-17) · V2 Concluída (2026-12-20) · V3 Aprovada (2026-12-25) · V4 Aprovada (2026-12-26) · V5 Concluída (2026-12-29)  
 Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Pager V1](../docs/ideas/comuniva-v1-louvor.md) · [Intenção V2](../docs/intent/comuniva-v2-kids-holyrics.md) · [Intenção V3](../docs/intent/comuniva-v3-members.md)
 
 ## Módulos da V1 (Ministério de Louvor — Concluída)
@@ -35,6 +35,12 @@ Referências: [Intenção V1](../docs/intent/comuniva-v1-louvor.md) · [One-Page
 | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------- |
 | `worship-chord-editor` | Criador e editor próprio de cifras em ChordPro (`chord-symbol` MIT), edição híbrida (Cifra Club ↔ ChordPro), importação (URL com SSRF guard + Colar Inteligente + arquivo), 4 modos de leitura (incl. Modo Palco), histórico de 10 revisões com trava otimista e exportação PDF lazy-loaded (`jspdf`) | `worship-repertoire` | [SPEC-worship-chord-editor.md](./SPEC-worship-chord-editor.md) |
 
+## Módulo V5 (Escala do Ministério Infantil — Concluído)
+
+| Module id         | Responsabilidade                                                                                                                                                                                                                                                                                                    | Depende de     | Especificação                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ---------------------------------------------------- |
+| `kids-scheduling` | Escala anual por rodízio de equipes configuráveis por cor (ciclos `DRAFT`/`PUBLISHED` com clonagem anual), geração de calendário com exceções (`NO_KIDS` pulando ou deslocando a fila), programação de lições e controle explícito de material por sala, exportação PNG/WhatsApp e integração na Home e no Check-in | `kids-checkin` | [SPEC-kids-scheduling.md](./SPEC-kids-scheduling.md) |
+
 ## Ordem de Construção
 
 ```text
@@ -42,6 +48,7 @@ V1: identity → people → worship-team → worship-scheduling → worship-repe
 V2: people → people-family (delta) → kids-checkin → holyrics-bridge
 V3: people → people-members (delta) → members-overview (consome também fachadas read-only de worship-team e kids-checkin)
 V4: worship-repertoire → worship-chord-editor
+V5: kids-checkin → kids-scheduling
 ```
 
 ## Regras de Fronteira
@@ -55,6 +62,6 @@ V4: worship-repertoire → worship-chord-editor
 
 - `finance` — Gestão financeira da igreja (dízimos, ofertas, despesas, auditoria e prestação de contas), em módulo independente.
 - `small-groups-discipleship` — Gestão de grupos caseiros/células e trilho de discipulado (quando virar necessidade operacional).
-- `other-ministries` — Generalização do motor de escalas para outros ministérios além do louvor (incluindo escala de voluntários do infantil).
+- `other-ministries` — Generalização do motor de escalas para outros ministérios além do louvor e do infantil (a escala do infantil foi promovida para `kids-scheduling` na V5).
 - `mobile-app` — Aplicativos nativos iOS/Android em `apps/mobile` consumindo `/api/v1`.
 - `multi-tenant-saas` — Onboarding de múltiplas igrejas, seletor de igreja na UI e cobrança.

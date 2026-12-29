@@ -89,6 +89,7 @@ export function AppShell({ children }: AppShellProps) {
   const kidsNavItems = canOperateKids
     ? [
         { to: '/kids', label: 'Check-in e salas', icon: Baby, end: true },
+        { to: '/kids/schedules', label: 'Escalas', icon: Calendar },
         { to: '/kids/alerts', label: 'Central de Avisos', icon: Bell },
       ]
     : hasKidsDependents && canViewKidsAlerts

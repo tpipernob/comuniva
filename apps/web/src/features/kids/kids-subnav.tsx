@@ -17,14 +17,17 @@ export function KidsSubNav() {
   );
   const canViewKidsHome = canOperateKids || hasKidsDependents;
 
-  if (!canViewKidsHome || !canViewAlerts) {
+  const items = [
+    ...(canViewKidsHome
+      ? [{ to: '/kids', label: canOperateKids ? 'Check-in e salas' : 'Meus filhos', end: true }]
+      : []),
+    ...(canOperateKids ? [{ to: '/kids/schedules', label: 'Escalas' }] : []),
+    ...(canViewAlerts ? [{ to: '/kids/alerts', label: 'Central de Avisos' }] : []),
+  ];
+
+  if (items.length <= 1) {
     return null;
   }
-
-  const items = [
-    { to: '/kids', label: canOperateKids ? 'Check-in e salas' : 'Meus filhos', end: true },
-    { to: '/kids/alerts', label: 'Central de Avisos' },
-  ] as const;
 
   return (
     <SegmentedNavTabs

@@ -69,6 +69,11 @@ describe('AppShell', () => {
 
     const dialog = screen.getByRole('dialog', { name: 'Mais opções' });
     expect(within(dialog).getByRole('link', { name: 'Check-in e salas' })).toBeInTheDocument();
+    expect(
+      within(dialog)
+        .getAllByRole('link', { name: 'Escalas' })
+        .some((link) => link.getAttribute('href') === '/kids/schedules'),
+    ).toBe(true);
     expect(within(dialog).getByRole('link', { name: 'Central de Avisos' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Pessoas' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Acessos' })).toBeInTheDocument();

@@ -13,6 +13,7 @@ export default defineConfig({
     'src/worship-chord-editor.ts',
     'src/worship-chord-engine.ts',
     'src/kids-checkin.ts',
+    'src/kids-scheduling.ts',
     'src/holyrics-bridge.ts',
     'src/members-overview.ts',
   ],

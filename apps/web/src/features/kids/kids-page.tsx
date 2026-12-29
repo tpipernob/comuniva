@@ -28,6 +28,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
+import { useKidsScheduleByDateQuery } from '@/features/kids-scheduling/kids-scheduling-hooks';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -173,6 +174,17 @@ export function KidsPage() {
     activeSessionId,
     canOperate && effectiveTab === 'session',
   );
+  const activeSessionDate = detailQuery.data?.session.sessionDate ?? null;
+  const kidsScheduleByDateQuery = useKidsScheduleByDateQuery(
+    activeSessionDate,
+    canOperate && effectiveTab === 'session' && Boolean(activeSessionDate),
+  );
+  const dayScheduleOccurrence =
+    kidsScheduleByDateQuery.data?.occurrences?.find((occ) => occ.status === 'SCHEDULED') ?? null;
+  const filteredRoomLesson =
+    dayScheduleOccurrence && roomFilterId !== 'all'
+      ? (dayScheduleOccurrence.rooms.find((r) => r.roomId === roomFilterId) ?? null)
+      : null;
 
   const openSessionMutation = useOpenKidsSessionMutation();
   const openScheduleNowMutation = useOpenKidsScheduleNowMutation();
@@ -724,6 +736,20 @@ export function KidsPage() {
                           {detailQuery.data.session.pendingAlertsCount} aviso(s) ativo(s)
                         </Badge>
                       ) : null}
+                      {dayScheduleOccurrence?.teamName ? (
+                        <Link to="/kids/schedules">
+                          <Badge variant="outline" className="gap-1.5">
+                            <span
+                              className="h-2 w-2 rounded-full"
+                              style={{
+                                backgroundColor: dayScheduleOccurrence.teamColorHex ?? '#0E86A8',
+                              }}
+                              aria-hidden="true"
+                            />
+                            {dayScheduleOccurrence.teamName}
+                          </Badge>
+                        </Link>
+                      ) : null}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -786,6 +812,24 @@ export function KidsPage() {
                       );
                     })}
                   </div>
+
+                  {filteredRoomLesson?.lessonTitle ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-xs">
+                      <span className="text-ink">
+                        <strong>Lição ({filteredRoomLesson.roomName}):</strong>{' '}
+                        {filteredRoomLesson.lessonTitle}
+                      </span>
+                      <Badge
+                        variant={
+                          filteredRoomLesson.materialStatus === 'DELIVERED' ? 'success' : 'warning'
+                        }
+                      >
+                        {filteredRoomLesson.materialStatus === 'DELIVERED'
+                          ? 'Material entregue'
+                          : 'Material pendente'}
+                      </Badge>
+                    </div>
+                  ) : null}
 
                   {filteredCheckins.length === 0 ? (
                     <Card>

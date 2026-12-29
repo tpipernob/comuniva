@@ -9,6 +9,7 @@ import { validateEnv } from './config/env.schema';
 import { HolyricsBridgeModule } from './modules/holyrics-bridge/holyrics-bridge.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { KidsCheckinModule } from './modules/kids-checkin/kids-checkin.module';
+import { KidsSchedulingModule } from './modules/kids-scheduling/kids-scheduling.module';
 import { MembersOverviewModule } from './modules/members-overview/members-overview.module';
 import { PeopleModule } from './modules/people/people.module';
 import { WorshipChordEditorModule } from './modules/worship-chord-editor/worship-chord-editor.module';
@@ -26,6 +27,7 @@ import { WorshipTeamModule } from './modules/worship-team/worship-team.module';
     IdentityModule,
     PeopleModule,
     KidsCheckinModule,
+    KidsSchedulingModule,
     HolyricsBridgeModule,
     WorshipTeamModule,
     WorshipSchedulingModule,

@@ -21,6 +21,8 @@ import { useAuth } from '@/features/auth/auth-context';
 import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
 import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
 import { useKidsSessionsQuery, useMyChildrenCheckinsQuery } from '@/features/kids/kids-hooks';
+import { useMyUpcomingKidsScheduleQuery } from '@/features/kids-scheduling/kids-scheduling-hooks';
+import { formatKidsScheduleFullDate } from '@/features/kids-scheduling/kids-scheduling-helpers';
 import { useMyDependentsQuery, useMyFamilyHubQuery } from '@/features/people/people-hooks';
 import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-scheduling-hooks';
 import { formatServiceDatePtBr } from '@/features/worship-scheduling/worship-scheduling-helpers';
@@ -79,6 +81,10 @@ export function HomePage() {
   const holyricsQuery = useHolyricsBridgeStatusQuery({
     enabled: Boolean(isReady && isAdmin),
   });
+  const upcomingKidsScheduleQuery = useMyUpcomingKidsScheduleQuery(
+    Boolean(isReady && canOperateKids),
+  );
+  const nextKidsAssignment = upcomingKidsScheduleQuery.data?.assignments?.[0] ?? null;
 
   const myActiveCheckins = useMemo(
     () => myChildrenCheckinsQuery.data?.activeCheckins ?? [],
@@ -143,6 +149,42 @@ export function HomePage() {
 
       {myActiveCheckins.length > 0 ? (
         <HomeKidsStatusCard activeCheckins={myActiveCheckins} targetHref={myKidsTarget} />
+      ) : null}
+
+      {effectiveView === 'personal' && nextKidsAssignment ? (
+        <Link
+          to="/kids/schedules"
+          className="flex items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-primary/40"
+        >
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: nextKidsAssignment.teamColorHex }}
+                aria-hidden="true"
+              />
+              <span className="text-xs font-semibold text-primary">Próxima escala — Infantil</span>
+              <Badge variant="outline">
+                {formatKidsScheduleFullDate(nextKidsAssignment.serviceDate)}
+                {nextKidsAssignment.startTime ? ` · ${nextKidsAssignment.startTime}` : ''}
+              </Badge>
+            </div>
+            <p className="truncate text-sm font-semibold text-ink">
+              {nextKidsAssignment.teamName} ·{' '}
+              {nextKidsAssignment.rooms.map((r) => r.roomName).join(', ')}
+            </p>
+            <p className="truncate text-xs text-muted">
+              {nextKidsAssignment.rooms
+                .map((r) =>
+                  r.lessonTitle
+                    ? `${r.roomName}: ${r.lessonTitle}`
+                    : `${r.roomName}: Lição a definir`,
+                )
+                .join(' · ')}
+            </p>
+          </div>
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+        </Link>
       ) : null}
 
       {pendingInvitesCount > 0 || pendingLinkRequestsCount > 0 ? (
@@ -362,6 +404,24 @@ export function HomePage() {
                           </p>
                         </>
                       )}
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
+                  </Link>
+                ) : null}
+
+                {canOperateKids ? (
+                  <Link
+                    to="/kids/schedules"
+                    className="flex min-h-16 items-center gap-3 py-3 transition-colors hover:bg-surface/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-primary-soft text-primary">
+                      <Calendar className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-ink">Escalas do Infantil</p>
+                      <p className="truncate text-xs text-muted">
+                        Calendário anual por equipe, lições e material por sala.
+                      </p>
                     </div>
                     <ChevronRight className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                   </Link>
