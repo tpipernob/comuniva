@@ -26,18 +26,22 @@ import {
   UpdateKidsServiceScheduleSchema,
   UpdateVisitorCheckinSchema,
   UpsertMyChildCareSchema,
+  buildKidsCheckinShortcutPath,
   buildWhatsAppShareUrl,
+  buildWhatsAppTextShareUrl,
   computeNextScheduledKidsSession,
   evaluateKidsRoomAgeMatch,
   extractChildFirstName,
   formatCheckinReceiptForWhatsApp,
   formatKidsAlertDisplayMessage,
+  formatKidsCheckinShortcutWhatsAppMessage,
   formatPickupCode,
   getKidsMaxEligibleAgeYears,
   getZonedDateParts,
   isAgeWithinKidsRoom,
   isEligibleKidsCheckinChild,
   parseTimeToMinutes,
+  resolveKidsCheckinShortcutRoom,
   slugifyKidsRoomName,
   subtractMinutesFromTime,
   suggestKidsRoomForAge,
@@ -910,5 +914,126 @@ describe('kids-batch-checkin schemas and helpers', () => {
     );
     expect(message).not.toContain('Silva');
     expect(message).not.toContain('#');
+  });
+});
+
+describe('kids-checkin arrival shortcut helpers', () => {
+  const activeRooms = [
+    { id: 'room-bercario', slug: 'bercario', name: 'Berçário' },
+    { id: 'room-jardim', slug: 'jardim', name: 'Jardim' },
+    { id: 'room-juniores', slug: 'juniores', name: 'Juniores' },
+  ];
+
+  it('resolves room by slug (case-insensitive) or stable room id', () => {
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        roomRef: 'Jardim',
+        activeRooms,
+      }),
+    ).toEqual({
+      roomId: 'room-jardim',
+      source: 'param',
+      notFound: false,
+    });
+
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        roomRef: 'room-juniores',
+        activeRooms,
+      }),
+    ).toEqual({
+      roomId: 'room-juniores',
+      source: 'param',
+      notFound: false,
+    });
+  });
+
+  it('falls back to all rooms with notFound=true when roomRef is unknown or inactive', () => {
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        roomRef: 'sala-inativa',
+        activeRooms,
+        todayScheduledRoomIds: ['room-jardim'],
+      }),
+    ).toEqual({
+      roomId: null,
+      source: 'all',
+      notFound: true,
+    });
+  });
+
+  it('auto-selects single active scheduled room when no roomRef is given', () => {
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        activeRooms,
+        todayScheduledRoomIds: ['room-juniores'],
+      }),
+    ).toEqual({
+      roomId: 'room-juniores',
+      source: 'schedule',
+      notFound: false,
+    });
+
+    // Duplicates of the same room still count as a single room
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        activeRooms,
+        todayScheduledRoomIds: ['room-juniores', 'room-juniores', 'inactive-room'],
+      }),
+    ).toEqual({
+      roomId: 'room-juniores',
+      source: 'schedule',
+      notFound: false,
+    });
+
+    // Multiple distinct active scheduled rooms fall back to all
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        activeRooms,
+        todayScheduledRoomIds: ['room-bercario', 'room-jardim'],
+      }),
+    ).toEqual({
+      roomId: null,
+      source: 'all',
+      notFound: false,
+    });
+
+    // No scheduled rooms today falls back to all
+    expect(
+      resolveKidsCheckinShortcutRoom({
+        activeRooms,
+        todayScheduledRoomIds: [],
+      }),
+    ).toEqual({
+      roomId: null,
+      source: 'all',
+      notFound: false,
+    });
+  });
+
+  it('builds check-in shortcut paths and WhatsApp sharing text safely', () => {
+    expect(buildKidsCheckinShortcutPath()).toBe('/checkin');
+    expect(buildKidsCheckinShortcutPath('  ')).toBe('/checkin');
+    expect(buildKidsCheckinShortcutPath('bercario')).toBe('/checkin/bercario');
+
+    const generalMsg = formatKidsCheckinShortcutWhatsAppMessage({
+      churchName: 'Igreja Missionária',
+      url: 'https://comuniva.app/checkin',
+    });
+    expect(generalMsg).toContain('Igreja Missionária');
+    expect(generalMsg).toContain('Recepção');
+    expect(generalMsg).toContain('https://comuniva.app/checkin');
+
+    const roomMsg = formatKidsCheckinShortcutWhatsAppMessage({
+      churchName: 'Igreja Missionária',
+      roomName: 'Juniores',
+      roomAgeRange: '9–11 anos',
+      url: 'https://comuniva.app/checkin/juniores',
+    });
+    expect(roomMsg).toContain('Juniores');
+    expect(roomMsg).toContain('9–11 anos');
+    expect(roomMsg).toContain('https://comuniva.app/checkin/juniores');
+
+    expect(buildWhatsAppTextShareUrl('Olá equipe!')).toBe('https://wa.me/?text=Ol%C3%A1%20equipe!');
   });
 });

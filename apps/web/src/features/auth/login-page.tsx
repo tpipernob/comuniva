@@ -1,6 +1,6 @@
 import { normalizeEmail } from '@comuniva/shared';
 import { Loader2, Mail } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { z } from 'zod';
 import { Alert } from '@/components/ui/alert';
@@ -8,7 +8,13 @@ import { BrandMark } from '@/components/ui/brand-mark';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAuth } from './auth-context';
-import { sanitizeRedirectPath } from './auth-helpers';
+import {
+  consumePostAuthRedirect,
+  isKidsCheckinRedirectPath,
+  peekPostAuthRedirect,
+  sanitizeRedirectPath,
+  savePostAuthRedirect,
+} from './auth-helpers';
 import { AuthBlockedCard, AuthErrorCard, AuthLoadingScreen } from './auth-status-views';
 
 const EmailSchema = z.string().trim().email('Informe um endereço de e-mail válido.');
@@ -56,14 +62,30 @@ export function LoginPage() {
   const [isMicrosoftSubmitting, setIsMicrosoftSubmitting] = useState(false);
   const [isEmailSubmitting, setIsEmailSubmitting] = useState(false);
   const [isOtpSubmitting, setIsOtpSubmitting] = useState(false);
+  const resolvedAuthRedirectRef = useRef<string | null>(null);
+
+  const redirectState = location.state as { from?: unknown } | null;
+  const stateFrom = redirectState?.from;
+
+  useEffect(() => {
+    if (stateFrom) {
+      savePostAuthRedirect(stateFrom);
+    }
+  }, [stateFrom]);
+
+  const pendingRedirectTarget = sanitizeRedirectPath(stateFrom ?? peekPostAuthRedirect());
+  const isCheckinArrival = isKidsCheckinRedirectPath(pendingRedirectTarget);
 
   if (status === 'loading') {
     return <AuthLoadingScreen />;
   }
 
   if (status === 'authenticated') {
-    const redirectState = location.state as { from?: unknown } | null;
-    return <Navigate to={sanitizeRedirectPath(redirectState?.from)} replace />;
+    if (resolvedAuthRedirectRef.current === null) {
+      const saved = consumePostAuthRedirect();
+      resolvedAuthRedirectRef.current = sanitizeRedirectPath(stateFrom ?? saved);
+    }
+    return <Navigate to={resolvedAuthRedirectRef.current} replace />;
   }
 
   if (status === 'blocked') {
@@ -207,6 +229,12 @@ export function LoginPage() {
         </div>
 
         <div className="flex flex-col gap-5">
+          {isCheckinArrival ? (
+            <Alert variant="neutral" title="Check-in do Ministério Infantil">
+              <p>Entre com sua conta para continuar direto para o check-in.</p>
+            </Alert>
+          ) : null}
+
           {actionError ? (
             <Alert variant="danger" title="Não foi possível entrar">
               <p>{actionError}</p>

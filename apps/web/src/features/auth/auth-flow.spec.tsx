@@ -1,8 +1,9 @@
 import { ChurchRole, ErrorCode } from '@comuniva/shared';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { ApiClientError } from '@/lib/api-client';
+import { clearPostAuthRedirect, peekPostAuthRedirect, savePostAuthRedirect } from './auth-helpers';
 import {
   createFakeApiClient,
   createFakeAuthClient,
@@ -12,6 +13,9 @@ import {
 } from './auth-test-utils';
 
 describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
+  beforeEach(() => {
+    clearPostAuthRedirect();
+  });
   it('redirects unauthenticated users from / to /login, then renders HomePage after sign-in and signs out cleanly', async () => {
     const user = userEvent.setup();
     const fakeAuth = createFakeAuthClient(null);
@@ -235,5 +239,82 @@ describe('Auth flow, ProtectedRoute, AuthCallbackPage and HomePage', () => {
 
     expect(await screen.findByRole('heading', { name: 'Olá, Lucas Teclado' })).toBeInTheDocument();
     expect(attempts).toBe(3);
+  });
+
+  it('shows contextual check-in message on /login and preserves /checkin destination in sessionStorage', async () => {
+    const fakeAuth = createFakeAuthClient(null);
+    const fakeApi = createFakeApiClient(async () => createMockAuthSessionDto() as never);
+
+    renderAuthApp({
+      initialEntries: ['/checkin/bercario'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    expect(await screen.findByText('Check-in do Ministério Infantil')).toBeInTheDocument();
+    expect(
+      screen.getByText('Entre com sua conta para continuar direto para o check-in.'),
+    ).toBeInTheDocument();
+    expect(peekPostAuthRedirect()).toBe('/checkin/bercario');
+  });
+
+  it('redirects AuthCallbackPage to preserved post-auth destination and clears stored redirect', async () => {
+    savePostAuthRedirect('/me');
+    const fakeAuth = createFakeAuthClient(null);
+    const supabaseSession = createMockSupabaseSession('voluntaria@igreja.com');
+    fakeAuth.exchangeCodeForSessionMock.mockImplementationOnce(async () => {
+      fakeAuth.triggerAuthChange('SIGNED_IN', supabaseSession);
+      return { data: { session: supabaseSession }, error: null };
+    });
+    const fakeApi = createFakeApiClient(async (path) => {
+      if (path === '/auth/me') {
+        return createMockAuthSessionDto({ role: ChurchRole.MEMBER }) as never;
+      }
+      if (path === '/worship-team/me') {
+        return { canManage: false, membership: null } as never;
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    });
+
+    renderAuthApp({
+      initialEntries: ['/auth/callback?code=pkce-redirect-1'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    expect(await screen.findByText('Ministério de Louvor')).toBeInTheDocument();
+    expect(peekPostAuthRedirect()).toBeNull();
+  });
+
+  it('blocks open-redirect values in ?next= and sessionStorage, falling back to /', async () => {
+    savePostAuthRedirect('//evil.example/phish');
+    expect(peekPostAuthRedirect()).toBeNull();
+
+    const fakeAuth = createFakeAuthClient(null);
+    const supabaseSession = createMockSupabaseSession('seguro@igreja.com');
+    fakeAuth.exchangeCodeForSessionMock.mockImplementationOnce(async () => {
+      fakeAuth.triggerAuthChange('SIGNED_IN', supabaseSession);
+      return { data: { session: supabaseSession }, error: null };
+    });
+    const fakeApi = createFakeApiClient(
+      async () =>
+        createMockAuthSessionDto({
+          user: {
+            id: '550e8400-e29b-41d4-a716-446655440099',
+            email: 'seguro@igreja.com',
+            name: 'Usuário Seguro',
+            avatarUrl: null,
+          },
+          role: ChurchRole.ADMIN,
+        }) as never,
+    );
+
+    renderAuthApp({
+      initialEntries: ['/auth/callback?code=pkce-safe&next=//evil.example/steal'],
+      authClient: fakeAuth.authClient,
+      apiClient: fakeApi,
+    });
+
+    expect(await screen.findByRole('heading', { name: 'Olá, Usuário Seguro' })).toBeInTheDocument();
   });
 });

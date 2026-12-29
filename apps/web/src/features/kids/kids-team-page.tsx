@@ -1,6 +1,6 @@
 import { ChurchRole, KidsRoomCheckinMode, KidsTeamRole, type KidsRoomDto } from '@comuniva/shared';
-import { Calendar, Plus, Search, Sparkles, UserPlus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Calendar, Plus, QrCode, Search, Sparkles, UserPlus } from 'lucide-react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -27,6 +27,12 @@ import {
 import { KidsRoomSheet } from './kids-room-sheet';
 import { KidsSubNav } from './kids-subnav';
 
+const KidsCheckinShortcutsModal = lazy(() =>
+  import('./kids-checkin-shortcuts-modal').then((m) => ({
+    default: m.KidsCheckinShortcutsModal,
+  })),
+);
+
 type TeamPageTab = 'volunteers' | 'rooms';
 type MemberFilter = 'ALL' | 'ACTIVE' | 'INACTIVE' | KidsTeamRole;
 
@@ -39,7 +45,7 @@ function normalizeSearch(value: string): string {
 }
 
 export function KidsTeamPage() {
-  const { role, access } = useAuth();
+  const { role, church, access } = useAuth();
   const [searchParams] = useSearchParams();
   const isAdmin = role === ChurchRole.ADMIN;
   const kidsAccessQuery = useKidsAccessQuery(role === ChurchRole.MEMBER && !access);
@@ -57,6 +63,7 @@ export function KidsTeamPage() {
   const [memberFilter, setMemberFilter] = useState<MemberFilter>('ALL');
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<KidsRoomDto | null>(null);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'danger';
     message: string;
@@ -381,6 +388,10 @@ export function KidsTeamPage() {
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => setShortcutsModalOpen(true)}>
+                  <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>QR Codes e Links</span>
+                </Button>
                 <Button
                   size="sm"
                   variant="outline"
@@ -479,6 +490,16 @@ export function KidsTeamPage() {
           setFeedback({ variant: 'success', message });
         }}
       />
+      {shortcutsModalOpen ? (
+        <Suspense fallback={null}>
+          <KidsCheckinShortcutsModal
+            isOpen={shortcutsModalOpen}
+            churchName={church?.name ?? 'Comuniva'}
+            rooms={rooms}
+            onClose={() => setShortcutsModalOpen(false)}
+          />
+        </Suspense>
+      ) : null}
     </AppShell>
   );
 }

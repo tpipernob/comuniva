@@ -1,73 +1,61 @@
-# Implementation Plan: Abertura e Encerramento Automático de Cultos no Infantil (`kids-auto-sessions`)
+# Implementation Plan: Atalhos de Chegada, QR Codes e Faixa Rápida do Check-in (`kids-checkin-shortcuts`)
 
-Source spec: [spec/SPEC-kids-auto-sessions.md](../spec/SPEC-kids-auto-sessions.md) (aprovada em 2026-12-29)  
+Source spec: [spec/SPEC-kids-checkin-shortcuts.md](../spec/SPEC-kids-checkin-shortcuts.md) (aprovada em 2026-12-29)  
 Base spec: [spec/SPEC-kids-checkin.md](../spec/SPEC-kids-checkin.md)  
 Task checklist: [tasks/todo.md](./todo.md)
 
 ## Overview
 
-Implementar a **BL-012** no módulo `kids-checkin`: uma grade semanal recorrente configurável por igreja (múltiplos cultos por dia, antecedência de abertura da recepção e horário de encerramento previsto no `Church.timezone`), abertura automática com botão **Abrir agora** (sem duplicidade na hora programada), encerramento inteligente em 2 estágios (imediato quando vazio; aguardando retirada até o último check-out ou teto de segurança `+2h`), prorrogação rápida **+30 min**, histórico limpo para sessões automáticas vazias e reconciliação sob demanda sem custo extra no **Google Cloud Run + Supabase + Vercel** (0 novas dependências NPM).
+Implementar a **BL-017** para reduzir o caminho da chegada do voluntário do Ministério Infantil (celular pessoal com login individual) até o início do check-in/chamada para 0–1 toque: preservação de destino em todos os métodos de login, rotas curtas `/checkin` e `/checkin/:roomRef`, abertura automática do formulário adequado (ou continuação pós-abertura do culto), faixa de 1 toque na Home, atalho PWA e modal lazy-loaded **"QR Codes e Links"** com placas PNG imprimíveis (Canvas 2D, encoder QR puro em TypeScript, zero novas dependências NPM e zero migrations).
 
 ## Architecture Decisions
 
-1. **Reconciliação sob demanda e concorrência segura (Google Cloud Run):** `reconcileChurchSessions(churchId, now?)` roda de forma idempotente no início de `listSessions`, `getSessionDetail`, `listMyChildrenCheckins`, `listAlerts` e `listPendingAlertsForBridge`. A trava contra duplicidade é garantida no PostgreSQL pelo índice único parcial `(church_id, schedule_id, session_date) WHERE schedule_id IS NOT NULL`, com captura de `P2002` em caso de corrida entre múltiplas instâncias. Zero worker/cron pago e compatível com _scale-to-zero_.
-2. **Fuso horário nativo sem novas libs (`@comuniva/shared`):** helpers puros (`parseTimeToMinutes`, `subtractMinutesFromTime`, `zonedLocalToUtc`, `getZonedDateParts`, `computeNextScheduledKidsSession`) usam apenas `Intl.DateTimeFormat` nativo sobre `Church.timezone` (padrão `America/Sao_Paulo`), mantendo 0 novas dependências NPM.
-3. **Encerramento em 2 estágios com integridade de auditoria e projeção:** `scheduledCloseAt` e `safetyCloseAt` (`+120 min`) são persistidos em UTC (`Timestamptz(6)`). Quando `activeCheckinsCount === 0` em `scheduledCloseAt`, encerra com `AUTO_ON_TIME`. Com crianças presentes, mantém `OPEN` (`isAwaitingCheckoutClose = true`), encerra na mesma transação no último check-out/cancelamento (`AUTO_AFTER_LAST_CHECKOUT`) ou ao atingir `safetyCloseAt` (`AUTO_SAFETY_CAP`), cancelando alertas `PENDING`/`DISPLAYED` sem fabricar check-out falso. `listPendingAlertsForBridge` passa a filtrar `session: { status: OPEN }`.
-4. **Histórico limpo sem perder a trava de não-reabertura:** sessões vinculadas a `scheduleId` encerradas com `0` check-ins válidos (`CHECKED_IN` + `CHECKED_OUT` = 0) recebem `isHiddenFromHistory = true` — ficam ocultas da listagem padrão de `GET /api/v1/kids/sessions`, mas continuam no banco garantindo que a ocorrência `(scheduleId, sessionDate)` não reabra no mesmo dia.
-5. **Contratos aditivos e orçamento de performance (`PERF.md`):** todas as mudanças em `KidsSessionSummaryDto`, `KidsSessionsListResponseDto` e `CreateKidsSessionSchema` são retrocompatíveis. Toda UI nova fica na rota `React.lazy` `/kids`, preservando o bundle inicial `≤ 200.00 kB gzip`.
+1. **Zero alterações de banco/API e zero novas dependências NPM:** reutiliza integralmente os endpoints existentes de `identity`, `kids-checkin` e `kids-scheduling`. O encoder QR (ISO/IEC 18004 Byte Mode, ECC M, versões 1–10) e o exportador PNG (Canvas 2D) ficam em módulos lazy-loaded sob demanda (`0 kB` no bundle inicial, mantendo `≤ 200.00 kB gzip`).
+2. **Preservação segura de destino pós-login:** persistência em `sessionStorage` (`comuniva:post-auth-redirect`) + leitura de `?next=` em `/auth/callback`, sempre passando por `sanitizeRedirectPath` para bloquear _open redirect_, com limpeza imediata ao consumir ou no `signOut`.
+3. **Estabilidade de QR Codes impressos:** placas impressas codificam `/checkin/<room.id>` no QR Code (imune a renomeações da sala) enquanto exibem e copiam o link humano curto `/checkin/<room.slug>`; a rota `/checkin/:roomRef` aceita ambos (`id` ou `slug`).
+4. **Resolução determinística em `@comuniva/shared`:** helper puro `resolveKidsCheckinShortcutRoom` concentra a lógica de resolução por parâmetro vs. sala única escalada hoje, evitando divergência entre `/checkin` e a faixa na Home.
+5. **Isolamento de queries para não-operadores:** nem `HomePage` nem `KidsCheckinShortcutPage` disparam queries operacionais de salas/sessões/escala para usuários sem `canOperateKids`.
 
 ## Task List
 
-### Phase 1: Fundação Compartilhada & Banco de Dados
+### Phase 1: Fundação Compartilhada & Login
 
-- [x] **Task 1:** Contratos Zod, enum `KidsSessionCloseReason` e helpers puros de timezone/janela/próximo culto (`@comuniva/shared`)
-- [x] **Task 2:** Model Prisma `KidsServiceSchedule`, colunas aditivas em `KidsCheckinSession` e migration SQL com RLS, `CHECK`s e índices parciais (`apps/api/prisma`)
+- [x] **Task 1:** Helpers puros de atalho de check-in em `@comuniva/shared` + testes Vitest
+- [x] **Task 2:** Preservação de destino pós-login (`auth-helpers`, `protected-route`, `login-page`, `auth-callback-page`, `auth-context`) + testes RTL
 
-### Checkpoint 1: Fundação
+### Checkpoint 1: Fundação & Auth
 
-- [x] `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/shared typecheck && pnpm --filter @comuniva/shared lint` passam
-- [x] `pnpm --filter @comuniva/api prisma:generate` conclui sem erros e migration SQL revisada (RLS, `CHECK`s e índices parciais)
+- [x] `@comuniva/shared` build/test/typecheck/lint passam
+- [x] Testes de auth (`auth-flow.spec.tsx`, `login-page.spec.tsx`) passam
 
-### Phase 2: Backend API (`apps/api`)
+### Phase 2: Fluxo de Chegada (`/checkin` → `/kids`)
 
-- [x] **Task 3:** CRUD da grade semanal (`/schedules`), antecipação (`open-now`), prorrogação (`extend`) e `autoCloseTime` opcional em `POST /sessions` + testes unitários
-- [x] **Task 4:** Motor de reconciliação sob demanda (`reconcileChurchSessions`), encerramento em 2 estágios (pós-checkout/cancelamento e teto `+2h`), cancelamento de alertas, `isHiddenFromHistory` e filtro `OPEN` na ponte Holyrics + testes unitários
-- [x] **Task 5:** Testes E2E Supertest do ciclo completo automático, 2 estágios, prorrogação, histórico limpo e isolamento multi-igreja (`kids-checkin.e2e-spec.ts`)
+- [x] **Task 3:** Rota inteligente `KidsCheckinShortcutPage` (`/checkin`, `/checkin/:roomRef`) em `App.tsx` + testes RTL
+- [x] **Task 4:** Continuidade de chegada em `KidsPage` (filtro de sala, auto-open `batch`/`registered`, card de chegada antecipada pós-abertura, limpeza de estado) + testes RTL
 
-### Checkpoint 2: Backend
+### Checkpoint 2: Chegada & Check-in
 
-- [x] `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e && pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint` passam
+- [x] Testes de `kids-checkin-shortcut-page.spec.tsx` e `kids-page.spec.tsx` passam
 
-### Phase 3: Frontend UX (`apps/web`)
+### Phase 3: Home, PWA & QR Codes / Placas
 
-- [x] **Task 6:** Cliente API, hooks TanStack Query, helpers de labels e `KidsScheduleSheet` com prévia ao vivo
-- [x] **Task 7:** Integração em `KidsPage` (grade em `Configuração`, card próximo culto + **Abrir agora** + **Prorrogar +30 min** + banner `isAwaitingCheckoutClose` em `Culto & Salas`, selos no `Histórico`) + testes RTL
+- [x] **Task 5:** Faixa de 1 toque `HomeKidsArrivalBanner` na `HomePage` + atalho PWA em `site.webmanifest` + testes RTL
+- [x] **Task 6:** Motor QR puro em TypeScript (`qr-code-matrix.ts`) + renderizador de placa PNG e impressão (`checkin-plaque-exporter.ts`) + testes Vitest
+- [x] **Task 7:** Modal lazy-loaded `KidsCheckinShortcutsModal` integrado em `KidsPage` (`canOperateKids`) e `KidsTeamPage` aba Salas (`canManageKids`) + testes RTL
 
-### Checkpoint 3: Frontend & Performance
+### Checkpoint 3: Verificação Final & Fechamento
 
-- [x] `pnpm --filter @comuniva/web test && pnpm --filter @comuniva/web typecheck && pnpm --filter @comuniva/web lint` passam
-- [x] `pnpm --filter @comuniva/web build && pnpm perf:budget` confirmam bundle inicial `≤ 200.00 kB gzip`
-
-### Phase 4: Verificação Final Integrada & Fechamento
-
-- [x] **Task 8:** Verificação completa do monorepo, fold em `spec/SPEC-kids-checkin.md`, `SPEC-kids-auto-sessions.md` → `implemented` e `BL-012` → `Concluído` em `docs/backlog.md`
-
-### Checkpoint 4: Pronto para entrega
-
-- [x] Todos os critérios de sucesso de `SPEC-kids-auto-sessions.md` atendidos
-- [ ] Pronto para revisão humana e commit/PR
+- [x] **Task 8:** `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, `pnpm perf:budget`, atualizar `SPEC-kids-checkin-shortcuts.md` → `implemented` e `BL-017` → `Concluído`
 
 ## Risks and Mitigations
 
-| Risk                                                       | Impact | Mitigation                                                                                                                                         |
-| ---------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Corrida entre duas instâncias do Cloud Run ao abrir sessão | High   | Índice único parcial `(church_id, schedule_id, session_date) WHERE schedule_id IS NOT NULL` + captura `P2002` retornando fluxo sem erro            |
-| Divergência de fuso horário sem biblioteca externa         | Med    | Helpers puros com `Intl.DateTimeFormat` testados com múltiplos timezones (`America/Sao_Paulo`, `UTC`) e bordas de meia-noite                       |
-| Encerramento prematuro durante fila de retirada            | High   | Estágio 2 mantém sessão `OPEN` quando `activeCheckinsCount > 0`, fecha no último check-out/cancelamento e oferece **Prorrogar +30 min**            |
-| Alertas órfãos enviados ao Holyrics após fechamento        | High   | Cancelamento transacional de alertas `PENDING`/`DISPLAYED` em todo fechamento + filtro `session: { status: OPEN }` em `listPendingAlertsForBridge` |
-| Poluição do histórico em feriados ou cultos cancelados     | Low    | `isHiddenFromHistory = true` para sessões vinculadas à grade com `0` check-ins válidos, preservando a linha para impedir reabertura no dia         |
-| Regressão no orçamento de bundle (`200.00 kB gzip`)        | Med    | 0 novas dependências NPM, código na rota lazy `/kids` e validação via `pnpm perf:budget`                                                           |
+| Risk                                                             | Impact | Mitigation                                                                                                                                                                                               |
+| ---------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| QR Code gerado manualmente inválido ou ilegível                  | High   | Implementar ISO/IEC 18004 completo (GF(256) Reed-Solomon, 8 máscaras com penalidade padrão, format/version info, quiet zone ≥ 4) e validar com testes unitários rigorosos de matriz e vetores conhecidos |
+| Reabertura indesejada do modal de check-in ao recarregar `/kids` | Med    | Consumir intenção via `ref` uma única vez e limpar `location.state`/query imediatamente com `navigate(..., { replace: true, state: null })`                                                              |
+| Regressão no orçamento de bundle (`200.00 kB gzip`)              | Med    | Lazy-load do modal de QR Codes, encoder QR, exportador PNG e `KidsCheckinShortcutPage`; validar com `pnpm perf:budget`                                                                                   |
+| Open redirect via `?next=` ou `sessionStorage` adulterado        | High   | Sanitização estrita via `sanitizeRedirectPath` em todas as leituras/escritas                                                                                                                             |
 
 ## Open Questions
 
-- Nenhuma — todas as decisões foram fechadas na spec aprovada ([SPEC-kids-auto-sessions.md](../spec/SPEC-kids-auto-sessions.md)).
+- Nenhuma — todas as decisões foram fechadas na spec aprovada.

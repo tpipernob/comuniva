@@ -47,6 +47,11 @@ const ServiceChartsPage = lazy(() =>
 const KidsPage = lazy(() =>
   import('@/features/kids/kids-page').then((m) => ({ default: m.KidsPage })),
 );
+const KidsCheckinShortcutPage = lazy(() =>
+  import('@/features/kids/kids-checkin-shortcut-page').then((m) => ({
+    default: m.KidsCheckinShortcutPage,
+  })),
+);
 const KidsAlertsPage = lazy(() =>
   import('@/features/kids/kids-alerts-page').then((m) => ({ default: m.KidsAlertsPage })),
 );
@@ -95,6 +100,8 @@ export function AppRoutes() {
             element={<ServiceChartsPage />}
           />
           <Route path="/kids" element={<KidsPage />} />
+          <Route path="/checkin" element={<KidsCheckinShortcutPage />} />
+          <Route path="/checkin/:roomRef" element={<KidsCheckinShortcutPage />} />
           <Route path="/kids/schedules" element={<KidsSchedulingPage />} />
           <Route path="/kids/team" element={<KidsTeamPage />} />
           <Route path="/kids/alerts" element={<KidsAlertsPage />} />

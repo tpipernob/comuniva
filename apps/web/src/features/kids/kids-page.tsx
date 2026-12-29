@@ -6,6 +6,7 @@ import {
   KidsSessionStatus,
   PersonAffiliation,
   evaluateKidsRoomAgeMatch,
+  resolveKidsCheckinShortcutRoom,
   type KidsCheckinDto,
   type KidsServiceScheduleDto,
   type KidsSessionSummaryDto,
@@ -19,11 +20,12 @@ import {
   ExternalLink,
   Pencil,
   Plus,
+  QrCode,
   UserPlus,
   XCircle,
 } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
-import { Link, Navigate, useSearchParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { useKidsScheduleByDateQuery } from '@/features/kids-scheduling/kids-scheduling-hooks';
 import { Alert } from '@/components/ui/alert';
@@ -66,6 +68,7 @@ import {
 } from './kids-hooks';
 import { KidsSubNav } from './kids-subnav';
 import { KidsScheduleSheet } from './kids-schedule-sheet';
+import type { KidsArrivalLocationState } from './kids-checkin-shortcut-page';
 import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
 import {
@@ -76,13 +79,25 @@ import {
 import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
+const KidsCheckinShortcutsModal = lazy(() =>
+  import('./kids-checkin-shortcuts-modal').then((m) => ({
+    default: m.KidsCheckinShortcutsModal,
+  })),
+);
+
 type Tab = 'session' | 'my-kids' | 'history' | 'schedules';
 
 export function KidsPage() {
-  const { role } = useAuth();
+  const { role, church } = useAuth();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const accessQuery = useKidsAccessQuery(true);
   const access = accessQuery.data;
+
+  const incomingArrival = (location.state as KidsArrivalLocationState | null)?.kidsArrival ?? null;
+  const queryRoomParam = searchParams.get('room');
+  const queryActionParam = searchParams.get('action');
 
   const [tab, setTab] = useState<Tab>(() => {
     const param = searchParams.get('tab');
@@ -91,11 +106,22 @@ export function KidsPage() {
     return 'session';
   });
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
-  const [roomFilterId, setRoomFilterId] = useState<string>('all');
+  const [roomFilterId, setRoomFilterId] = useState<string>(() => incomingArrival?.roomId ?? 'all');
+  const [pendingArrivalCheckin, setPendingArrivalCheckin] = useState<boolean>(
+    () => Boolean(incomingArrival?.autoOpenCheckin) || queryActionParam === 'checkin',
+  );
+  const [arrivalAutoSelectedFromSchedule, setArrivalAutoSelectedFromSchedule] = useState<boolean>(
+    () => Boolean(incomingArrival?.autoSelectedFromSchedule),
+  );
+  const arrivalInitializedRef = useRef<string | null>(null);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'danger' | 'warning';
     message: string;
-  } | null>(null);
+  } | null>(() =>
+    incomingArrival?.roomWarning
+      ? { variant: 'warning', message: incomingArrival.roomWarning }
+      : null,
+  );
 
   // Open session form
   const [showOpenSession, setShowOpenSession] = useState(false);
@@ -130,6 +156,7 @@ export function KidsPage() {
   } | null>(null);
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<KidsServiceScheduleDto | null>(null);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
 
   const isAdmin = role === ChurchRole.ADMIN;
   const canOperate = isAdmin || Boolean(access?.canOperateKids);
@@ -187,10 +214,6 @@ export function KidsPage() {
   const updateScheduleMutation = useUpdateKidsScheduleMutation();
   const deleteScheduleMutation = useDeleteKidsScheduleMutation();
 
-  if (accessQuery.isSuccess && !canOperate && !hasKidsDependents && access?.canViewAlerts) {
-    return <Navigate to="/kids/alerts" replace />;
-  }
-
   const rooms = roomsQuery.data?.data ?? [];
   const activeRooms = rooms.filter((r) => r.isActive);
   const filteredActiveRoom =
@@ -200,6 +223,115 @@ export function KidsPage() {
   );
   const filteredCheckins =
     roomFilterId === 'all' ? checkins : checkins.filter((c) => c.roomId === roomFilterId);
+
+  useEffect(() => {
+    if (!canOperate || !roomsQuery.isSuccess) {
+      return;
+    }
+
+    const arrivalKey = location.key;
+    if (arrivalInitializedRef.current === arrivalKey) {
+      return;
+    }
+
+    if (incomingArrival) {
+      arrivalInitializedRef.current = arrivalKey;
+      setTab('session');
+      const targetRoomId =
+        incomingArrival.roomId && activeRooms.some((r) => r.id === incomingArrival.roomId)
+          ? incomingArrival.roomId
+          : 'all';
+      setRoomFilterId(targetRoomId);
+      setArrivalAutoSelectedFromSchedule(incomingArrival.autoSelectedFromSchedule);
+      if (incomingArrival.roomWarning) {
+        setFeedback({ variant: 'warning', message: incomingArrival.roomWarning });
+      }
+      if (incomingArrival.autoOpenCheckin) {
+        setPendingArrivalCheckin(true);
+      }
+      navigate(location.pathname, { replace: true, state: null });
+      return;
+    }
+
+    if (queryRoomParam || queryActionParam === 'checkin') {
+      arrivalInitializedRef.current = arrivalKey;
+      setTab('session');
+      if (queryRoomParam) {
+        const resolution = resolveKidsCheckinShortcutRoom({
+          roomRef: queryRoomParam,
+          activeRooms,
+        });
+        setRoomFilterId(resolution.roomId ?? 'all');
+        if (resolution.notFound) {
+          setFeedback({
+            variant: 'warning',
+            message:
+              'A sala do atalho não foi encontrada ou está inativa. Exibindo todas as salas.',
+          });
+        }
+      }
+      if (queryActionParam === 'checkin') {
+        setPendingArrivalCheckin(true);
+      }
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('action');
+      nextParams.delete('room');
+      const nextSearch = nextParams.toString();
+      navigate(`${location.pathname}${nextSearch ? `?${nextSearch}` : ''}`, {
+        replace: true,
+        state: null,
+      });
+    }
+  }, [
+    canOperate,
+    roomsQuery.isSuccess,
+    activeRooms,
+    incomingArrival,
+    queryRoomParam,
+    queryActionParam,
+    location.key,
+    location.pathname,
+    navigate,
+    searchParams,
+  ]);
+
+  useEffect(() => {
+    if (
+      !canOperate ||
+      !pendingArrivalCheckin ||
+      !roomsQuery.isSuccess ||
+      !sessionsQuery.isSuccess
+    ) {
+      return;
+    }
+    if (!activeSessionId) {
+      return;
+    }
+
+    const targetRoom =
+      roomFilterId === 'all' ? null : (activeRooms.find((r) => r.id === roomFilterId) ?? null);
+    const initialMode: QuickCheckinMode =
+      targetRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE ? 'batch' : 'registered';
+
+    setPendingArrivalCheckin(false);
+    setCheckinSheetState({
+      isOpen: true,
+      initialMode,
+      initialRoomId: targetRoom?.id ?? null,
+    });
+  }, [
+    canOperate,
+    pendingArrivalCheckin,
+    roomsQuery.isSuccess,
+    sessionsQuery.isSuccess,
+    activeSessionId,
+    roomFilterId,
+    activeRooms,
+  ]);
+
+  if (accessQuery.isSuccess && !canOperate && !hasKidsDependents && access?.canViewAlerts) {
+    return <Navigate to="/kids/alerts" replace />;
+  }
 
   async function handleOpenSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -373,13 +505,26 @@ export function KidsPage() {
         </div>
 
         {canOperate || canViewAlerts ? (
-          <Link
-            to="/kids/alerts"
-            className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
-          >
-            <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
-            <span>Central de Avisos</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canOperate ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setShortcutsModalOpen(true)}
+              >
+                <QrCode className="h-4 w-4 text-primary" aria-hidden="true" />
+                <span>QR Codes e Links</span>
+              </Button>
+            ) : null}
+            <Link
+              to="/kids/alerts"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink hover:bg-surface-muted"
+            >
+              <Bell className="h-4 w-4 text-primary" aria-hidden="true" />
+              <span>Central de Avisos</span>
+            </Link>
+          </div>
         ) : null}
       </div>
 
@@ -525,6 +670,53 @@ export function KidsPage() {
                       </Button>
                     </div>
                   </div>
+
+                  {openSessions.length === 0 && pendingArrivalCheckin ? (
+                    <div className="flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary-soft/40 p-3.5">
+                      <div className="space-y-1">
+                        <p className="text-sm font-semibold text-ink">Nenhum culto aberto ainda</p>
+                        <p className="text-xs text-muted">
+                          {filteredActiveRoom
+                            ? `Sala selecionada: ${filteredActiveRoom.name}${
+                                arrivalAutoSelectedFromSchedule ? ' (pela sua escala de hoje)' : ''
+                              }. Assim que abrir o culto, ${
+                                filteredActiveRoom.checkinMode === KidsRoomCheckinMode.ATTENDANCE
+                                  ? 'a chamada será iniciada automaticamente.'
+                                  : 'o check-in será iniciado automaticamente.'
+                              }`
+                            : 'Assim que abrir o culto, o check-in será iniciado automaticamente.'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {sessionsQuery.data?.nextScheduledSession?.isToday ? (
+                          <Button
+                            size="sm"
+                            disabled={openScheduleNowMutation.isPending}
+                            onClick={() => {
+                              setConfirmOpenSchedule(sessionsQuery.data!.nextScheduledSession!);
+                            }}
+                          >
+                            {filteredActiveRoom?.checkinMode === KidsRoomCheckinMode.ATTENDANCE
+                              ? `Abrir ${sessionsQuery.data.nextScheduledSession.title} e fazer chamada`
+                              : `Abrir ${sessionsQuery.data.nextScheduledSession.title} e iniciar check-in`}
+                          </Button>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant={
+                            sessionsQuery.data?.nextScheduledSession?.isToday
+                              ? 'outline'
+                              : 'primary'
+                          }
+                          onClick={() => setShowOpenSession(true)}
+                        >
+                          {sessionsQuery.data?.nextScheduledSession?.isToday
+                            ? 'Abrir culto avulso'
+                            : 'Abrir culto avulso e iniciar check-in'}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
 
                   {openSessions.length === 0 && sessionsQuery.data?.nextScheduledSession ? (
                     <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface-muted px-3 py-2.5">
@@ -1641,6 +1833,16 @@ export function KidsPage() {
             </div>
           </div>
         </div>
+      ) : null}
+      {shortcutsModalOpen ? (
+        <Suspense fallback={null}>
+          <KidsCheckinShortcutsModal
+            isOpen={shortcutsModalOpen}
+            churchName={church?.name ?? 'Comuniva'}
+            rooms={rooms}
+            onClose={() => setShortcutsModalOpen(false)}
+          />
+        </Suspense>
       ) : null}
     </AppShell>
   );

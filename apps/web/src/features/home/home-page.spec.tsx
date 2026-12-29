@@ -3,8 +3,11 @@ import {
   GuardianRelationship,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsRoomCheckinMode,
   KidsSessionStatus,
+  KidsTeamRole,
   PersonAffiliation,
+  getZonedDateParts,
 } from '@comuniva/shared';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -685,6 +688,149 @@ describe('HomePage (/)', () => {
     expect(screen.getByRole('link', { name: 'Revisar em Minha Família' })).toHaveAttribute(
       'href',
       '/profile',
+    );
+  });
+
+  it('shows 1-tap Kids arrival banner at top of Home (including for multi-ministry/leadership) when scheduled today in an ATTENDANCE room', async () => {
+    const todayIso = getZonedDateParts(new Date(), 'America/Sao_Paulo').dateIso;
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('voluntaria@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({
+      role: ChurchRole.MEMBER,
+      access: {
+        worship: { canView: true, canManage: false, role: null },
+        kids: {
+          canOperate: true,
+          canManage: true,
+          canViewAlerts: true,
+          canEditAlertSettings: false,
+          hasKidsDependents: false,
+          role: KidsTeamRole.LEADER,
+        },
+        canManagePeople: false,
+        canManageUsers: false,
+      },
+    });
+
+    const getMock = vi.fn(async (path: string) => {
+      if (path === '/auth/me') return sessionDto as never;
+      if (path.startsWith('/worship-scheduling/schedules')) {
+        return { data: [], initialDetail: null } as never;
+      }
+      if (path === '/people/me/dependents') return { data: [] } as never;
+      if (path === '/people/me/family') {
+        return {
+          family: null,
+          pendingInvitationsReceived: [],
+          pendingInvitationsSent: [],
+          pendingLinkRequestsReceived: [],
+          pendingLinkRequestsSent: [],
+        } as never;
+      }
+      if (path === '/kids/sessions') {
+        return {
+          data: [
+            {
+              id: SESSION_ID,
+              churchId: '550e8400-e29b-41d4-a716-446655440000',
+              title: 'Culto Domingo Manhã',
+              sessionDate: todayIso,
+              startTime: '09:30',
+              status: KidsSessionStatus.OPEN,
+              notes: null,
+              scheduleId: null,
+              autoCloseTime: null,
+              scheduledCloseAt: null,
+              safetyCloseAt: null,
+              openedAutomatically: false,
+              closeReason: null,
+              isAwaitingCheckoutClose: false,
+              isHiddenFromHistory: false,
+              extendedMinutesTotal: 0,
+              canCancelOpening: false,
+              scheduledOpenTime: null,
+              activeCheckinsCount: 3,
+              pendingPickupCheckinsCount: 1,
+              checkedOutCount: 0,
+              totalCheckinsCount: 3,
+              visitorsCount: 0,
+              pendingAlertsCount: 0,
+              roomBreakdown: [],
+              closedAt: null,
+              createdAt: '2026-12-29T12:00:00.000Z',
+              updatedAt: '2026-12-29T12:00:00.000Z',
+            },
+          ],
+        } as never;
+      }
+      if (path === '/kids-scheduling/me/upcoming') {
+        return {
+          assignments: [
+            {
+              occurrenceId: '550e8400-e29b-41d4-a716-446655440070',
+              scheduleId: '550e8400-e29b-41d4-a716-446655440071',
+              serviceDate: todayIso,
+              startTime: '09:30',
+              title: 'Culto Domingo Manhã',
+              teamId: '550e8400-e29b-41d4-a716-446655440072',
+              teamName: 'Equipe Azul',
+              teamColorHex: '#2563EB',
+              rooms: [
+                {
+                  roomId: ROOM_ID_2,
+                  roomName: 'Juniores',
+                  lessonTitle: 'Lição 1',
+                  materialStatus: 'DELIVERED',
+                  materialUrl: null,
+                },
+              ],
+            },
+          ],
+        } as never;
+      }
+      if (path === '/kids/rooms') {
+        return {
+          data: [
+            {
+              id: ROOM_ID_2,
+              churchId: '550e8400-e29b-41d4-a716-446655440000',
+              name: 'Juniores',
+              slug: 'juniores',
+              minAgeYears: 9,
+              maxAgeYears: 11,
+              displayOrder: 20,
+              capacity: 20,
+              notes: null,
+              checkinMode: KidsRoomCheckinMode.ATTENDANCE,
+              isActive: true,
+              createdAt: '2026-12-20T12:00:00.000Z',
+              updatedAt: '2026-12-20T12:00:00.000Z',
+            },
+          ],
+        } as never;
+      }
+      throw new Error(`Unexpected GET ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: getMock as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/'], authClient: fakeAuth.authClient, apiClient });
+
+    const banner = await screen.findByRole('region', {
+      name: 'Atalho rápido do check-in infantil',
+    });
+    expect(
+      await within(banner).findByRole('link', { name: 'Fazer chamada — Juniores' }),
+    ).toHaveAttribute('href', '/checkin/juniores');
+    expect(within(banner).getByText('Sua sala hoje: Juniores')).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Ver salas' })).toHaveAttribute(
+      'href',
+      '/kids',
     );
   });
 });

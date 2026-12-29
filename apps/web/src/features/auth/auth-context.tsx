@@ -22,7 +22,12 @@ import {
 } from 'react';
 import { ApiClientError, getApiClient, type ApiClient } from '@/lib/api-client';
 import { getSupabaseClient } from '@/lib/supabase';
-import { mapApiAuthError, mapSupabaseAuthError, type AuthErrorInfo } from './auth-helpers';
+import {
+  clearPostAuthRedirect,
+  mapApiAuthError,
+  mapSupabaseAuthError,
+  type AuthErrorInfo,
+} from './auth-helpers';
 
 export interface AuthClient {
   getSession(): Promise<{
@@ -164,6 +169,7 @@ export function AuthProvider({
     try {
       await resolvedAuthClient.signOut();
     } finally {
+      clearPostAuthRedirect();
       setSupabaseSession(null);
       signingOutUnauthorizedRef.current = false;
       queryClient.clear();

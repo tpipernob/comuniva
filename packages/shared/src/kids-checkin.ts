@@ -383,6 +383,78 @@ export function buildWhatsAppShareUrl(
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+export function buildWhatsAppTextShareUrl(message: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export interface ResolveKidsCheckinShortcutRoomInput {
+  roomRef?: string | null;
+  activeRooms: ReadonlyArray<{ id: string; slug: string; name: string }>;
+  todayScheduledRoomIds?: ReadonlyArray<string>;
+}
+
+export interface ResolveKidsCheckinShortcutRoomResult {
+  roomId: string | null;
+  source: 'param' | 'schedule' | 'all';
+  notFound: boolean;
+}
+
+export function resolveKidsCheckinShortcutRoom(
+  input: ResolveKidsCheckinShortcutRoomInput,
+): ResolveKidsCheckinShortcutRoomResult {
+  const normalizedRef = input.roomRef?.trim();
+  if (normalizedRef) {
+    const lowerRef = normalizedRef.toLowerCase();
+    const matched = input.activeRooms.find(
+      (room) => room.id === normalizedRef || room.slug.toLowerCase() === lowerRef,
+    );
+    if (matched) {
+      return { roomId: matched.id, source: 'param', notFound: false };
+    }
+    return { roomId: null, source: 'all', notFound: true };
+  }
+
+  const activeIds = new Set(input.activeRooms.map((room) => room.id));
+  const uniqueActiveScheduled = Array.from(
+    new Set((input.todayScheduledRoomIds ?? []).filter((id) => activeIds.has(id))),
+  );
+  if (uniqueActiveScheduled.length === 1) {
+    return { roomId: uniqueActiveScheduled[0]!, source: 'schedule', notFound: false };
+  }
+
+  return { roomId: null, source: 'all', notFound: false };
+}
+
+export function buildKidsCheckinShortcutPath(roomRef?: string | null): string {
+  const trimmed = roomRef?.trim();
+  if (!trimmed) {
+    return '/checkin';
+  }
+  return `/checkin/${encodeURIComponent(trimmed)}`;
+}
+
+export function formatKidsCheckinShortcutWhatsAppMessage(input: {
+  churchName: string;
+  url: string;
+  roomName?: string | null;
+  roomAgeRange?: string | null;
+}): string {
+  const church = input.churchName.trim();
+  const roomName = input.roomName?.trim();
+  const roomAgeRange = input.roomAgeRange?.trim();
+  const targetLabel = roomName
+    ? roomAgeRange
+      ? `Sala ${roomName} (${roomAgeRange})`
+      : `Sala ${roomName}`
+    : 'Recepção Geral (Todas as salas)';
+
+  return [
+    `*${church} — Check-in do Ministério Infantil*`,
+    `Atalho: ${targetLabel}`,
+    `Acesse direto: ${input.url.trim()}`,
+  ].join('\n');
+}
+
 // --- Timezone & automatic session schedule helpers ---
 
 const WEEKDAY_SHORT_TO_INDEX: Record<string, number> = {

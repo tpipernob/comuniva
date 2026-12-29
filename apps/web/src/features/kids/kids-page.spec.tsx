@@ -1684,5 +1684,63 @@ describe('KidsPage (/kids)', () => {
       expect(screen.queryByText('Código de retirada')).not.toBeInTheDocument();
       expect(screen.queryByText(/Apresente o código/i)).not.toBeInTheDocument();
     });
+
+    it('allows VOLUNTEER to open QR Codes e Links modal directly from /kids', async () => {
+      const user = userEvent.setup();
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('voluntaria@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') {
+            return createMockAuthSessionDto({ role: ChurchRole.MEMBER });
+          }
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: false,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: false,
+              hasKidsDependents: false,
+              role: KidsTeamRole.VOLUNTEER,
+              personId: PARENT_ID,
+            };
+          }
+          if (path === '/kids/rooms') {
+            return { data: [ROOM] };
+          }
+          if (path === `/kids/sessions/${SESSION_ID}`) {
+            return { session: SESSION, rooms: [ROOM], checkins: [], activeAlerts: [] };
+          }
+          if (path.startsWith('/kids/sessions')) {
+            return {
+              data: [SESSION],
+              activeSessionDetail: {
+                session: SESSION,
+                rooms: [ROOM],
+                checkins: [],
+                activeAlerts: [],
+              },
+            };
+          }
+          if (path.startsWith('/kids-scheduling/by-date')) {
+            return { occurrences: [] };
+          }
+          return {};
+        }),
+        post: vi.fn(),
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      await user.click(await screen.findByRole('button', { name: 'QR Codes e Links' }));
+      expect(await screen.findByText('QR Codes e Links de Chegada')).toBeInTheDocument();
+      expect(screen.getByText('Recepção — Check-in Infantil')).toBeInTheDocument();
+    });
   });
 });

@@ -4,7 +4,11 @@ import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from './auth-context';
-import { mapSupabaseAuthError } from './auth-helpers';
+import {
+  consumePostAuthRedirect,
+  mapSupabaseAuthError,
+  sanitizeRedirectPath,
+} from './auth-helpers';
 import { AuthBlockedCard, AuthErrorCard, AuthLoadingScreen } from './auth-status-views';
 
 function parseHashParams(hash: string): URLSearchParams {
@@ -32,6 +36,7 @@ export function AuthCallbackPage() {
     searchParams.get('error_description') ?? hashParams.get('error_description');
 
   const exchangedCodeRef = useRef<string | null>(null);
+  const resolvedRedirectRef = useRef<string | null>(null);
   const [isExchanging, setIsExchanging] = useState(Boolean(code && !urlError));
   const [exchangeError, setExchangeError] = useState<string | null>(null);
   const [fallbackToLogin, setFallbackToLogin] = useState(false);
@@ -119,7 +124,12 @@ export function AuthCallbackPage() {
   }
 
   if (status === 'authenticated') {
-    return <Navigate to="/" replace />;
+    if (resolvedRedirectRef.current === null) {
+      const nextParam = searchParams.get('next');
+      const saved = consumePostAuthRedirect();
+      resolvedRedirectRef.current = sanitizeRedirectPath(nextParam ?? saved);
+    }
+    return <Navigate to={resolvedRedirectRef.current} replace />;
   }
 
   if (status === 'blocked') {

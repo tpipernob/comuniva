@@ -77,6 +77,8 @@ export function mapSupabaseAuthError(error: { message?: string; status?: number 
   return 'Não foi possível concluir a autenticação. Tente novamente em instantes.';
 }
 
+const POST_AUTH_REDIRECT_KEY = 'comuniva:post-auth-redirect';
+
 export function sanitizeRedirectPath(path: unknown): string {
   if (typeof path !== 'string') {
     return '/';
@@ -88,6 +90,67 @@ export function sanitizeRedirectPath(path: unknown): string {
     return '/';
   }
   return path;
+}
+
+export function savePostAuthRedirect(path: unknown): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  const sanitized = sanitizeRedirectPath(path);
+  try {
+    if (sanitized === '/') {
+      window.sessionStorage.removeItem(POST_AUTH_REDIRECT_KEY);
+    } else {
+      window.sessionStorage.setItem(POST_AUTH_REDIRECT_KEY, sanitized);
+    }
+  } catch {
+    // Ignore storage unavailability (e.g., restricted private mode)
+  }
+}
+
+export function peekPostAuthRedirect(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem(POST_AUTH_REDIRECT_KEY);
+    if (!raw) {
+      return null;
+    }
+    const sanitized = sanitizeRedirectPath(raw);
+    return sanitized === '/' ? null : sanitized;
+  } catch {
+    return null;
+  }
+}
+
+export function consumePostAuthRedirect(): string | null {
+  const value = peekPostAuthRedirect();
+  clearPostAuthRedirect();
+  return value;
+}
+
+export function clearPostAuthRedirect(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.sessionStorage.removeItem(POST_AUTH_REDIRECT_KEY);
+  } catch {
+    // Ignore storage unavailability
+  }
+}
+
+export function isKidsCheckinRedirectPath(path: string | null | undefined): boolean {
+  if (!path) {
+    return false;
+  }
+  const sanitized = sanitizeRedirectPath(path);
+  return (
+    sanitized === '/checkin' ||
+    sanitized.startsWith('/checkin/') ||
+    sanitized.startsWith('/checkin?')
+  );
 }
 
 export function getUserInitials(name: string): string {

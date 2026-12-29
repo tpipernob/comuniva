@@ -1,4 +1,9 @@
-import { ChurchRole, KidsSessionStatus, WorshipScheduleStatus } from '@comuniva/shared';
+import {
+  ChurchRole,
+  KidsSessionStatus,
+  WorshipScheduleStatus,
+  getZonedDateParts,
+} from '@comuniva/shared';
 import {
   Baby,
   Bell,
@@ -20,7 +25,11 @@ import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
 import { useHolyricsBridgeStatusQuery } from '@/features/kids/holyrics-bridge-hooks';
 import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
-import { useKidsSessionsQuery, useMyChildrenCheckinsQuery } from '@/features/kids/kids-hooks';
+import {
+  useKidsRoomsQuery,
+  useKidsSessionsQuery,
+  useMyChildrenCheckinsQuery,
+} from '@/features/kids/kids-hooks';
 import { useMyUpcomingKidsScheduleQuery } from '@/features/kids-scheduling/kids-scheduling-hooks';
 import { formatKidsScheduleFullDate } from '@/features/kids-scheduling/kids-scheduling-helpers';
 import { useMyDependentsQuery, useMyFamilyHubQuery } from '@/features/people/people-hooks';
@@ -28,6 +37,7 @@ import { useWorshipSchedulesQuery } from '@/features/worship-scheduling/worship-
 import { formatServiceDatePtBr } from '@/features/worship-scheduling/worship-scheduling-helpers';
 import { cn } from '@/lib/cn';
 import { HomeFamilyPendingCard } from './home-family-pending-card';
+import { HomeKidsArrivalBanner } from './home-kids-arrival-banner';
 import { HomeKidsStatusCard } from './home-kids-status-card';
 
 type HomeViewMode = 'personal' | 'leadership';
@@ -85,6 +95,33 @@ export function HomePage() {
     Boolean(isReady && canOperateKids),
   );
   const nextKidsAssignment = upcomingKidsScheduleQuery.data?.assignments?.[0] ?? null;
+
+  const todayLocalIso = useMemo(
+    () => getZonedDateParts(new Date(), church?.timezone ?? 'America/Sao_Paulo').dateIso,
+    [church?.timezone],
+  );
+  const todayKidsAssignment =
+    nextKidsAssignment && nextKidsAssignment.serviceDate === todayLocalIso
+      ? nextKidsAssignment
+      : null;
+  const singleTodayScheduledRoomId =
+    todayKidsAssignment && todayKidsAssignment.rooms.length === 1
+      ? todayKidsAssignment.rooms[0]!.roomId
+      : null;
+
+  const kidsRoomsQuery = useKidsRoomsQuery(
+    Boolean(isReady && canOperateKids && singleTodayScheduledRoomId),
+  );
+  const matchedTodayKidsRoom = useMemo(() => {
+    if (!singleTodayScheduledRoomId) {
+      return null;
+    }
+    return (
+      (kidsRoomsQuery.data?.data ?? []).find(
+        (room) => room.isActive && room.id === singleTodayScheduledRoomId,
+      ) ?? null
+    );
+  }, [kidsRoomsQuery.data, singleTodayScheduledRoomId]);
 
   const myActiveCheckins = useMemo(
     () => myChildrenCheckinsQuery.data?.activeCheckins ?? [],
@@ -149,6 +186,14 @@ export function HomePage() {
 
       {myActiveCheckins.length > 0 ? (
         <HomeKidsStatusCard activeCheckins={myActiveCheckins} targetHref={myKidsTarget} />
+      ) : null}
+
+      {canOperateKids && (openKidsSession || todayKidsAssignment) ? (
+        <HomeKidsArrivalBanner
+          openSession={openKidsSession}
+          todayAssignment={todayKidsAssignment}
+          matchedRoom={matchedTodayKidsRoom}
+        />
       ) : null}
 
       {effectiveView === 'personal' && nextKidsAssignment ? (
