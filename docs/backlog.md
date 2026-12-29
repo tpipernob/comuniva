@@ -26,7 +26,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja)                               | 2026-12-26 | `events`             | Nova funcionalidade | Criar central de eventos para visualização da agenda da igreja                               | A definir  | Novo      |
 | [BL-010](#bl-010--criar-ícone-do-aplicativo-e-adicionar-favicon)                                                | 2026-12-26 | `web`                | Melhoria            | Criar ícone do aplicativo e adicionar favicon                                                | A definir  | Concluído |
 | [BL-011](#bl-011--gerar-imagem-png-organizada-da-escala-de-louvor)                                              | 2026-12-27 | `worship-scheduling` | Nova funcionalidade | Gerar imagem (PNG) organizada da escala de louvor                                            | A definir  | Concluído |
-| [BL-012](#bl-012--iniciar-e-finalizar-o-culto-no-kids-de-maneira-automática)                                    | 2026-12-28 | `kids-checkin`       | Melhoria            | Iniciar e finalizar o culto no kids de maneira automática                                    | A definir  | Novo      |
+| [BL-012](#bl-012--iniciar-e-finalizar-o-culto-no-kids-de-maneira-automática)                                    | 2026-12-28 | `kids-checkin`       | Melhoria            | Iniciar e finalizar o culto no kids de maneira automática                                    | A definir  | Concluído |
 | [BL-013](#bl-013--sugerir-sala-automaticamente-pela-idade-e-confirmar-divergências-de-faixa-etária-no-check-in) | 2026-12-28 | `kids-checkin`       | Melhoria            | Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in | A definir  | Concluído |
 | [BL-014](#bl-014--autogestão-de-família-convites-de-cônjugeresponsável-e-solicitação-de-vínculo-de-filhos)      | 2026-12-28 | `people` / `kids`    | Melhoria            | Autogestão de família, convites de cônjuge/responsável e solicitação de vínculo de filhos    | Alta       | Concluído |
 
@@ -151,8 +151,16 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 - **Módulo:** `kids-checkin`
 - **Tipo:** Melhoria
 - **Prioridade:** A definir
-- **Status:** Novo
+- **Status:** Concluído
 - **Descrição:** Permitir que o culto (sessão de check-in) no Ministério Infantil seja iniciado e finalizado automaticamente conforme a programação/horário configurado, reduzindo a necessidade de abertura e encerramento manuais a cada culto.
+- **Escopo definido (triagem):**
+  - **Grade semanal recorrente:** configurada na aba **Configuração** de `/kids` por `ADMIN` e `LEADER` do Infantil (`canManageKids`), permitindo múltiplos cultos no mesmo dia, ativar/pausar cada regra e sempre calculada no `timezone` da igreja (`America/Sao_Paulo`).
+  - **Campos por regra:** título, dia da semana, horário do culto (`startTime`), antecedência de abertura da recepção (ex.: `30 min antes`, com prévia clara na tela) e horário de encerramento previsto (`autoCloseTime`).
+  - **Abertura e prevenção de duplicidade:** em **Culto & Salas**, quando não houver culto aberto, exibir o próximo culto programado com botão **Abrir agora** (antecipando a mesma ocorrência sem duplicar no horário programado), mantendo **Abrir culto avulso** com horário opcional de encerramento automático. Trava única por ocorrência `(scheduleId, sessionDate)`: encerrar manualmente antes da hora nunca reabre aquela ocorrência no mesmo dia.
+  - **Encerramento automático em 2 estágios:** fecha imediatamente no horário previsto se houver `0` crianças presentes; se houver crianças presentes (`CHECKED_IN`), mantém aberto com aviso visual aguardando retirada e fecha automaticamente logo após o último check-out ou ao atingir o teto máximo de segurança (`+2h` após o encerramento previsto, deslocado junto em caso de prorrogação), cancelando alertas pendentes (`PENDING`/`DISPLAYED`) e preservando o registro real sem fabricar check-out falso.
+  - **Histórico limpo:** sessões automáticas encerradas com `0` check-ins no total (ex.: feriado ou culto cancelado) não poluem o Histórico (ocultadas/descartadas da listagem mantendo o bloqueio de reabertura da ocorrência).
+  - **Controles manuais durante o culto (`canOperateKids`):** voluntários, líderes e admins podem **Abrir agora**, **Prorrogar +30 min** e **Encerrar manualmente**.
+  - **Arquitetura (sem custo extra no Google Cloud Run):** reconciliação automática sob demanda nos endpoints do Infantil e da ponte Holyrics com trava/constraint única no banco, compatível com scale-to-zero e múltiplas instâncias. Ver [spec/SPEC-kids-auto-sessions.md](../spec/SPEC-kids-auto-sessions.md).
 
 ### BL-013 — Sugerir sala automaticamente pela idade e confirmar divergências de faixa etária no check-in
 

@@ -5,11 +5,13 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
   PersonAffiliation,
   type KidsCheckinDto,
   type KidsRoomDto,
+  type KidsServiceScheduleDto,
   type KidsSessionDetailDto,
   type KidsSessionSummaryDto,
 } from '@comuniva/shared';
@@ -54,6 +56,17 @@ const SESSION: KidsSessionSummaryDto = {
   startTime: '09:30',
   status: KidsSessionStatus.OPEN,
   notes: null,
+  scheduleId: null,
+  autoCloseTime: null,
+  scheduledCloseAt: null,
+  safetyCloseAt: null,
+  openedAutomatically: false,
+  closeReason: null,
+  isAwaitingCheckoutClose: false,
+  isHiddenFromHistory: false,
+  extendedMinutesTotal: 0,
+  canCancelOpening: false,
+  scheduledOpenTime: null,
   activeCheckinsCount: 1,
   checkedOutCount: 0,
   totalCheckinsCount: 1,
@@ -1077,6 +1090,349 @@ describe('KidsPage (/kids)', () => {
           expect.anything(),
         );
       });
+    });
+  });
+
+  describe('Automatic sessions & weekly schedules (BL-012)', () => {
+    const SCHEDULE_ID = '550e8400-e29b-41d4-a716-446655440088';
+    const SCHEDULE: KidsServiceScheduleDto = {
+      id: SCHEDULE_ID,
+      churchId: CHURCH_ID,
+      title: 'Culto Domingo Manhã',
+      dayOfWeek: 0,
+      startTime: '09:30',
+      openMinutesBefore: 30,
+      openTime: '09:00',
+      autoCloseTime: '12:00',
+      isActive: true,
+      displayOrder: 0,
+      notes: null,
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T12:00:00.000Z',
+    };
+
+    it('displays next scheduled session with "Abrir agora" when no session is open', async () => {
+      const user = userEvent.setup();
+      const postMock = vi.fn(async (path: string) => {
+        if (path === `/kids/schedules/${SCHEDULE_ID}/open-now`) {
+          return { ...SESSION, scheduleId: SCHEDULE_ID, autoCloseTime: '12:00' };
+        }
+        return {} as never;
+      });
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              hasKidsDependents: false,
+              role: null,
+            };
+          }
+          if (path.startsWith('/kids/sessions?')) {
+            return {
+              data: [],
+              nextScheduledSession: {
+                scheduleId: SCHEDULE_ID,
+                title: 'Culto Domingo Manhã',
+                dayOfWeek: 0,
+                sessionDate: '2026-12-27',
+                startTime: '09:30',
+                openTime: '09:00',
+                autoCloseTime: '12:00',
+                opensAt: '2026-12-27T12:00:00.000Z',
+                scheduledCloseAt: '2026-12-27T15:00:00.000Z',
+                isToday: true,
+                isOpenWindowNow: false,
+              },
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === '/kids/rooms') return { data: [ROOM] };
+          if (path === '/kids/dependent-link-requests') return { data: [] };
+          return {};
+        }),
+        post: postMock,
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      expect(
+        await screen.findByText(/Próximo culto automático: Culto Domingo Manhã/i),
+      ).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Abrir agora' }));
+
+      // Modal must confirm before calling open-now API
+      expect(postMock).not.toHaveBeenCalled();
+      expect(await screen.findByText('Confirmar abertura do culto')).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Confirmar abertura' }));
+
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/schedules/${SCHEDULE_ID}/open-now`,
+          {},
+          expect.anything(),
+        );
+      });
+    });
+
+    it('hides "Abrir agora" when next scheduled session is not today', async () => {
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              hasKidsDependents: false,
+              role: null,
+            };
+          }
+          if (path.startsWith('/kids/sessions?')) {
+            return {
+              data: [],
+              nextScheduledSession: {
+                scheduleId: SCHEDULE_ID,
+                title: 'Culto Domingo Manhã',
+                dayOfWeek: 0,
+                sessionDate: '2027-01-03',
+                startTime: '09:30',
+                openTime: '09:00',
+                autoCloseTime: '12:00',
+                opensAt: '2027-01-03T12:00:00.000Z',
+                scheduledCloseAt: '2027-01-03T15:00:00.000Z',
+                isToday: false,
+                isOpenWindowNow: false,
+              },
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === '/kids/rooms') return { data: [ROOM] };
+          if (path === '/kids/dependent-link-requests') return { data: [] };
+          return {};
+        }),
+        post: vi.fn(),
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      expect(
+        await screen.findByText(/Próximo culto automático: Culto Domingo Manhã/i),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Abrir agora' })).not.toBeInTheDocument();
+    });
+
+    it('confirms close and cancel-opening via modals before calling API', async () => {
+      const user = userEvent.setup();
+      const patchMock = vi.fn(async () => ({ ...SESSION, status: KidsSessionStatus.CLOSED }));
+      const deleteMock = vi.fn(async () => undefined);
+      const earlySession: KidsSessionSummaryDto = {
+        ...SESSION,
+        scheduleId: SCHEDULE_ID,
+        canCancelOpening: true,
+        scheduledOpenTime: '09:00',
+        activeCheckinsCount: 1,
+      };
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              hasKidsDependents: false,
+              role: null,
+            };
+          }
+          if (path.startsWith('/kids/sessions?')) {
+            return {
+              data: [earlySession],
+              initialDetail: { ...DETAIL, session: earlySession },
+              nextScheduledSession: null,
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === `/kids/sessions/${SESSION_ID}`) {
+            return { ...DETAIL, session: earlySession };
+          }
+          if (path === '/kids/rooms') return { data: [ROOM] };
+          if (path === '/kids/dependent-link-requests') return { data: [] };
+          return {};
+        }),
+        post: vi.fn(),
+        patch: patchMock,
+        put: vi.fn(),
+        delete: deleteMock,
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      // Cancel opening modal
+      await user.click(await screen.findByRole('button', { name: 'Cancelar abertura' }));
+      expect(deleteMock).not.toHaveBeenCalled();
+      expect(await screen.findByText('Cancelar abertura do culto')).toBeInTheDocument();
+      expect(screen.getByText(/09:00/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Voltar' }));
+      expect(deleteMock).not.toHaveBeenCalled();
+
+      await user.click(screen.getByRole('button', { name: 'Cancelar abertura' }));
+      await user.click(screen.getByRole('button', { name: 'Confirmar cancelamento' }));
+      await waitFor(() => {
+        expect(deleteMock).toHaveBeenCalledWith(`/kids/sessions/${SESSION_ID}`);
+      });
+
+      // Close session modal with active children warning
+      await user.click(screen.getByRole('button', { name: 'Encerrar culto' }));
+      expect(patchMock).not.toHaveBeenCalled();
+      expect(await screen.findByText('Confirmar encerramento do culto')).toBeInTheDocument();
+      expect(screen.getByText(/1 criança\(s\) sem retirada registrada/i)).toBeInTheDocument();
+      expect(screen.getByText(/não será reaberto automaticamente hoje/i)).toBeInTheDocument();
+      await user.click(
+        screen.getByRole('button', { name: /Encerrar mesmo com 1 criança\(s\) presentes/i }),
+      );
+      await waitFor(() => {
+        expect(patchMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/close`,
+          { forceCloseWithActiveCheckins: true },
+          expect.anything(),
+        );
+      });
+    });
+
+    it('shows awaiting checkout banner with "Prorrogar +30 min" and auto-close badges in Histórico', async () => {
+      const user = userEvent.setup();
+      const postMock = vi.fn(async (path: string) => {
+        if (path === `/kids/sessions/${SESSION_ID}/extend`) {
+          return {
+            ...SESSION,
+            scheduledCloseAt: '2026-12-20T15:30:00.000Z',
+            extendedMinutesTotal: 30,
+          };
+        }
+        return {} as never;
+      });
+      const awaitingSession: KidsSessionSummaryDto = {
+        ...SESSION,
+        scheduleId: SCHEDULE_ID,
+        autoCloseTime: '12:00',
+        scheduledCloseAt: '2026-12-20T15:00:00.000Z',
+        safetyCloseAt: '2026-12-20T17:00:00.000Z',
+        isAwaitingCheckoutClose: true,
+      };
+      const closedAutoSession: KidsSessionSummaryDto = {
+        ...SESSION,
+        id: '550e8400-e29b-41d4-a716-446655440041',
+        title: 'Culto Anterior',
+        status: KidsSessionStatus.CLOSED,
+        closeReason: KidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT,
+        closedAt: '2026-12-13T15:10:00.000Z',
+      };
+
+      const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+      const apiClient = {
+        get: vi.fn(async (path: string) => {
+          if (path === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+          if (path === '/kids/me/access') {
+            return {
+              canManageKids: true,
+              canOperateKids: true,
+              canViewAlerts: true,
+              canEditAlertSettings: true,
+              hasKidsDependents: false,
+              role: null,
+            };
+          }
+          if (path.startsWith('/kids/sessions?')) {
+            return {
+              data: [awaitingSession, closedAutoSession],
+              initialDetail: { ...DETAIL, session: awaitingSession },
+              nextScheduledSession: null,
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === `/kids/sessions/${SESSION_ID}`) {
+            return { ...DETAIL, session: awaitingSession };
+          }
+          if (path === '/kids/rooms') return { data: [ROOM] };
+          if (path === '/kids/dependent-link-requests') return { data: [] };
+          if (path === '/kids/schedules') {
+            return {
+              data: [SCHEDULE],
+              nextScheduledSession: null,
+              churchTimezone: 'America/Sao_Paulo',
+            };
+          }
+          if (path === '/kids/team') return { members: [], eligiblePeople: [] };
+          if (path === '/kids/settings') {
+            return {
+              churchId: CHURCH_ID,
+              alertDisplayMode: KidsAlertDisplayMode.CODE_ONLY,
+              alertPrefix: 'Infantil',
+              alertDefaultDurationSeconds: 20,
+              updatedAt: null,
+            };
+          }
+          return {};
+        }),
+        post: postMock,
+        patch: vi.fn(),
+        put: vi.fn(),
+        delete: vi.fn(),
+      } as unknown as ApiClient;
+
+      renderAuthApp({
+        initialEntries: ['/kids'],
+        authClient: fakeAuth.authClient,
+        apiClient,
+      });
+
+      expect(await screen.findByText(/Horário previsto encerrado às/i)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Prorrogar +30 min' }));
+      await waitFor(() => {
+        expect(postMock).toHaveBeenCalledWith(
+          `/kids/sessions/${SESSION_ID}/extend`,
+          { minutes: 30 },
+          expect.anything(),
+        );
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Histórico' }));
+      expect(await screen.findByText('Encerrado após última retirada')).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Configuração' }));
+      expect(await screen.findByText('Programação automática de cultos')).toBeInTheDocument();
+      expect(
+        await screen.findByText(/Abre às 09:00 · Culto às 09:30 · Encerra às 12:00/i),
+      ).toBeInTheDocument();
     });
   });
 });

@@ -553,6 +553,10 @@ export function formatKidsAlertDisplayMessage(input: {
 
 - **`BL-002` — Filtro de crianças na busca de check-in:** adultos foram filtrados da listagem exibida durante o fluxo de check-in do Ministério Infantil.
 - **`BL-003` — Cancelamento e edição de check-in:** permite cancelar check-ins lançados erroneamente e editar os dados de check-ins de visitantes (`edit-visitor-checkin-sheet.tsx`).
+- **`BL-012` — Abertura e encerramento automático de cultos (`kids-auto-sessions`):**
+  - Grade semanal recorrente (`kids_service_schedules`, gerida por `ADMIN`/`LEADER` em **Configuração**) com múltiplos cultos por dia, antecedência de abertura (`openMinutesBefore`) e horário de encerramento previsto (`autoCloseTime`) no `Church.timezone`.
+  - Reconciliação sob demanda idempotente (`reconcileChurchSessions` com índice único parcial e captura `P2002` para concorrência no Google Cloud Run), botão **Abrir agora** para antecipar sem duplicidade, e encerramento em 2 estágios (`AUTO_ON_TIME`, `AUTO_AFTER_LAST_CHECKOUT` no último check-out/cancelamento, `AUTO_SAFETY_CAP` em `+2h` cancelando alertas sem fabricar check-out falso).
+  - Prorrogação **+30 min** (`POST /sessions/:sessionId/extend`), histórico limpo (`isHiddenFromHistory` para sessões automáticas encerradas com `0` check-ins válidos), filtro `session.status = OPEN` em `listPendingAlertsForBridge`, e proteções de confirmação em modal para **Abrir agora** (restrito ao dia do culto), **Encerrar culto / Encerrar agora** e **Cancelar abertura** (`DELETE /api/v1/kids/sessions/:sessionId`, com `0` check-ins e antes de `opensAt` quando vinculado à grade). Ver [SPEC-kids-auto-sessions.md](./SPEC-kids-auto-sessions.md).
 - **`BL-013` — Sugestão automática de sala pela idade e confirmação de divergência de faixa etária:**
   - Helpers puros `isAgeWithinKidsRoom` e `evaluateKidsRoomAgeMatch` em `@comuniva/shared` (com `0` tratado como idade válida, limites inclusivos, respeito a faixas sobrepostas e `defaultRoomId`).
   - `QuickVisitorCheckinSchema` passa a exigir `childApproximateAgeYears` ou `childBirthDate`.

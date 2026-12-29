@@ -3,6 +3,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
 } from '@comuniva/shared';
@@ -45,11 +46,39 @@ export const KIDS_SESSION_STATUS_LABELS: Record<KidsSessionStatus, string> = {
   [KidsSessionStatus.CLOSED]: 'Encerrado',
 };
 
-export function formatKidsTime(isoDateTime: string): string {
+export const KIDS_SESSION_CLOSE_REASON_LABELS: Record<KidsSessionCloseReason, string> = {
+  [KidsSessionCloseReason.MANUAL]: 'Encerrado manualmente',
+  [KidsSessionCloseReason.AUTO_ON_TIME]: 'Encerrado automaticamente',
+  [KidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT]: 'Encerrado após última retirada',
+  [KidsSessionCloseReason.AUTO_SAFETY_CAP]: 'Encerrado pelo teto de segurança',
+};
+
+export const KIDS_WEEKDAY_LABELS: Record<number, string> = {
+  0: 'Domingo',
+  1: 'Segunda-feira',
+  2: 'Terça-feira',
+  3: 'Quarta-feira',
+  4: 'Quinta-feira',
+  5: 'Sexta-feira',
+  6: 'Sábado',
+};
+
+export const KIDS_WEEKDAY_SHORT_LABELS: Record<number, string> = {
+  0: 'Dom',
+  1: 'Seg',
+  2: 'Ter',
+  3: 'Qua',
+  4: 'Qui',
+  5: 'Sex',
+  6: 'Sáb',
+};
+
+export function formatKidsTime(isoDateTime: string, timeZone?: string): string {
   try {
     return new Intl.DateTimeFormat('pt-BR', {
       hour: '2-digit',
       minute: '2-digit',
+      ...(timeZone ? { timeZone } : {}),
     }).format(new Date(isoDateTime));
   } catch {
     return '';

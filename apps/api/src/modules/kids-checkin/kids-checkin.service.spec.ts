@@ -7,6 +7,7 @@ import {
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
   PersonAffiliation,
@@ -19,6 +20,7 @@ import {
   KidsAlertReason as PrismaKidsAlertReason,
   KidsAlertStatus as PrismaKidsAlertStatus,
   KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsSessionCloseReason as PrismaKidsSessionCloseReason,
   KidsSessionStatus as PrismaKidsSessionStatus,
   KidsTeamRole as PrismaKidsTeamRole,
   Prisma,
@@ -129,6 +131,14 @@ function makeSession(overrides: Record<string, unknown> = {}) {
     title: 'Culto Domingo Manhã',
     sessionDate: new Date(Date.UTC(2026, 11, 20)),
     startTime: '09:30',
+    scheduleId: null,
+    autoCloseTime: null,
+    scheduledCloseAt: null,
+    safetyCloseAt: null,
+    openedAutomatically: false,
+    closeReason: null,
+    isHiddenFromHistory: false,
+    extendedMinutesTotal: 0,
     status: PrismaKidsSessionStatus.OPEN,
     nextPickupNumber: 1,
     notes: null,
@@ -195,9 +205,19 @@ function makeAlert(overrides: Record<string, unknown> = {}) {
 
 function createMocks() {
   const prisma = {
+    church: {
+      findUnique: jest.fn().mockResolvedValue({ timezone: 'America/Sao_Paulo' }),
+    },
     kidsChurchSettings: {
       findUnique: jest.fn(),
       upsert: jest.fn(),
+    },
+    kidsServiceSchedule: {
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
     },
     kidsTeamMember: {
       findUnique: jest.fn(),
@@ -222,23 +242,25 @@ function createMocks() {
     },
     kidsCheckinSession: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
       update: jest.fn(),
+      delete: jest.fn(),
     },
     kidsCheckin: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
-      count: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
       create: jest.fn(),
       update: jest.fn(),
     },
     kidsParentAlert: {
       findFirst: jest.fn(),
-      findMany: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
       create: jest.fn(),
       update: jest.fn(),
-      updateMany: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     $transaction: jest.fn(),
   };
@@ -751,7 +773,9 @@ describe('KidsCheckinService', () => {
         makeCheckin({ status: PrismaKidsCheckinStatus.CHECKED_OUT, checkedOutAt: NOW }),
       );
       prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 1 });
-      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsCheckinSession.findFirst
+        .mockResolvedValueOnce(makeSession())
+        .mockResolvedValueOnce(makeSession());
       prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom());
 
       const out = await service.checkoutCheckin(admin, CHECKIN_ID, {
@@ -992,7 +1016,9 @@ describe('KidsCheckinService', () => {
       });
       expect(opened.status).toBe(KidsSessionStatus.OPEN);
 
-      prisma.kidsCheckinSession.findMany.mockResolvedValueOnce([makeSession()]);
+      prisma.kidsCheckinSession.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([makeSession()]);
       prisma.kidsCheckin.findMany.mockResolvedValueOnce([makeCheckin()]);
       prisma.kidsRoom.findMany.mockResolvedValueOnce([makeRoom()]);
       prisma.kidsParentAlert.findMany.mockResolvedValueOnce([{ sessionId: SESSION_ID }]);
@@ -1022,7 +1048,9 @@ describe('KidsCheckinService', () => {
         makeCheckin({ status: PrismaKidsCheckinStatus.CANCELLED }),
       );
       prisma.kidsParentAlert.updateMany.mockResolvedValueOnce({ count: 1 });
-      prisma.kidsCheckinSession.findFirst.mockResolvedValueOnce(makeSession());
+      prisma.kidsCheckinSession.findFirst
+        .mockResolvedValueOnce(makeSession())
+        .mockResolvedValueOnce(makeSession());
       prisma.kidsRoom.findFirst.mockResolvedValueOnce(makeRoom());
       peopleService.findSummaryByIdInChurch.mockResolvedValueOnce(makeSummary());
       prisma.kidsChildProfile.findUnique.mockResolvedValueOnce(null);
@@ -1316,6 +1344,363 @@ describe('KidsCheckinService', () => {
           role: true,
         },
       });
+    });
+  });
+
+  describe('auto sessions & weekly schedules (BL-012)', () => {
+    const SCHEDULE_ID = '550e8400-e29b-41d4-a716-446655440088';
+
+    function makeSchedule(overrides: Record<string, unknown> = {}) {
+      return {
+        id: SCHEDULE_ID,
+        churchId: CHURCH_ID,
+        title: 'Culto Domingo Manhã',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+        isActive: true,
+        displayOrder: 0,
+        notes: null,
+        createdAt: NOW,
+        updatedAt: NOW,
+        ...overrides,
+      };
+    }
+
+    it('restricts schedule CRUD to canManageKids and allows VOLUNTEER to list schedules', async () => {
+      const volunteer = makeActor({ role: ChurchRole.MEMBER });
+      peopleService.resolvePersonForUser.mockResolvedValue(makeSummary({ id: PARENT_PERSON_ID }));
+      prisma.kidsTeamMember.findUnique.mockResolvedValue({
+        id: TEAM_ID,
+        churchId: CHURCH_ID,
+        personId: PARENT_PERSON_ID,
+        role: PrismaKidsTeamRole.VOLUNTEER,
+        isActive: true,
+      });
+
+      await expect(
+        service.createSchedule(volunteer, {
+          title: 'Culto',
+          dayOfWeek: 0,
+          startTime: '09:30',
+          openMinutesBefore: 30,
+          autoCloseTime: '12:00',
+        }),
+      ).rejects.toThrow(/líderes/i);
+
+      await expect(service.deleteSchedule(volunteer, SCHEDULE_ID)).rejects.toThrow(/líderes/i);
+
+      const list = await service.listSchedules(volunteer);
+      expect(list).toEqual({
+        data: [],
+        nextScheduledSession: null,
+        churchTimezone: 'America/Sao_Paulo',
+      });
+    });
+
+    it('creates, updates (validating merged window), and deletes weekly schedules', async () => {
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const createdRow = makeSchedule();
+      prisma.kidsServiceSchedule.create.mockResolvedValue(createdRow);
+
+      const created = await service.createSchedule(admin, {
+        title: 'Culto Domingo Manhã',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+      });
+      expect(created.openTime).toBe('09:00');
+
+      // Invalid merged update: autoCloseTime <= startTime
+      prisma.kidsServiceSchedule.findFirst.mockResolvedValue(createdRow);
+      await expect(
+        service.updateSchedule(admin, SCHEDULE_ID, { autoCloseTime: '09:00' }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+      });
+
+      // Invalid merged update: openMinutesBefore crosses midnight
+      await expect(
+        service.updateSchedule(admin, SCHEDULE_ID, { startTime: '00:15' }),
+      ).rejects.toMatchObject({
+        status: HttpStatus.BAD_REQUEST,
+      });
+
+      prisma.kidsServiceSchedule.update.mockResolvedValue({ ...createdRow, isActive: false });
+      const updated = await service.updateSchedule(admin, SCHEDULE_ID, { isActive: false });
+      expect(updated.isActive).toBe(false);
+
+      prisma.kidsServiceSchedule.delete.mockResolvedValue(createdRow);
+      await expect(service.deleteSchedule(admin, SCHEDULE_ID)).resolves.toBeUndefined();
+    });
+
+    it('reconciles auto-open inside window, swallows P2002 race, and auto-closes stage 1 & safety cap', async () => {
+      jest.useFakeTimers();
+      // Sunday 2026-12-27 09:15 BRT (12:15 UTC)
+      jest.setSystemTime(new Date('2026-12-27T12:15:00.000Z'));
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const rule = makeSchedule();
+
+      try {
+        prisma.kidsServiceSchedule.findMany.mockResolvedValue([rule]);
+        prisma.kidsCheckinSession.findMany.mockResolvedValue([]);
+        prisma.kidsCheckinSession.create.mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+            code: 'P2002',
+            clientVersion: '6.0.0',
+          }),
+        );
+
+        await expect(service.listSessions(admin)).resolves.toMatchObject({
+          churchTimezone: 'America/Sao_Paulo',
+        });
+        expect(prisma.kidsCheckinSession.create).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              churchId: CHURCH_ID,
+              scheduleId: SCHEDULE_ID,
+              openedAutomatically: true,
+              autoCloseTime: '12:00',
+            }),
+          }),
+        );
+
+        // Stage 1: overdue with 0 active check-ins -> AUTO_ON_TIME + hidden when 0 valid check-ins
+        const overdueEmpty = makeSession({
+          scheduleId: SCHEDULE_ID,
+          scheduledCloseAt: new Date('2026-12-27T12:00:00.000Z'),
+          safetyCloseAt: new Date('2026-12-27T14:00:00.000Z'),
+        });
+        prisma.kidsServiceSchedule.findMany.mockResolvedValue([]);
+        prisma.kidsCheckinSession.findMany
+          .mockResolvedValueOnce([overdueEmpty])
+          .mockResolvedValueOnce([]);
+        prisma.kidsCheckin.count.mockResolvedValueOnce(0).mockResolvedValueOnce(0);
+        prisma.kidsCheckinSession.update.mockResolvedValue({
+          ...overdueEmpty,
+          status: PrismaKidsSessionStatus.CLOSED,
+        });
+
+        await service.listSessions(admin);
+        expect(prisma.kidsCheckinSession.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: PrismaKidsSessionStatus.CLOSED,
+              closeReason: PrismaKidsSessionCloseReason.AUTO_ON_TIME,
+              isHiddenFromHistory: true,
+            }),
+          }),
+        );
+
+        // Stage 2 safety cap: active check-ins past safetyCloseAt -> AUTO_SAFETY_CAP, cancels alerts, keeps check-in
+        jest.clearAllMocks();
+        prisma.church.findUnique.mockResolvedValue({ timezone: 'America/Sao_Paulo' });
+        prisma.kidsServiceSchedule.findMany.mockResolvedValue([]);
+        const overdueSafety = makeSession({
+          scheduleId: SCHEDULE_ID,
+          scheduledCloseAt: new Date('2026-12-27T10:00:00.000Z'),
+          safetyCloseAt: new Date('2026-12-27T12:00:00.000Z'),
+        });
+        prisma.kidsCheckinSession.findMany
+          .mockResolvedValueOnce([overdueSafety])
+          .mockResolvedValueOnce([]);
+        prisma.kidsCheckin.count.mockResolvedValueOnce(2).mockResolvedValueOnce(2);
+        prisma.kidsParentAlert.findMany.mockResolvedValue([]);
+        prisma.kidsParentAlert.updateMany.mockResolvedValue({ count: 1 });
+        prisma.kidsCheckinSession.update.mockResolvedValue({
+          ...overdueSafety,
+          status: PrismaKidsSessionStatus.CLOSED,
+        });
+
+        await service.listPendingAlertsForBridge(CHURCH_ID);
+        expect(prisma.kidsCheckinSession.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: PrismaKidsSessionStatus.CLOSED,
+              closeReason: PrismaKidsSessionCloseReason.AUTO_SAFETY_CAP,
+              isHiddenFromHistory: false,
+            }),
+          }),
+        );
+        expect(prisma.kidsParentAlert.updateMany).toHaveBeenCalled();
+        expect(prisma.kidsParentAlert.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              session: { status: PrismaKidsSessionStatus.OPEN },
+            }),
+          }),
+        );
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('supports open-now (idempotent if OPEN, 409 if CLOSED) and extend (+30m shifting safety cap)', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-27T11:30:00.000Z'));
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const rule = makeSchedule();
+
+      try {
+        prisma.kidsServiceSchedule.findFirst.mockResolvedValue(rule);
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(null);
+        prisma.kidsCheckinSession.create.mockResolvedValue(
+          makeSession({
+            scheduleId: SCHEDULE_ID,
+            sessionDate: new Date('2026-12-27T00:00:00.000Z'),
+            autoCloseTime: '12:00',
+            scheduledCloseAt: new Date('2026-12-27T15:00:00.000Z'),
+            safetyCloseAt: new Date('2026-12-27T17:00:00.000Z'),
+            openedAutomatically: false,
+          }),
+        );
+
+        const opened = await service.openScheduledSessionNow(admin, SCHEDULE_ID);
+        expect(opened.scheduleId).toBe(SCHEDULE_ID);
+        expect(opened.openedAutomatically).toBe(false);
+
+        // Already CLOSED today -> 409
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(
+          makeSession({
+            scheduleId: SCHEDULE_ID,
+            status: PrismaKidsSessionStatus.CLOSED,
+          }),
+        );
+        await expect(service.openScheduledSessionNow(admin, SCHEDULE_ID)).rejects.toMatchObject({
+          status: HttpStatus.CONFLICT,
+        });
+
+        // Extend +30 min shifts both scheduledCloseAt and safetyCloseAt
+        const openSession = makeSession({
+          scheduledCloseAt: new Date('2026-12-27T15:00:00.000Z'),
+          safetyCloseAt: new Date('2026-12-27T17:00:00.000Z'),
+        });
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(openSession);
+        prisma.kidsCheckinSession.update.mockImplementation(async ({ data }) => ({
+          ...openSession,
+          ...data,
+          extendedMinutesTotal: 30,
+        }));
+        prisma.kidsCheckin.findMany.mockResolvedValue([]);
+        prisma.kidsRoom.findMany.mockResolvedValue([]);
+        peopleService.findSummariesByIdsInChurch.mockResolvedValue([]);
+
+        const extended = await service.extendSession(admin, SESSION_ID, { minutes: 30 });
+        expect(extended.scheduledCloseAt).toBe('2026-12-27T15:30:00.000Z');
+        expect(extended.safetyCloseAt).toBe('2026-12-27T17:30:00.000Z');
+        expect(extended.extendedMinutesTotal).toBe(30);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('blocks open-now on non-service days and safely handles cancelSessionOpening', async () => {
+      jest.useFakeTimers();
+      // Saturday 2026-12-26 15:00 BRT (18:00 UTC) -> Sunday schedule is NOT today
+      jest.setSystemTime(new Date('2026-12-26T18:00:00.000Z'));
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+      const rule = makeSchedule();
+
+      try {
+        prisma.kidsServiceSchedule.findFirst.mockResolvedValue(rule);
+        await expect(service.openScheduledSessionNow(admin, SCHEDULE_ID)).rejects.toMatchObject({
+          status: HttpStatus.CONFLICT,
+          message: expect.stringMatching(/apenas no dia do culto/i),
+        });
+
+        // Sunday 2026-12-27 08:30 BRT (11:30 UTC), before 09:00 openTime -> cancelSessionOpening allowed with 0 check-ins
+        jest.setSystemTime(new Date('2026-12-27T11:30:00.000Z'));
+        const earlySession = makeSession({
+          scheduleId: SCHEDULE_ID,
+          sessionDate: new Date('2026-12-27T00:00:00.000Z'),
+          autoCloseTime: '12:00',
+          scheduledCloseAt: new Date('2026-12-27T15:00:00.000Z'),
+          safetyCloseAt: new Date('2026-12-27T17:00:00.000Z'),
+        });
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(earlySession);
+        prisma.kidsCheckin.count.mockResolvedValueOnce(0);
+        prisma.kidsServiceSchedule.findFirst.mockResolvedValue(rule);
+        prisma.kidsCheckinSession.delete.mockResolvedValue(earlySession);
+
+        await expect(service.cancelSessionOpening(admin, SESSION_ID)).resolves.toBeUndefined();
+        expect(prisma.kidsCheckinSession.delete).toHaveBeenCalledWith({
+          where: { id: SESSION_ID },
+        });
+
+        // Blocked when check-ins already exist
+        prisma.kidsCheckin.count.mockResolvedValueOnce(1);
+        prisma.kidsServiceSchedule.findFirst.mockResolvedValue(rule);
+        await expect(service.cancelSessionOpening(admin, SESSION_ID)).rejects.toMatchObject({
+          status: HttpStatus.CONFLICT,
+          message: expect.stringMatching(/crianças registradas/i),
+        });
+
+        // Blocked when already past scheduled openTime (09:15 BRT >= 09:00 BRT)
+        jest.setSystemTime(new Date('2026-12-27T12:15:00.000Z'));
+        prisma.kidsCheckin.count.mockResolvedValueOnce(0);
+        prisma.kidsServiceSchedule.findFirst.mockResolvedValue(rule);
+        await expect(service.cancelSessionOpening(admin, SESSION_ID)).rejects.toMatchObject({
+          status: HttpStatus.CONFLICT,
+          message: expect.stringMatching(/abertura automática já iniciou/i),
+        });
+
+        // Manual session (no scheduleId) with 0 check-ins can always be cancelled
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(makeSession({ scheduleId: null }));
+        prisma.kidsCheckin.count.mockResolvedValueOnce(0);
+        await expect(service.cancelSessionOpening(admin, SESSION_ID)).resolves.toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('auto-closes session after last checkout past scheduledCloseAt', async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date('2026-12-27T15:10:00.000Z'));
+      const admin = makeActor({ role: ChurchRole.ADMIN });
+
+      try {
+        const checkin = makeCheckin();
+        prisma.kidsCheckin.findFirst.mockResolvedValue(checkin);
+        prisma.kidsCheckin.update.mockResolvedValue({
+          ...checkin,
+          status: PrismaKidsCheckinStatus.CHECKED_OUT,
+          checkedOutAt: new Date('2026-12-27T15:10:00.000Z'),
+        });
+        prisma.kidsCheckinSession.findFirst.mockResolvedValue(
+          makeSession({
+            scheduleId: SCHEDULE_ID,
+            scheduledCloseAt: new Date('2026-12-27T15:00:00.000Z'),
+            safetyCloseAt: new Date('2026-12-27T17:00:00.000Z'),
+          }),
+        );
+        // remainingActive = 0, validCount = 1
+        prisma.kidsCheckin.count.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+        prisma.kidsCheckinSession.update.mockResolvedValue(
+          makeSession({ status: PrismaKidsSessionStatus.CLOSED }),
+        );
+        peopleService.findSummaryByIdInChurch.mockResolvedValue(makeSummary());
+        prisma.kidsRoom.findFirst.mockResolvedValue(makeRoom());
+        prisma.kidsChildProfile.findUnique.mockResolvedValue(null);
+        peopleService.listGuardiansForDependentsInChurch.mockResolvedValue([]);
+        prisma.kidsParentAlert.findFirst.mockResolvedValue(null);
+
+        await service.checkoutCheckin(admin, CHECKIN_ID, { checkedOutByName: 'Carlos' });
+
+        expect(prisma.kidsCheckinSession.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              status: PrismaKidsSessionStatus.CLOSED,
+              closeReason: PrismaKidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT,
+              isHiddenFromHistory: false,
+            }),
+          }),
+        );
+        expect(KidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT).toBe('AUTO_AFTER_LAST_CHECKOUT');
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });

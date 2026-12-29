@@ -381,6 +381,12 @@ class InMemoryBridgePrisma {
       personGuardian: {
         findMany: async () => [],
       },
+      kidsServiceSchedule: {
+        findMany: async () => [],
+      },
+      kidsCheckinSession: {
+        findMany: async () => [],
+      },
       kidsTeamMember: {
         findUnique: async ({
           where,

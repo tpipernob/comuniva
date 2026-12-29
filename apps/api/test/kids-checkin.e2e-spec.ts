@@ -12,6 +12,7 @@ import {
   KidsTeamRole,
   PersonAffiliation,
   PersonGender,
+  getZonedDateParts,
   normalizeEmail,
 } from '@comuniva/shared';
 import {
@@ -55,6 +56,7 @@ class InMemoryKidsPrisma {
   kidsTeam = new Map<string, Rec>();
   kidsRooms = new Map<string, Rec>();
   kidsProfiles = new Map<string, Rec>();
+  kidsServiceSchedules = new Map<string, Rec>();
   kidsSessions = new Map<string, Rec>();
   kidsCheckins = new Map<string, Rec>();
   kidsAlerts = new Map<string, Rec>();
@@ -70,6 +72,7 @@ class InMemoryKidsPrisma {
       this.kidsTeam,
       this.kidsRooms,
       this.kidsProfiles,
+      this.kidsServiceSchedules,
       this.kidsSessions,
       this.kidsCheckins,
       this.kidsAlerts,
@@ -707,18 +710,147 @@ class InMemoryKidsPrisma {
     },
   };
 
-  readonly kidsCheckinSession = {
-    findFirst: async (args: { where: { id: string; churchId: string } }) => {
-      const found = this.kidsSessions.get(args.where.id);
-      return found && found.churchId === args.where.churchId ? found : null;
-    },
-    findMany: async (args: { where: { churchId: string } }) =>
-      Array.from(this.kidsSessions.values()).filter((s) => s.churchId === args.where.churchId),
+  readonly kidsServiceSchedule = {
+    findFirst: async (args: { where: { id?: string; churchId?: string; isActive?: boolean } }) =>
+      Array.from(this.kidsServiceSchedules.values()).find((s) => {
+        if (args.where.id && s.id !== args.where.id) return false;
+        if (args.where.churchId && s.churchId !== args.where.churchId) return false;
+        if (args.where.isActive !== undefined && s.isActive !== args.where.isActive) return false;
+        return true;
+      }) ?? null,
+    findMany: async (args: { where: { churchId: string; isActive?: boolean } }) =>
+      Array.from(this.kidsServiceSchedules.values()).filter((s) => {
+        if (s.churchId !== args.where.churchId) return false;
+        if (args.where.isActive !== undefined && s.isActive !== args.where.isActive) return false;
+        return true;
+      }),
     create: async (args: { data: Record<string, unknown> }) => {
       const now = new Date();
       const created: Rec = {
         id: randomUUID(),
+        isActive: true,
+        displayOrder: 0,
+        notes: null,
+        createdAt: now,
+        updatedAt: now,
+        ...args.data,
+      };
+      this.kidsServiceSchedules.set(created.id, created);
+      return created;
+    },
+    update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+      const existing = this.kidsServiceSchedules.get(args.where.id)!;
+      const next: Rec = { ...existing, ...args.data, updatedAt: new Date() };
+      this.kidsServiceSchedules.set(next.id, next);
+      return next;
+    },
+    delete: async (args: { where: { id: string } }) => {
+      const existing = this.kidsServiceSchedules.get(args.where.id)!;
+      this.kidsServiceSchedules.delete(args.where.id);
+      return existing;
+    },
+  };
+
+  readonly kidsCheckinSession = {
+    findFirst: async (args: {
+      where: {
+        id?: string;
+        churchId: string;
+        scheduleId?: string;
+        sessionDate?: Date;
+      };
+    }) => {
+      return (
+        Array.from(this.kidsSessions.values()).find((s) => {
+          if (s.churchId !== args.where.churchId) return false;
+          if (args.where.id && s.id !== args.where.id) return false;
+          if (args.where.scheduleId && s.scheduleId !== args.where.scheduleId) return false;
+          if (
+            args.where.sessionDate &&
+            (s.sessionDate as Date).toISOString().slice(0, 10) !==
+              args.where.sessionDate.toISOString().slice(0, 10)
+          ) {
+            return false;
+          }
+          return true;
+        }) ?? null
+      );
+    },
+    findMany: async (args: {
+      where: {
+        churchId: string;
+        status?: PrismaKidsSessionStatus;
+        isHiddenFromHistory?: boolean;
+        scheduleId?: string | { in: string[] };
+        sessionDate?: Date | { gte: Date };
+        scheduledCloseAt?: { lte: Date };
+      };
+    }) =>
+      Array.from(this.kidsSessions.values()).filter((s) => {
+        if (s.churchId !== args.where.churchId) return false;
+        if (args.where.status && s.status !== args.where.status) return false;
+        if (
+          args.where.isHiddenFromHistory !== undefined &&
+          s.isHiddenFromHistory !== args.where.isHiddenFromHistory
+        ) {
+          return false;
+        }
+        if (typeof args.where.scheduleId === 'string') {
+          if (s.scheduleId !== args.where.scheduleId) return false;
+        } else if (args.where.scheduleId?.in) {
+          if (!args.where.scheduleId.in.includes(s.scheduleId as string)) return false;
+        }
+        if (args.where.sessionDate instanceof Date) {
+          if (
+            (s.sessionDate as Date).toISOString().slice(0, 10) !==
+            args.where.sessionDate.toISOString().slice(0, 10)
+          ) {
+            return false;
+          }
+        } else if (args.where.sessionDate?.gte) {
+          if ((s.sessionDate as Date) < args.where.sessionDate.gte) return false;
+        }
+        if (args.where.scheduledCloseAt?.lte) {
+          if (
+            !(s.scheduledCloseAt instanceof Date) ||
+            s.scheduledCloseAt > args.where.scheduledCloseAt.lte
+          ) {
+            return false;
+          }
+        }
+        return true;
+      }),
+    create: async (args: { data: Record<string, unknown> }) => {
+      const scheduleId = (args.data.scheduleId as string | null) ?? null;
+      const sessionDate = args.data.sessionDate as Date;
+      const churchId = args.data.churchId as string;
+      if (scheduleId) {
+        const dup = Array.from(this.kidsSessions.values()).find(
+          (s) =>
+            s.churchId === churchId &&
+            s.scheduleId === scheduleId &&
+            (s.sessionDate as Date).toISOString().slice(0, 10) ===
+              sessionDate.toISOString().slice(0, 10),
+        );
+        if (dup) {
+          throw new Prisma.PrismaClientKnownRequestError('Unique constraint', {
+            code: 'P2002',
+            clientVersion: '6.0.0',
+          });
+        }
+      }
+      const now = new Date();
+      const created: Rec = {
+        id: randomUUID(),
+        scheduleId: null,
         startTime: null,
+        autoCloseTime: null,
+        scheduledCloseAt: null,
+        safetyCloseAt: null,
+        openedAutomatically: false,
+        closeReason: null,
+        isHiddenFromHistory: false,
+        extendedMinutesTotal: 0,
         status: PrismaKidsSessionStatus.OPEN,
         nextPickupNumber: 1,
         notes: null,
@@ -733,7 +865,11 @@ class InMemoryKidsPrisma {
     },
     update: async (args: {
       where: { id: string };
-      data: { nextPickupNumber?: { increment: number }; [k: string]: unknown };
+      data: {
+        nextPickupNumber?: { increment: number };
+        extendedMinutesTotal?: { increment: number };
+        [k: string]: unknown;
+      };
     }) => {
       const existing = this.kidsSessions.get(args.where.id)!;
       const next: Rec = { ...existing, ...args.data, updatedAt: new Date() };
@@ -741,8 +877,24 @@ class InMemoryKidsPrisma {
         next.nextPickupNumber =
           (existing.nextPickupNumber as number) + args.data.nextPickupNumber.increment;
       }
+      if (args.data.extendedMinutesTotal && typeof args.data.extendedMinutesTotal === 'object') {
+        next.extendedMinutesTotal =
+          ((existing.extendedMinutesTotal as number) ?? 0) +
+          args.data.extendedMinutesTotal.increment;
+      }
       this.kidsSessions.set(next.id, next);
       return next;
+    },
+    delete: async (args: { where: { id: string } }) => {
+      const existing = this.kidsSessions.get(args.where.id)!;
+      this.kidsSessions.delete(args.where.id);
+      for (const [id, c] of this.kidsCheckins.entries()) {
+        if (c.sessionId === args.where.id) this.kidsCheckins.delete(id);
+      }
+      for (const [id, a] of this.kidsAlerts.entries()) {
+        if (a.sessionId === args.where.id) this.kidsAlerts.delete(id);
+      }
+      return existing;
     },
   };
 
@@ -888,6 +1040,23 @@ class InMemoryKidsPrisma {
           ...a,
           room: { name: this.kidsRooms.get(a.roomId as string)?.name ?? 'Sala' },
         })),
+    count: async (args: {
+      where: {
+        churchId: string;
+        sessionId?: string;
+        status?: PrismaKidsAlertStatus | { in: PrismaKidsAlertStatus[] };
+      };
+    }) =>
+      Array.from(this.kidsAlerts.values()).filter((a) => {
+        if (a.churchId !== args.where.churchId) return false;
+        if (args.where.sessionId && a.sessionId !== args.where.sessionId) return false;
+        if (typeof args.where.status === 'string') {
+          if (a.status !== args.where.status) return false;
+        } else if (args.where.status?.in) {
+          if (!args.where.status.in.includes(a.status as PrismaKidsAlertStatus)) return false;
+        }
+        return true;
+      }).length,
     create: async (args: { data: Record<string, unknown> }) => {
       const now = new Date();
       const created: Rec = {
@@ -1298,5 +1467,232 @@ describe('KidsCheckinModule (E2E)', () => {
       .send({ forceCloseWithActiveCheckins: true })
       .expect(200);
     expect(closed.body.status).toBe(KidsSessionStatus.CLOSED);
+  });
+
+  it('handles weekly schedules, open-now, extend, 2-stage auto-close, hidden empty history, and multi-church isolation', async () => {
+    // Seed volunteer Clara (...0022) because beforeEach resets InMemoryKidsPrisma
+    await request(app.getHttpServer())
+      .post('/api/v1/kids/team')
+      .set('Authorization', 'Bearer token-admin')
+      .send({ personId: '550e8400-e29b-41d4-a716-446655440022', role: KidsTeamRole.VOLUNTEER })
+      .expect(201);
+
+    // VOLUNTEER cannot create schedules (403)
+    await request(app.getHttpServer())
+      .post('/api/v1/kids/schedules')
+      .set('Authorization', 'Bearer token-vol')
+      .send({
+        title: 'Tentativa Voluntário',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+      })
+      .expect(403);
+
+    // ADMIN creates weekly schedule for today (future window so open-now & cancel-opening can be tested deterministically)
+    const todayParts = getZonedDateParts(new Date(), 'America/Sao_Paulo');
+    const formatHm = (totalMinutes: number) =>
+      `${String(Math.floor(totalMinutes / 60)).padStart(2, '0')}:${String(totalMinutes % 60).padStart(2, '0')}`;
+    const startMins = Math.min(23 * 60 + 20, todayParts.minutesOfDay + 60);
+    const closeMins = Math.min(23 * 60 + 55, startMins + 30);
+
+    const otherDayScheduleRes = await request(app.getHttpServer())
+      .post('/api/v1/kids/schedules')
+      .set('Authorization', 'Bearer token-admin')
+      .send({
+        title: 'Outro Dia',
+        dayOfWeek: (todayParts.dayOfWeek + 2) % 7,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+      })
+      .expect(201);
+    const otherDayScheduleId = otherDayScheduleRes.body.id as string;
+
+    // Cannot use open-now on another day of the week
+    await request(app.getHttpServer())
+      .post(`/api/v1/kids/schedules/${otherDayScheduleId}/open-now`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(409);
+
+    const schRes = await request(app.getHttpServer())
+      .post('/api/v1/kids/schedules')
+      .set('Authorization', 'Bearer token-admin')
+      .send({
+        title: 'Culto Domingo Manhã',
+        dayOfWeek: todayParts.dayOfWeek,
+        startTime: formatHm(startMins),
+        openMinutesBefore: 15,
+        autoCloseTime: formatHm(closeMins),
+      })
+      .expect(201);
+    const scheduleId = schRes.body.id as string;
+    expect(schRes.body.openTime).toBe(formatHm(startMins - 15));
+
+    // Church A cannot see, edit, or delete Church B schedule (multi-church isolation)
+    const churchBScheduleId = randomUUID();
+    prisma.kidsServiceSchedules.set(churchBScheduleId, {
+      id: churchBScheduleId,
+      churchId: CHURCH_B_ID,
+      title: 'Culto Igreja B',
+      dayOfWeek: 0,
+      startTime: '10:00',
+      openMinutesBefore: 30,
+      autoCloseTime: '12:00',
+      isActive: true,
+      displayOrder: 0,
+      notes: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+
+    const churchAList = await request(app.getHttpServer())
+      .get('/api/v1/kids/schedules')
+      .set('Authorization', 'Bearer token-admin')
+      .expect(200);
+    expect(churchAList.body.data.map((s: { id: string }) => s.id)).toEqual([
+      otherDayScheduleId,
+      scheduleId,
+    ]);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/kids/schedules/${churchBScheduleId}`)
+      .set('Authorization', 'Bearer token-admin')
+      .send({ title: 'Invadido' })
+      .expect(404);
+
+    await request(app.getHttpServer())
+      .delete(`/api/v1/kids/schedules/${churchBScheduleId}`)
+      .set('Authorization', 'Bearer token-admin')
+      .expect(404);
+
+    // VOLUNTEER opens scheduled occurrence ahead of time (idempotent)
+    const opened1 = await request(app.getHttpServer())
+      .post(`/api/v1/kids/schedules/${scheduleId}/open-now`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(201);
+    const accidentalSessionId = opened1.body.id as string;
+    expect(opened1.body.scheduleId).toBe(scheduleId);
+    expect(opened1.body.openedAutomatically).toBe(false);
+    expect(opened1.body.canCancelOpening).toBe(true);
+
+    // Cancel accidental opening frees the scheduled occurrence without polluting history
+    await request(app.getHttpServer())
+      .delete(`/api/v1/kids/sessions/${accidentalSessionId}`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(204);
+
+    // Re-open the same occurrence succeeds (not lost!)
+    const reopened = await request(app.getHttpServer())
+      .post(`/api/v1/kids/schedules/${scheduleId}/open-now`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(201);
+    const sessionId = reopened.body.id as string;
+    expect(sessionId).not.toBe(accidentalSessionId);
+
+    const opened2 = await request(app.getHttpServer())
+      .post(`/api/v1/kids/schedules/${scheduleId}/open-now`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(201);
+    expect(opened2.body.id).toBe(sessionId);
+
+    // VOLUNTEER extends +30 min
+    const extended = await request(app.getHttpServer())
+      .post(`/api/v1/kids/sessions/${sessionId}/extend`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({ minutes: 30 })
+      .expect(200);
+    expect(extended.body.extendedMinutesTotal).toBe(30);
+
+    // Close with 0 check-ins -> hidden from history by default, still blocks reopen today
+    const closed = await request(app.getHttpServer())
+      .patch(`/api/v1/kids/sessions/${sessionId}/close`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({})
+      .expect(200);
+    expect(closed.body.isHiddenFromHistory).toBe(true);
+
+    const visibleSessions = await request(app.getHttpServer())
+      .get('/api/v1/kids/sessions')
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(visibleSessions.body.data).toHaveLength(0);
+
+    const allSessions = await request(app.getHttpServer())
+      .get('/api/v1/kids/sessions?includeHidden=true')
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(allSessions.body.data).toHaveLength(1);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/kids/schedules/${scheduleId}/open-now`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(409);
+
+    // 2-stage auto-close: overdue session with 1 active check-in stays OPEN (isAwaitingCheckoutClose)
+    // and closes automatically with AUTO_AFTER_LAST_CHECKOUT upon last checkout
+    await request(app.getHttpServer())
+      .post('/api/v1/kids/rooms/seed-defaults')
+      .set('Authorization', 'Bearer token-admin')
+      .expect(200);
+    const roomsRes = await request(app.getHttpServer())
+      .get('/api/v1/kids/rooms')
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    const jardimRoomId = roomsRes.body.data.find((r: { slug: string }) => r.slug === 'jardim')
+      .id as string;
+
+    const stageSessionRes = await request(app.getHttpServer())
+      .post('/api/v1/kids/sessions')
+      .set('Authorization', 'Bearer token-vol')
+      .send({
+        title: 'Culto Estágio 2',
+        sessionDate: '2026-12-28',
+        startTime: '09:30',
+        autoCloseTime: '12:00',
+      })
+      .expect(201);
+    const stageSessionId = stageSessionRes.body.id as string;
+
+    const activeCheckin = await request(app.getHttpServer())
+      .post(`/api/v1/kids/sessions/${stageSessionId}/quick-visitor-checkin`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({
+        childFullName: 'Lucas Visitante',
+        childApproximateAgeYears: 4,
+        guardianFullName: 'Marcos Visitante',
+        roomId: jardimRoomId,
+      })
+      .expect(201);
+
+    // Move scheduledCloseAt into the past (safetyCloseAt still in the future)
+    const stageSessionRec = prisma.kidsSessions.get(stageSessionId)!;
+    stageSessionRec.scheduledCloseAt = new Date(Date.now() - 5 * 60_000);
+    stageSessionRec.safetyCloseAt = new Date(Date.now() + 115 * 60_000);
+
+    const detailWhileAwaiting = await request(app.getHttpServer())
+      .get(`/api/v1/kids/sessions/${stageSessionId}`)
+      .set('Authorization', 'Bearer token-vol')
+      .expect(200);
+    expect(detailWhileAwaiting.body.session.status).toBe(KidsSessionStatus.OPEN);
+    expect(detailWhileAwaiting.body.session.isAwaitingCheckoutClose).toBe(true);
+
+    // Last checkout closes session automatically
+    await request(app.getHttpServer())
+      .post(`/api/v1/kids/checkins/${activeCheckin.body.id}/checkout`)
+      .set('Authorization', 'Bearer token-vol')
+      .send({ checkedOutByName: 'Marcos Visitante' })
+      .expect(200);
+
+    const closedStage = prisma.kidsSessions.get(stageSessionId)!;
+    expect(closedStage.status).toBe(PrismaKidsSessionStatus.CLOSED);
+    expect(closedStage.closeReason).toBe('AUTO_AFTER_LAST_CHECKOUT');
+
+    // ADMIN deletes schedule cleanly
+    await request(app.getHttpServer())
+      .delete(`/api/v1/kids/schedules/${scheduleId}`)
+      .set('Authorization', 'Bearer token-admin')
+      .expect(204);
   });
 });

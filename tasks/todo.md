@@ -1,21 +1,20 @@
-# Todo: Personalizações Pessoais de Cifra e Modo Palco (`worship-chord-editor`)
+# Todo: Abertura e Encerramento Automático de Cultos no Infantil (`kids-auto-sessions`)
 
-Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-chord-stage-customizations.md](../spec/SPEC-worship-chord-stage-customizations.md)
+Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-kids-auto-sessions.md](../spec/SPEC-kids-auto-sessions.md)
 
 ---
 
 ## Phase 1: Fundação Compartilhada & Banco de Dados
 
-### Task 1: Motor de ancoragem/aplicação e schemas Zod de personalização (`@comuniva/shared`)
+### Task 1: Contratos Zod, enum `KidsSessionCloseReason` e helpers puros (`@comuniva/shared`)
 
-**Description:** Estender `packages/shared/src/worship-chord-engine.ts` com `buildSectionedChart(doc)` e `applyChartCustomization(doc, config)` (chaves estáveis `sectionKey` e `lineKey` invariantes a transposição e capotraste, ordenação com anexação de novas seções e contagem de órfãos) e estender `packages/shared/src/worship-chord-editor.ts` com os schemas Zod e DTOs de personalização (incluindo campo aditivo `customization` nas respostas de música e culto). Cobrir todos os cenários com testes unitários Vitest.
+**Description:** Estender `packages/shared/src/kids-checkin.ts` com o enum `KidsSessionCloseReason`, constantes (`KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES = 120`, `DEFAULT_KIDS_SESSION_EXTEND_MINUTES = 30`, `DEFAULT_KIDS_OPEN_MINUTES_BEFORE = 30`), schemas Zod (`CreateKidsServiceScheduleSchema`, `UpdateKidsServiceScheduleSchema`, `ExtendKidsSessionSchema`, `autoCloseTime` opcional em `CreateKidsSessionSchema`, `includeHidden` em `ListKidsSessionsQuerySchema`), campos aditivos em `KidsSessionSummaryDtoSchema`/`KidsSessionsListResponseSchema` e helpers puros de timezone/janela/próximo culto usando `Intl.DateTimeFormat` nativo. Cobrir com testes unitários Vitest.
 
 **Acceptance criteria:**
 
-- [x] `buildSectionedChart(doc)` gera `sectionKey` (`${normalizeAnchorText(label) || '__intro__'}#${occurrence}`) e `lineKey` (texto da letra sem acordes, `__inst__`, `__comment__`, `__tab__` + ocorrência) de forma determinística e invariante a transposição/capotraste.
-- [x] `applyChartCustomization(doc, config)` aplica `sectionOrder` (anexando novas seções ao final), ocultamento de seções e linhas, cores (`amber`, `emerald`, `sky`, `rose`), anotações e reporta `orphanedSectionKeys` / `orphanedLineCount`.
-- [x] Schemas Zod validam limites: `note <= 160` caracteres, `max 100` seções em `sectionOrder`/`sections`, `max 100` linhas por seção.
-- [x] `WorshipSongChartDetailResponseSchema` e `WorshipServiceChartItemDtoSchema` incluem `customization` opcional/aditivo com `.default(null)`.
+- [x] Validação Zod rejeita `autoCloseTime <= startTime` e `startTime - openMinutesBefore < 00:00` no mesmo dia local.
+- [x] `KidsSessionSummaryDtoSchema` e `KidsSessionsListResponseSchema` permanecem retrocompatíveis com defaults seguros.
+- [x] `parseTimeToMinutes`, `subtractMinutesFromTime`, `zonedLocalToUtc`, `getZonedDateParts` e `computeNextScheduledKidsSession` passam em testes Vitest cobrindo regras inativas, múltiplos cultos no dia e ocorrências já existentes/fechadas.
 
 **Verification:**
 
@@ -27,36 +26,34 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 **Files likely touched:**
 
-- `packages/shared/src/worship-chord-engine.ts`
-- `packages/shared/src/worship-chord-engine.spec.ts`
-- `packages/shared/src/worship-chord-editor.ts`
-- `packages/shared/src/worship-chord-editor.spec.ts`
+- `packages/shared/src/kids-checkin.ts`
+- `packages/shared/src/kids-checkin.spec.ts`
 
-**Estimated scope:** Medium (4 files)
+**Estimated scope:** Small (2 files)
 
 ---
 
-### Task 2: Modelo Prisma `WorshipSongChartCustomization` e migration SQL com RLS
+### Task 2: Model Prisma `KidsServiceSchedule`, colunas em `KidsCheckinSession` e migration SQL
 
-**Description:** Adicionar o modelo `WorshipSongChartCustomization` (`worship_song_chart_customizations`) e relações inversas (`Church`, `WorshipSong`, `User`) em `apps/api/prisma/schema.prisma`. Criar a migration SQL aditiva com `UNIQUE(church_id, song_id, user_id)`, índices, FKs (`ON DELETE RESTRICT` em `church_id`, `ON DELETE CASCADE` em `song_id` e `user_id`), `CHECK` constraints (`base_chart_version >= 1`, `jsonb_typeof("config") = 'object'`) e `ENABLE ROW LEVEL SECURITY` sem políticas permissivas para `anon`/`authenticated`.
+**Description:** Adicionar o enum `KidsSessionCloseReason`, o model `KidsServiceSchedule` (`kids_service_schedules`), a relação inversa em `Church` e os campos aditivos em `KidsCheckinSession` em `apps/api/prisma/schema.prisma`. Criar a migration SQL aditiva com `ENABLE ROW LEVEL SECURITY` em `public.kids_service_schedules`, `CHECK` constraints imutáveis, índice da FK `schedule_id`, índice único parcial `(church_id, schedule_id, session_date) WHERE schedule_id IS NOT NULL` e índice parcial `(church_id, scheduled_close_at) WHERE status = 'OPEN' AND scheduled_close_at IS NOT NULL`.
 
 **Acceptance criteria:**
 
-- [x] Modelo `WorshipSongChartCustomization` criado com `@@unique([churchId, songId, userId])` e índices adequados.
-- [x] Migration SQL inclui `CHECK` constraints e `ENABLE ROW LEVEL SECURITY` em `public.worship_song_chart_customizations`.
+- [x] `KidsServiceSchedule` e colunas aditivas em `KidsCheckinSession` refletem exatamente a spec aprovada.
+- [x] Migration SQL inclui RLS sem políticas permissivas para `anon`/`authenticated`, `CHECK` constraints imutáveis e ambos os índices parciais.
 - [x] `prisma:generate` conclui sem erros.
 
 **Verification:**
 
 - [x] Generate succeeds: `pnpm --filter @comuniva/api prisma:generate`
-- [x] Manual check: revisar SQL da migration para confirmar RLS, FKs e `CHECK` constraints.
+- [x] Manual check: revisar SQL da migration para confirmar RLS, FKs, `CHECK` constraints e índices parciais.
 
 **Dependencies:** Task 1
 
 **Files likely touched:**
 
 - `apps/api/prisma/schema.prisma`
-- `apps/api/prisma/migrations/<timestamp>_add_worship_song_chart_customizations/migration.sql`
+- `apps/api/prisma/migrations/<timestamp>_add_kids_auto_sessions/migration.sql`
 
 **Estimated scope:** Small (2 files)
 
@@ -66,63 +63,86 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 - [x] `pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/shared typecheck && pnpm --filter @comuniva/shared lint` passam
 - [x] `pnpm --filter @comuniva/api prisma:generate` conclui sem erros
-- [x] Migration SQL revisada com RLS e `CHECK` constraints
+- [x] Migration SQL revisada com RLS, `CHECK`s e índices parciais
 
 ---
 
 ## Phase 2: Backend API (`apps/api`)
 
-### Task 3: Endpoints `PUT`/`DELETE /songs/:songId/customization` e projeção aditiva
+### Task 3: CRUD de grade semanal (`/schedules`), `open-now`, `extend` e `autoCloseTime` em `POST /sessions`
 
-**Description:** Implementar no `WorshipChordEditorService` e `WorshipChordEditorController` os endpoints `PUT /api/v1/worship-charts/songs/:songId/customization` (`200 OK`, upsert gravando `baseChartVersion = chart.version`) e `DELETE /api/v1/worship-charts/songs/:songId/customization` (`204 No Content`, idempotente). Atualizar `getSongChart` e `getServiceCharts` (1 única query `findMany` em lote) para retornar `customization` do `actor.userId` com `isOutdated = baseChartVersion < chart.version`. Cobrir com testes unitários de serviço e controller.
+**Description:** Implementar no `KidsCheckinService` e `KidsCheckinController` (com rotas estáticas antes de dinâmicas) os endpoints `GET/POST /api/v1/kids/schedules`, `PATCH/DELETE /api/v1/kids/schedules/:id`, `POST /api/v1/kids/schedules/:id/open-now` e `POST /api/v1/kids/sessions/:sessionId/extend`. Atualizar `openSession` para aceitar `autoCloseTime` opcional e calcular `scheduledCloseAt`/`safetyCloseAt` no `Church.timezone`. Cobrir RBAC e validações com testes unitários.
 
 **Acceptance criteria:**
 
-- [x] `userId` é sempre extraído de `actor.userId` e `churchId` está presente em todas as queries/gravações.
-- [x] `PUT` retorna `404` se a música ou cifra não existir na igreja; `403` para quem não é membro ativo do louvor.
-- [x] `DELETE` é idempotente e retorna `204 No Content` mesmo se não houver personalização salva.
-- [x] `getServiceCharts` carrega todas as personalizações do culto em **1 única query** e calcula `isOutdated` corretamente.
-- [x] Nenhuma rota altera `worship_song_charts`.
+- [x] `POST/PATCH/DELETE /schedules` exigem `canManageKids` (`VOLUNTEER` recebe `403`); `GET /schedules`, `open-now` e `extend` aceitam `canOperateKids`.
+- [x] `open-now` cria a sessão vinculada a `(scheduleId, sessionDate)` com `openedAutomatically = false` (idempotente se já `OPEN`; `409` se já `CLOSED` hoje).
+- [x] `extend` desloca `scheduledCloseAt` (a partir de `max(scheduledCloseAt, now)`) e `safetyCloseAt` em `minutes` (`15..120`, padrão `30`) e acumula `extendedMinutesTotal`.
 
 **Verification:**
 
-- [x] Tests pass: `pnpm --filter @comuniva/api test -- worship-chord-editor`
-- [x] Build & typecheck: `pnpm --filter @comuniva/api build && pnpm --filter @comuniva/api typecheck`
-- [x] Lint clean: `pnpm --filter @comuniva/api lint`
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- kids-checkin`
+- [x] Typecheck & lint: `pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint`
 
 **Dependencies:** Task 1, Task 2
 
 **Files likely touched:**
 
-- `apps/api/src/modules/worship-chord-editor/worship-chord-editor.service.ts`
-- `apps/api/src/modules/worship-chord-editor/worship-chord-editor.controller.ts`
-- `apps/api/src/modules/worship-chord-editor/worship-chord-editor.service.spec.ts`
-- `apps/api/src/modules/worship-chord-editor/worship-chord-editor.controller.spec.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.service.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.controller.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.service.spec.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.controller.spec.ts`
 
 **Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 4: Testes E2E das personalizações de cifra e Modo Palco
+### Task 4: Reconciliação sob demanda, encerramento em 2 estágios, histórico limpo e filtro Holyrics
 
-**Description:** Estender `apps/api/test/worship-chord-editor.e2e-spec.ts` (incluindo suporte em memória a `worshipSongChartCustomization`) para validar criação/atualização/remoção, isolamento estrito entre usuários da mesma igreja (músico A vs músico B), isolamento multi-igreja (`404`), bloqueio fora do louvor (`403`), cálculo de `isOutdated` após nova versão da cifra oficial e retorno em lote em `GET /services/:serviceId`.
+**Description:** Implementar `reconcileChurchSessions(churchId, now?)` idempotente (captura `P2002` na criação automática) e acioná-la no início de `listSessions`, `getSessionDetail`, `listMyChildrenCheckins`, `listAlerts` e `listPendingAlertsForBridge`. Atualizar `closeSession` (grava `MANUAL`, cancela alertas ativos e define `isHiddenFromHistory`), `checkoutCheckin` e `cancelCheckin` (encerramento `AUTO_AFTER_LAST_CHECKOUT` na mesma transação quando após `scheduledCloseAt` e sem `CHECKED_IN` restantes), `listSessions` (filtra `isHiddenFromHistory = false` por padrão e retorna `nextScheduledSession`) e `listPendingAlertsForBridge` (filtra `session: { status: OPEN }`). Cobrir todos os cenários com testes unitários.
 
 **Acceptance criteria:**
 
-- [x] Músico A não visualiza nem modifica a personalização do músico B na mesma igreja.
-- [x] `PUT` após edição da cifra oficial atualiza `baseChartVersion` e zera `isOutdated` para `false`.
-- [x] `DELETE` idempotente remove apenas o registro do usuário autenticado.
-- [x] `GET /services/:serviceId` retorna as personalizações corretas do músico logado por item.
+- [x] Reconciliação abre regra dentro de `[openAt, scheduledCloseAt)`, ignora ocorrências já existentes/encerradas e captura `P2002` em concorrência.
+- [x] Estágio 1 encerra com `AUTO_ON_TIME` quando `activeCheckinsCount === 0`; Estágio 2 mantém `OPEN` (`isAwaitingCheckoutClose = true`), encerra com `AUTO_AFTER_LAST_CHECKOUT` no último check-out/cancelamento ou com `AUTO_SAFETY_CAP` no teto `+2h` (cancelando alertas ativos sem fabricar check-out falso).
+- [x] Sessões vinculadas a `scheduleId` encerradas com `0` check-ins válidos recebem `isHiddenFromHistory = true` e ficam ocultas de `listSessions` por padrão.
+- [x] `listPendingAlertsForBridge` filtra `session: { status: OPEN }`.
 
 **Verification:**
 
-- [x] E2E passes: `pnpm --filter @comuniva/api test:e2e -- worship-chord-editor`
+- [x] Tests pass: `pnpm --filter @comuniva/api test -- kids-checkin`
+- [x] Build & typecheck: `pnpm --filter @comuniva/api build && pnpm --filter @comuniva/api typecheck`
 
 **Dependencies:** Task 3
 
 **Files likely touched:**
 
-- `apps/api/test/worship-chord-editor.e2e-spec.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.service.ts`
+- `apps/api/src/modules/kids-checkin/kids-checkin.service.spec.ts`
+
+**Estimated scope:** Small (2 files)
+
+---
+
+### Task 5: Testes E2E Supertest do ciclo automático (`kids-checkin.e2e-spec.ts`)
+
+**Description:** Estender o mock em memória e os cenários de `apps/api/test/kids-checkin.e2e-spec.ts` para suportar `kidsServiceSchedule` e os novos campos de `kidsCheckinSession`, validando criação da grade, abertura automática idempotente, `open-now`, encerramento em 2 estágios (último check-out e teto `+2h`), prorrogação `+30 min`, `isHiddenFromHistory`, cancelamento de alertas ativos e isolamento `churchA` vs `churchB`.
+
+**Acceptance criteria:**
+
+- [x] Fluxo ponta a ponta passa com `supertest` (grade → abertura → check-in → aguardando retirada → último check-out fecha → não reabre no mesmo dia).
+- [x] `churchB` não visualiza, edita nem remove regras ou sessões de `churchA`.
+- [x] `VOLUNTEER` recebe `403` no CRUD de schedules mas consegue `open-now` e `extend`.
+
+**Verification:**
+
+- [x] E2E passes: `pnpm --filter @comuniva/api test:e2e -- kids-checkin`
+
+**Dependencies:** Task 4
+
+**Files likely touched:**
+
+- `apps/api/test/kids-checkin.e2e-spec.ts`
 
 **Estimated scope:** Small (1 file)
 
@@ -130,22 +150,21 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ### Checkpoint 2: Backend
 
-- [x] `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:e2e && pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint` passam
+- [x] `pnpm --filter @comuniva/api test && pnpm --filter @comuniva/api test:cov && pnpm --filter @comuniva/api test:e2e && pnpm --filter @comuniva/api typecheck && pnpm --filter @comuniva/api lint` passam
 
 ---
 
-## Phase 3: Frontend — Visualização, Modo Palco & PDF (`apps/web`)
+## Phase 3: Frontend UX (`apps/web`)
 
-### Task 5: Cliente API, hooks, estilos de destaque e modo **Personalizar** no `ChartViewer`
+### Task 6: Cliente API, hooks TanStack Query, helpers e `KidsScheduleSheet`
 
-**Description:** Adicionar `upsertSongChartCustomization` e `deleteSongChartCustomization` em `worship-chord-editor-api.ts` e os respectivos hooks TanStack Query em `worship-chord-editor-hooks.ts` (com invalidação segmentada). Criar `chart-customization-styles.ts` com a paleta de 4 cores (`amber`, `emerald`, `sky`, `rose`) de alto contraste para claro, palco escuro e PDF. Evoluir `chart-viewer.tsx` para suportar `customizationConfig`, `isCustomizing`, ocultamento completo fora do modo Personalizar, exibição esmaecida com botão **Mostrar** dentro do modo, controles **Subir/Descer**, cor de destaque, anotação por seção, ações por linha e barra **Salvar / Cancelar / Restaurar padrão**.
+**Description:** Adicionar chamadas tipadas para `/schedules`, `/schedules/:id`, `/schedules/:id/open-now`, `/sessions/:sessionId/extend` e suporte a `autoCloseTime`/`includeHidden` em `kids-api.ts` e os hooks correspondentes em `kids-hooks.ts` (com invalidação segmentada). Adicionar labels pt-BR (dias da semana e motivos de encerramento automático) em `kids-helpers.ts` e criar `kids-schedule-sheet.tsx` para criar/editar regras com prévia ao vivo (`"Abre às 09:00 · Culto às 09:30 · Encerra às 12:00"`).
 
 **Acceptance criteria:**
 
-- [x] Hooks atualizam/invalidam o cache de música e cultos corretamente após `PUT` e `DELETE`.
-- [x] Fora do modo **Personalizar**, seções e linhas ocultas somem completamente e nenhum controle de edição é renderizado sobre a cifra.
-- [x] Dentro do modo **Personalizar**, trechos ocultos aparecem esmaecidos com **Mostrar**, e todas as 5 ações (ocultar seção, cor, anotação, reordenar Subir/Descer, ocultar/destacar linha) funcionam via toque e teclado.
-- [x] Cores `amber`, `emerald`, `sky` e `rose` têm contraste legível tanto em modo claro quanto no tema escuro do Modo Palco.
+- [x] `kids-api.ts` valida respostas com schemas Zod de `@comuniva/shared`.
+- [x] Hooks invalidam `schedules`, `sessions` e `sessionDetail` após mutações.
+- [x] `KidsScheduleSheet` valida `autoCloseTime > startTime` e `openAt >= 00:00` e exibe prévia ao vivo clara em `pt-BR`.
 
 **Verification:**
 
@@ -155,72 +174,39 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 **Files likely touched:**
 
-- `apps/web/src/features/worship-chord-editor/worship-chord-editor-api.ts`
-- `apps/web/src/features/worship-chord-editor/worship-chord-editor-hooks.ts`
-- `apps/web/src/features/worship-chord-editor/chart-customization-styles.ts`
-- `apps/web/src/features/worship-chord-editor/chart-viewer.tsx`
+- `apps/web/src/features/kids/kids-api.ts`
+- `apps/web/src/features/kids/kids-hooks.ts`
+- `apps/web/src/features/kids/kids-helpers.ts`
+- `apps/web/src/features/kids/kids-schedule-sheet.tsx`
 
 **Estimated scope:** Medium (4 files)
 
 ---
 
-### Task 6: Integração em `SongChartPage`, `ServiceChartsPage`, `StageModeView` e testes RTL
+### Task 7: Integração em `KidsPage` e testes RTL
 
-**Description:** Integrar o modo **Personalizar** (desligado por padrão), o alternador **"Minha versão / Original"** e o aviso discreto de cifra atualizada (`isOutdated === true`, com ações **Revisar**, **Manter assim** e **Restaurar padrão**) em `song-chart-page.tsx`, `service-charts-page.tsx` e `stage-mode-view.tsx`. No `StageModeView`, pausar auto-scroll automaticamente ao ativar **Personalizar** e sair do modo ao trocar de música. Cobrir os principais fluxos com testes RTL.
-
-**Acceptance criteria:**
-
-- [x] Botão **Personalizar** começa desligado por padrão em todas as telas.
-- [x] No `StageModeView`, entrar em **Personalizar** pausa o auto-scroll e trocar de música desativa o modo.
-- [x] Alternador **"Minha versão / Original"** aparece quando há personalização ativa e alterna corretamente a exibição.
-- [x] Aviso discreto para `isOutdated` exibe **Revisar**, **Manter assim** (`PUT`) e **Restaurar padrão** (`DELETE`).
-- [x] Testes RTL validam visibilidade oculta fora/dentro do modo, alternador, aviso `isOutdated` e comportamento de auto-scroll no Modo Palco.
-
-**Verification:**
-
-- [x] Tests pass: `pnpm --filter @comuniva/web test -- song-chart-page service-charts-page`
-- [x] Typecheck clean: `pnpm --filter @comuniva/web typecheck`
-
-**Dependencies:** Task 5
-
-**Files likely touched:**
-
-- `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
-- `apps/web/src/features/worship-chord-editor/service-charts-page.tsx`
-- `apps/web/src/features/worship-chord-editor/stage-mode-view.tsx`
-- `apps/web/src/features/worship-chord-editor/song-chart-page.spec.tsx`
-- `apps/web/src/features/worship-chord-editor/service-charts-page.spec.tsx`
-
-**Estimated scope:** Medium (5 files)
-
----
-
-### Task 7: Exportação PDF personalizada com opção de inclusão
-
-**Description:** Estender `pdf-exporter.ts` para aceitar `customizationConfig` opcional em `exportSongChartPdf` e por item em `exportServiceChartsPdf`, aplicando ordenação, ocultamento de seções e linhas, cores de destaque (bordas/fundos suaves adequados à impressão) e anotações de seção quando habilitado. Adicionar a opção **"Incluir minhas personalizações no PDF"** em `song-chart-page.tsx` e `service-charts-page.tsx` e cobrir com testes unitários em `pdf-exporter.spec.ts`.
+**Description:** Integrar na aba **Configuração** (`canManageKids`) o card **Programação automática de cultos** (listar, criar, editar, pausar/ativar e excluir via `KidsScheduleSheet`). Na aba **Culto & Salas**, exibir card do próximo culto programado + botão **Abrir agora** quando não houver sessão aberta, campo opcional **Encerramento automático às** no formulário de culto avulso, resumo do horário + botão **Prorrogar +30 min** no culto aberto e banner âmbar quando `isAwaitingCheckoutClose === true`. Na aba **Histórico**, exibir selo discreto do modo de encerramento automático. Cobrir com testes RTL em `kids-page.spec.tsx`.
 
 **Acceptance criteria:**
 
-- [x] `pdf-exporter.ts` mantém `await import('jspdf')` dinâmico (0 impacto no bundle inicial).
-- [x] Quando `includeCustomizations` está ativo, seções/linhas ocultas não são impressas, a ordem personalizada é respeitada e destaques/anotações aparecem no PDF.
-- [x] Quando desativado, o PDF imprime fielmente a cifra original da igreja.
-- [x] Checkbox/toggle **"Incluir minhas personalizações no PDF"** disponível quando houver personalização ativa na música ou em itens do culto.
+- [x] `canManageKids` gerencia a grade semanal na aba **Configuração**; `VOLUNTEER` não vê esse controle.
+- [x] Sem sessão aberta, exibe o próximo culto programado com botão **Abrir agora** e opção **Abrir culto avulso** com `autoCloseTime` opcional.
+- [x] Banner âmbar de `isAwaitingCheckoutClose` exibe contagem de crianças restantes e botões **Prorrogar +30 min** e **Encerrar agora**.
+- [x] Testes RTL cobrem configuração, **Abrir agora**, banner aguardando retirada, prorrogação e selos no Histórico.
 
 **Verification:**
 
-- [x] Tests pass: `pnpm --filter @comuniva/web test -- pdf-exporter`
+- [x] Tests pass: `pnpm --filter @comuniva/web test -- kids-page`
 - [x] Bundle budget: `pnpm --filter @comuniva/web build && pnpm perf:budget`
 
-**Dependencies:** Task 5, Task 6
+**Dependencies:** Task 6
 
 **Files likely touched:**
 
-- `apps/web/src/features/worship-chord-editor/pdf-exporter.ts`
-- `apps/web/src/features/worship-chord-editor/pdf-exporter.spec.ts`
-- `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
-- `apps/web/src/features/worship-chord-editor/service-charts-page.tsx`
+- `apps/web/src/features/kids/kids-page.tsx`
+- `apps/web/src/features/kids/kids-page.spec.tsx`
 
-**Estimated scope:** Medium (4 files)
+**Estimated scope:** Small (2 files)
 
 ---
 
@@ -233,15 +219,14 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ## Phase 4: Verificação Final Integrada & Fechamento
 
-### Task 8: Verificação completa do monorepo e atualização das specs
+### Task 8: Verificação completa do monorepo e atualização das specs/backlog
 
-**Description:** Executar toda a suíte de qualidade (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm perf:budget` e `prettier --check`), marcar os critérios de sucesso em `spec/SPEC-worship-chord-stage-customizations.md` (`Status: implemented`) e consolidar a mudança em `spec/SPEC-worship-chord-editor.md`.
+**Description:** Executar todas as verificações do monorepo (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm perf:budget` e `prettier --check` nos arquivos alterados). Marcar critérios de sucesso em `spec/SPEC-kids-auto-sessions.md` (`Status: implemented`), consolidar o incremento em `spec/SPEC-kids-checkin.md` e atualizar `BL-012` para `Concluído` em `docs/backlog.md`.
 
 **Acceptance criteria:**
 
-- [x] `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e` e `pnpm perf:budget` passam com código `0`.
-- [x] Prettier limpo nos arquivos modificados/criados.
-- [x] `SPEC-worship-chord-stage-customizations.md` marcado como `implemented` e resumo consolidado em `SPEC-worship-chord-editor.md`.
+- [x] Build, lint, typecheck, unit tests, E2E e bundle budget passam com código `0`.
+- [x] `SPEC-kids-auto-sessions.md` marcado como `implemented`, resumo incorporado em `SPEC-kids-checkin.md` e `BL-012` marcado como `Concluído` em `docs/backlog.md`.
 
 **Verification:**
 
@@ -251,8 +236,9 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 **Files likely touched:**
 
-- `spec/SPEC-worship-chord-stage-customizations.md`
-- `spec/SPEC-worship-chord-editor.md`
+- `spec/SPEC-kids-auto-sessions.md`
+- `spec/SPEC-kids-checkin.md`
+- `docs/backlog.md`
 - `tasks/plan.md`
 - `tasks/todo.md`
 
@@ -262,6 +248,6 @@ Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-
 
 ### Checkpoint 4: Pronto para entrega
 
-- [x] Todos os critérios de sucesso atendidos
+- [x] Todos os critérios de sucesso de `SPEC-kids-auto-sessions.md` atendidos
 - [x] Bundle inicial dentro do budget (`≤ 200.00 kB gzip`)
-- [x] Pronto para revisão humana e commit/PR na branch `feat/worship-chord-stage-customizations`
+- [x] Pronto para revisão humana e commit/PR

@@ -11,6 +11,9 @@ export const DEFAULT_KIDS_ALERT_PREFIX = 'Ministério Infantil';
 export const DEFAULT_KIDS_ALERT_DURATION_SECONDS = 20;
 export const DEFAULT_KIDS_MAX_CHILD_AGE_YEARS = 12;
 export const KIDS_ADULT_AGE_YEARS = 18;
+export const KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES = 120;
+export const DEFAULT_KIDS_SESSION_EXTEND_MINUTES = 30;
+export const DEFAULT_KIDS_OPEN_MINUTES_BEFORE = 30;
 
 export const KidsTeamRole = {
   LEADER: 'LEADER',
@@ -46,6 +49,23 @@ export const KidsSessionStatus = {
 export type KidsSessionStatus = (typeof KidsSessionStatus)[keyof typeof KidsSessionStatus];
 
 export const KidsSessionStatusSchema = z.enum([KidsSessionStatus.OPEN, KidsSessionStatus.CLOSED]);
+
+export const KidsSessionCloseReason = {
+  MANUAL: 'MANUAL',
+  AUTO_ON_TIME: 'AUTO_ON_TIME',
+  AUTO_AFTER_LAST_CHECKOUT: 'AUTO_AFTER_LAST_CHECKOUT',
+  AUTO_SAFETY_CAP: 'AUTO_SAFETY_CAP',
+} as const;
+
+export type KidsSessionCloseReason =
+  (typeof KidsSessionCloseReason)[keyof typeof KidsSessionCloseReason];
+
+export const KidsSessionCloseReasonSchema = z.enum([
+  KidsSessionCloseReason.MANUAL,
+  KidsSessionCloseReason.AUTO_ON_TIME,
+  KidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT,
+  KidsSessionCloseReason.AUTO_SAFETY_CAP,
+]);
 
 export const KidsCheckinStatus = {
   CHECKED_IN: 'CHECKED_IN',
@@ -347,6 +367,171 @@ export function buildWhatsAppShareUrl(
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+// --- Timezone & automatic session schedule helpers ---
+
+const WEEKDAY_SHORT_TO_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+export function parseTimeToMinutes(time: string): number {
+  const [hoursStr, minutesStr] = time.split(':');
+  return Number(hoursStr) * 60 + Number(minutesStr);
+}
+
+export function subtractMinutesFromTime(time: string, minutes: number): string {
+  const total = Math.max(0, parseTimeToMinutes(time) - Math.max(0, Math.trunc(minutes)));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+function addDaysToIsoDate(dateIso: string, days: number): string {
+  const [year, month, day] = dateIso.split('-').map(Number);
+  const dt = new Date(Date.UTC(year ?? 2026, (month ?? 1) - 1, (day ?? 1) + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+function isoDateToUtcDayNumber(dateIso: string): number {
+  const [year, month, day] = dateIso.split('-').map(Number);
+  return Math.floor(Date.UTC(year ?? 2026, (month ?? 1) - 1, day ?? 1) / 86_400_000);
+}
+
+export interface ZonedDateParts {
+  dateIso: string;
+  dayOfWeek: number;
+  minutesOfDay: number;
+}
+
+export function getZonedDateParts(now: Date, timeZone: string): ZonedDateParts {
+  const formatter = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    weekday: 'short',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  });
+  const parts = formatter.formatToParts(now);
+  const partMap = new Map<string, string>();
+  for (const part of parts) {
+    partMap.set(part.type, part.value);
+  }
+  const year = partMap.get('year') ?? '1970';
+  const month = partMap.get('month') ?? '01';
+  const day = partMap.get('day') ?? '01';
+  const hour = Number(partMap.get('hour') ?? '0') % 24;
+  const minute = Number(partMap.get('minute') ?? '0');
+  const weekday = partMap.get('weekday') ?? 'Sun';
+  return {
+    dateIso: `${year}-${month}-${day}`,
+    dayOfWeek: WEEKDAY_SHORT_TO_INDEX[weekday] ?? 0,
+    minutesOfDay: hour * 60 + minute,
+  };
+}
+
+export function zonedLocalToUtc(dateIso: string, time: string, timeZone: string): Date {
+  const [year, month, day] = dateIso.split('-').map(Number);
+  const desiredMinutes = parseTimeToMinutes(time);
+  const desiredHour = Math.floor(desiredMinutes / 60);
+  const desiredMinute = desiredMinutes % 60;
+  const desiredDayNumber = isoDateToUtcDayNumber(dateIso);
+
+  let candidateMs = Date.UTC(year ?? 2026, (month ?? 1) - 1, day ?? 1, desiredHour, desiredMinute);
+  for (let i = 0; i < 2; i += 1) {
+    const actual = getZonedDateParts(new Date(candidateMs), timeZone);
+    const actualDayNumber = isoDateToUtcDayNumber(actual.dateIso);
+    const deltaMinutes =
+      (desiredDayNumber - actualDayNumber) * 1440 + (desiredMinutes - actual.minutesOfDay);
+    if (deltaMinutes === 0) {
+      break;
+    }
+    candidateMs += deltaMinutes * 60_000;
+  }
+  return new Date(candidateMs);
+}
+
+export interface KidsServiceScheduleCandidate {
+  id: string;
+  title: string;
+  dayOfWeek: number;
+  startTime: string;
+  openMinutesBefore: number;
+  autoCloseTime: string;
+  isActive: boolean;
+}
+
+export function computeNextScheduledKidsSession(
+  schedules: KidsServiceScheduleCandidate[],
+  now: Date,
+  timeZone: string,
+  existingOccurrenceKeys: ReadonlySet<string>,
+): NextScheduledKidsSessionDto | null {
+  const activeSchedules = schedules.filter((s) => s.isActive);
+  if (activeSchedules.length === 0) {
+    return null;
+  }
+
+  const today = getZonedDateParts(now, timeZone);
+  const candidates: Array<NextScheduledKidsSessionDto & { opensAtMs: number }> = [];
+
+  for (let dayOffset = 0; dayOffset <= 7; dayOffset += 1) {
+    const dateIso = addDaysToIsoDate(today.dateIso, dayOffset);
+    const dayOfWeek = (today.dayOfWeek + dayOffset) % 7;
+
+    for (const schedule of activeSchedules) {
+      if (schedule.dayOfWeek !== dayOfWeek) {
+        continue;
+      }
+      const key = `${schedule.id}:${dateIso}`;
+      if (existingOccurrenceKeys.has(key)) {
+        continue;
+      }
+      const openTime = subtractMinutesFromTime(schedule.startTime, schedule.openMinutesBefore);
+      const opensAt = zonedLocalToUtc(dateIso, openTime, timeZone);
+      const scheduledCloseAt = zonedLocalToUtc(dateIso, schedule.autoCloseTime, timeZone);
+      if (scheduledCloseAt.getTime() <= now.getTime()) {
+        continue;
+      }
+      candidates.push({
+        scheduleId: schedule.id,
+        title: schedule.title,
+        dayOfWeek: schedule.dayOfWeek,
+        sessionDate: dateIso,
+        startTime: schedule.startTime,
+        openTime,
+        autoCloseTime: schedule.autoCloseTime,
+        opensAt: opensAt.toISOString(),
+        scheduledCloseAt: scheduledCloseAt.toISOString(),
+        isToday: dayOffset === 0,
+        isOpenWindowNow:
+          now.getTime() >= opensAt.getTime() && now.getTime() < scheduledCloseAt.getTime(),
+        opensAtMs: opensAt.getTime(),
+      });
+    }
+  }
+
+  if (candidates.length === 0) {
+    return null;
+  }
+
+  candidates.sort(
+    (a, b) =>
+      a.opensAtMs - b.opensAtMs ||
+      a.startTime.localeCompare(b.startTime) ||
+      a.title.localeCompare(b.title),
+  );
+  const { opensAtMs: _ignore, ...next } = candidates[0]!;
+  return next;
+}
+
 // --- Input & Query Schemas ---
 
 export const UpdateKidsChurchSettingsSchema = z
@@ -488,23 +673,154 @@ export const SearchKidsChildrenQuerySchema = z.object({
 
 export type SearchKidsChildrenQuery = z.infer<typeof SearchKidsChildrenQuerySchema>;
 
-export const CreateKidsSessionSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(2, 'O título do culto deve ter pelo menos 2 caracteres.')
-    .max(100, 'O título do culto deve ter no máximo 100 caracteres.'),
-  sessionDate: z
-    .string()
-    .trim()
-    .regex(ISO_DATE_REGEX, 'Informe a data do culto no formato AAAA-MM-DD.')
-    .refine(isValidKidsCalendarDate, 'A data do culto não existe no calendário.'),
-  startTime: z.preprocess(
-    emptyToNull,
-    z.string().regex(START_TIME_REGEX, 'Informe o horário no formato HH:MM.').nullable().optional(),
-  ),
-  notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+export const CreateKidsServiceScheduleSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(2, 'O título do culto deve ter pelo menos 2 caracteres.')
+      .max(100, 'O título do culto deve ter no máximo 100 caracteres.'),
+    dayOfWeek: z
+      .number()
+      .int('Informe um dia da semana válido.')
+      .min(0, 'Dia da semana inválido.')
+      .max(6, 'Dia da semana inválido.'),
+    startTime: z.string().trim().regex(START_TIME_REGEX, 'Informe o horário no formato HH:MM.'),
+    openMinutesBefore: z
+      .number()
+      .int('A antecedência deve ser um número inteiro de minutos.')
+      .min(0, 'A antecedência não pode ser negativa.')
+      .max(180, 'A antecedência máxima é de 180 minutos.')
+      .default(DEFAULT_KIDS_OPEN_MINUTES_BEFORE),
+    autoCloseTime: z
+      .string()
+      .trim()
+      .regex(START_TIME_REGEX, 'Informe o horário de encerramento no formato HH:MM.'),
+    isActive: z.boolean().optional(),
+    displayOrder: z.number().int().min(0).max(999).optional(),
+    notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+  })
+  .refine((data) => parseTimeToMinutes(data.autoCloseTime) > parseTimeToMinutes(data.startTime), {
+    message: 'O horário de encerramento deve ser posterior ao horário do culto.',
+    path: ['autoCloseTime'],
+  })
+  .refine((data) => parseTimeToMinutes(data.startTime) - data.openMinutesBefore >= 0, {
+    message: 'A abertura da recepção deve permanecer no mesmo dia (a partir de 00:00).',
+    path: ['openMinutesBefore'],
+  });
+
+export type CreateKidsServiceScheduleInput = z.infer<typeof CreateKidsServiceScheduleSchema>;
+
+export const UpdateKidsServiceScheduleSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(2, 'O título do culto deve ter pelo menos 2 caracteres.')
+      .max(100, 'O título do culto deve ter no máximo 100 caracteres.')
+      .optional(),
+    dayOfWeek: z.number().int().min(0).max(6).optional(),
+    startTime: z
+      .string()
+      .trim()
+      .regex(START_TIME_REGEX, 'Informe o horário no formato HH:MM.')
+      .optional(),
+    openMinutesBefore: z.number().int().min(0).max(180).optional(),
+    autoCloseTime: z
+      .string()
+      .trim()
+      .regex(START_TIME_REGEX, 'Informe o horário de encerramento no formato HH:MM.')
+      .optional(),
+    isActive: z.boolean().optional(),
+    displayOrder: z.number().int().min(0).max(999).optional(),
+    notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+  })
+  .refine(
+    (data) =>
+      data.title !== undefined ||
+      data.dayOfWeek !== undefined ||
+      data.startTime !== undefined ||
+      data.openMinutesBefore !== undefined ||
+      data.autoCloseTime !== undefined ||
+      data.isActive !== undefined ||
+      data.displayOrder !== undefined ||
+      data.notes !== undefined,
+    { message: 'Informe ao menos um campo para atualizar.' },
+  )
+  .refine(
+    (data) =>
+      data.startTime === undefined ||
+      data.autoCloseTime === undefined ||
+      parseTimeToMinutes(data.autoCloseTime) > parseTimeToMinutes(data.startTime),
+    {
+      message: 'O horário de encerramento deve ser posterior ao horário do culto.',
+      path: ['autoCloseTime'],
+    },
+  )
+  .refine(
+    (data) =>
+      data.startTime === undefined ||
+      data.openMinutesBefore === undefined ||
+      parseTimeToMinutes(data.startTime) - data.openMinutesBefore >= 0,
+    {
+      message: 'A abertura da recepção deve permanecer no mesmo dia (a partir de 00:00).',
+      path: ['openMinutesBefore'],
+    },
+  );
+
+export type UpdateKidsServiceScheduleInput = z.infer<typeof UpdateKidsServiceScheduleSchema>;
+
+export const ExtendKidsSessionSchema = z.object({
+  minutes: z
+    .number()
+    .int('A prorrogação deve ser um número inteiro de minutos.')
+    .min(15, 'A prorrogação mínima é de 15 minutos.')
+    .max(120, 'A prorrogação máxima é de 120 minutos.')
+    .default(DEFAULT_KIDS_SESSION_EXTEND_MINUTES),
 });
+
+export type ExtendKidsSessionInput = z.infer<typeof ExtendKidsSessionSchema>;
+
+export const CreateKidsSessionSchema = z
+  .object({
+    title: z
+      .string()
+      .trim()
+      .min(2, 'O título do culto deve ter pelo menos 2 caracteres.')
+      .max(100, 'O título do culto deve ter no máximo 100 caracteres.'),
+    sessionDate: z
+      .string()
+      .trim()
+      .regex(ISO_DATE_REGEX, 'Informe a data do culto no formato AAAA-MM-DD.')
+      .refine(isValidKidsCalendarDate, 'A data do culto não existe no calendário.'),
+    startTime: z.preprocess(
+      emptyToNull,
+      z
+        .string()
+        .regex(START_TIME_REGEX, 'Informe o horário no formato HH:MM.')
+        .nullable()
+        .optional(),
+    ),
+    autoCloseTime: z.preprocess(
+      emptyToNull,
+      z
+        .string()
+        .regex(START_TIME_REGEX, 'Informe o horário de encerramento no formato HH:MM.')
+        .nullable()
+        .optional(),
+    ),
+    notes: optionalNullableTrimmed(500, 'As observações devem ter no máximo 500 caracteres.'),
+  })
+  .refine(
+    (data) =>
+      !data.startTime ||
+      !data.autoCloseTime ||
+      parseTimeToMinutes(data.autoCloseTime) > parseTimeToMinutes(data.startTime),
+    {
+      message: 'O horário de encerramento deve ser posterior ao horário do culto.',
+      path: ['autoCloseTime'],
+    },
+  );
 
 export type CreateKidsSessionInput = z.infer<typeof CreateKidsSessionSchema>;
 
@@ -676,6 +992,7 @@ function optionalQueryBoolean() {
 
 export const ListKidsSessionsQuerySchema = z.object({
   includeActiveDetail: optionalQueryBoolean(),
+  includeHidden: optionalQueryBoolean(),
 });
 
 export type ListKidsSessionsQuery = z.infer<typeof ListKidsSessionsQuerySchema>;
@@ -856,6 +1173,48 @@ export const KidsSessionRoomBreakdownDtoSchema = z.object({
 
 export type KidsSessionRoomBreakdownDto = z.infer<typeof KidsSessionRoomBreakdownDtoSchema>;
 
+export const KidsServiceScheduleDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  title: z.string(),
+  dayOfWeek: z.number().int().min(0).max(6),
+  startTime: z.string(),
+  openMinutesBefore: z.number().int(),
+  openTime: z.string(),
+  autoCloseTime: z.string(),
+  isActive: z.boolean(),
+  displayOrder: z.number().int(),
+  notes: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type KidsServiceScheduleDto = z.infer<typeof KidsServiceScheduleDtoSchema>;
+
+export const NextScheduledKidsSessionDtoSchema = z.object({
+  scheduleId: z.string().uuid(),
+  title: z.string(),
+  dayOfWeek: z.number().int().min(0).max(6),
+  sessionDate: z.string(),
+  startTime: z.string(),
+  openTime: z.string(),
+  autoCloseTime: z.string(),
+  opensAt: z.string().datetime(),
+  scheduledCloseAt: z.string().datetime(),
+  isToday: z.boolean(),
+  isOpenWindowNow: z.boolean(),
+});
+
+export type NextScheduledKidsSessionDto = z.infer<typeof NextScheduledKidsSessionDtoSchema>;
+
+export const KidsServiceSchedulesResponseSchema = z.object({
+  data: z.array(KidsServiceScheduleDtoSchema),
+  nextScheduledSession: NextScheduledKidsSessionDtoSchema.nullable(),
+  churchTimezone: z.string(),
+});
+
+export type KidsServiceSchedulesResponseDto = z.infer<typeof KidsServiceSchedulesResponseSchema>;
+
 export const KidsSessionSummaryDtoSchema = z.object({
   id: z.string().uuid(),
   churchId: z.string().uuid(),
@@ -864,6 +1223,17 @@ export const KidsSessionSummaryDtoSchema = z.object({
   startTime: z.string().nullable(),
   status: KidsSessionStatusSchema,
   notes: z.string().nullable(),
+  scheduleId: z.string().uuid().nullable().default(null),
+  autoCloseTime: z.string().nullable().default(null),
+  scheduledCloseAt: z.string().datetime().nullable().default(null),
+  safetyCloseAt: z.string().datetime().nullable().default(null),
+  openedAutomatically: z.boolean().default(false),
+  closeReason: KidsSessionCloseReasonSchema.nullable().default(null),
+  isAwaitingCheckoutClose: z.boolean().default(false),
+  isHiddenFromHistory: z.boolean().default(false),
+  extendedMinutesTotal: z.number().int().default(0),
+  canCancelOpening: z.boolean().default(false),
+  scheduledOpenTime: z.string().nullable().default(null),
   activeCheckinsCount: z.number().int(),
   checkedOutCount: z.number().int(),
   totalCheckinsCount: z.number().int(),
@@ -948,6 +1318,8 @@ export type KidsSessionDetailDto = z.infer<typeof KidsSessionDetailDtoSchema>;
 export const KidsSessionsListResponseSchema = z.object({
   data: z.array(KidsSessionSummaryDtoSchema),
   initialDetail: KidsSessionDetailDtoSchema.nullable().optional(),
+  nextScheduledSession: NextScheduledKidsSessionDtoSchema.nullable().optional(),
+  churchTimezone: z.string().optional(),
 });
 
 export type KidsSessionsListResponseDto = z.infer<typeof KidsSessionsListResponseSchema>;

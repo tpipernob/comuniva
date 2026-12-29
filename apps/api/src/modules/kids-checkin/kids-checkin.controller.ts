@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -19,9 +20,11 @@ import {
   CreateKidsAlertSchema,
   CreateKidsCheckinSchema,
   CreateKidsRoomSchema,
+  CreateKidsServiceScheduleSchema,
   CreateKidsSessionSchema,
   CreateKidsTeamMemberSchema,
   CreatePersonGuardianSchema,
+  ExtendKidsSessionSchema,
   KidsGuardianCandidatesQuerySchema,
   ListKidsAlertsQuerySchema,
   ListKidsSessionsQuerySchema,
@@ -29,6 +32,7 @@ import {
   SearchKidsChildrenQuerySchema,
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
+  UpdateKidsServiceScheduleSchema,
   UpdateKidsTeamMemberSchema,
   UpdateVisitorCheckinSchema,
   UpsertKidsChildProfileSchema,
@@ -41,9 +45,11 @@ import {
   type CreateKidsAlertInput,
   type CreateKidsCheckinInput,
   type CreateKidsRoomInput,
+  type CreateKidsServiceScheduleInput,
   type CreateKidsSessionInput,
   type CreateKidsTeamMemberInput,
   type CreatePersonGuardianInput,
+  type ExtendKidsSessionInput,
   type KidsActorAccessDto,
   type KidsAlertDto,
   type KidsAlertsResponseDto,
@@ -55,6 +61,8 @@ import {
   type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
+  type KidsServiceScheduleDto,
+  type KidsServiceSchedulesResponseDto,
   type KidsSessionDetailDto,
   type KidsSessionSummaryDto,
   type KidsSessionsListResponseDto,
@@ -72,6 +80,7 @@ import {
   type SeedKidsRoomsResponseDto,
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
+  type UpdateKidsServiceScheduleInput,
   type UpdateKidsTeamMemberInput,
   type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
@@ -274,6 +283,56 @@ export class KidsCheckinController {
     return this.kidsService.rejectDependentLinkRequest(actor, requestId);
   }
 
+  @Get('schedules')
+  @ApiOperation({ summary: 'Lista horários automáticos semanais e próximo culto programado' })
+  async listSchedules(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<KidsServiceSchedulesResponseDto> {
+    return this.kidsService.listSchedules(actor);
+  }
+
+  @Post('schedules')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Cria horário automático semanal de culto do infantil' })
+  async createSchedule(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(CreateKidsServiceScheduleSchema))
+    input: CreateKidsServiceScheduleInput,
+  ): Promise<KidsServiceScheduleDto> {
+    return this.kidsService.createSchedule(actor, input);
+  }
+
+  @Post('schedules/:id/open-now')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({ summary: 'Antecipa abertura da próxima ocorrência de um horário automático' })
+  async openScheduledSessionNow(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+  ): Promise<KidsSessionSummaryDto> {
+    return this.kidsService.openScheduledSessionNow(actor, id);
+  }
+
+  @Patch('schedules/:id')
+  @ApiOperation({ summary: 'Edita ou ativa/pausa um horário automático semanal' })
+  async updateSchedule(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+    @Body(new ZodValidationPipe(UpdateKidsServiceScheduleSchema))
+    input: UpdateKidsServiceScheduleInput,
+  ): Promise<KidsServiceScheduleDto> {
+    return this.kidsService.updateSchedule(actor, id, input);
+  }
+
+  @Delete('schedules/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove um horário automático semanal' })
+  async deleteSchedule(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('id', new ZodValidationPipe(UuidParamSchema)) id: string,
+  ): Promise<void> {
+    return this.kidsService.deleteSchedule(actor, id);
+  }
+
   @Get('sessions')
   @ApiOperation({ summary: 'Lista sessões de culto do infantil com resumos' })
   async listSessions(
@@ -302,6 +361,17 @@ export class KidsCheckinController {
     return this.kidsService.getSessionDetail(actor, sessionId);
   }
 
+  @Post('sessions/:sessionId/extend')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Prorroga encerramento automático de uma sessão aberta' })
+  async extendSession(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('sessionId', new ZodValidationPipe(UuidParamSchema)) sessionId: string,
+    @Body(new ZodValidationPipe(ExtendKidsSessionSchema)) input: ExtendKidsSessionInput,
+  ): Promise<KidsSessionSummaryDto> {
+    return this.kidsService.extendSession(actor, sessionId, input);
+  }
+
   @Patch('sessions/:sessionId/close')
   @ApiOperation({ summary: 'Encerra uma sessão de culto do infantil' })
   async closeSession(
@@ -310,6 +380,18 @@ export class KidsCheckinController {
     @Body(new ZodValidationPipe(CloseKidsSessionSchema)) input: CloseKidsSessionInput,
   ): Promise<KidsSessionSummaryDto> {
     return this.kidsService.closeSession(actor, sessionId, input);
+  }
+
+  @Delete('sessions/:sessionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Cancela abertura acidental de sessão sem check-ins (libera culto automático)',
+  })
+  async cancelSessionOpening(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param('sessionId', new ZodValidationPipe(UuidParamSchema)) sessionId: string,
+  ): Promise<void> {
+    return this.kidsService.cancelSessionOpening(actor, sessionId);
   }
 
   @Post('sessions/:sessionId/checkins')

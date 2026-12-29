@@ -5,15 +5,18 @@ import type {
   CreateKidsAlertInput,
   CreateKidsCheckinInput,
   CreateKidsRoomInput,
+  CreateKidsServiceScheduleInput,
   CreateKidsSessionInput,
   CreateKidsTeamMemberInput,
   CreatePersonGuardianInput,
+  ExtendKidsSessionInput,
   ListKidsAlertsQuery,
   MyKidsCheckinsResponseDto,
   QuickVisitorCheckinInput,
   SearchKidsChildrenQuery,
   UpdateKidsChurchSettingsInput,
   UpdateKidsRoomInput,
+  UpdateKidsServiceScheduleInput,
   UpdateKidsTeamMemberInput,
   UpdateVisitorCheckinInput,
   UpsertKidsChildProfileInput,
@@ -27,22 +30,28 @@ import {
   approveKidsDependentLinkRequest,
   cancelKidsAlert,
   cancelKidsCheckin,
+  cancelKidsSessionOpening,
   changeKidsCheckinRoom,
   checkoutKidsCheckin,
   closeKidsSession,
   createKidsCheckin,
   createKidsRoom,
+  createKidsSchedule,
+  deleteKidsSchedule,
+  extendKidsSession,
   getKidsSessionDetail,
   getKidsSettings,
   linkKidsChildGuardian,
   listKidsAlerts,
   listKidsDependentLinkRequests,
   listKidsRooms,
+  listKidsSchedules,
   listKidsSessions,
   listKidsTeam,
   listMyChildrenCare,
   listMyChildrenCheckins,
   markKidsAlertDisplayed,
+  openKidsScheduleNow,
   openKidsSession,
   quickVisitorKidsCheckin,
   rejectKidsDependentLinkRequest,
@@ -52,6 +61,7 @@ import {
   seedDefaultKidsRooms,
   triggerKidsAlert,
   updateKidsRoom,
+  updateKidsSchedule,
   updateKidsSettings,
   updateKidsTeamMember,
   updateVisitorKidsCheckin,
@@ -71,6 +81,7 @@ export const kidsKeys = {
   rooms: () => [...kidsKeys.all, 'rooms'] as const,
   childrenPrefix: () => [...kidsKeys.all, 'children'] as const,
   children: (query: SearchKidsChildrenQuery) => [...kidsKeys.all, 'children', query] as const,
+  schedules: () => [...kidsKeys.all, 'schedules'] as const,
   sessions: () => [...kidsKeys.all, 'sessions'] as const,
   sessionDetailPrefix: () => [...kidsKeys.all, 'session'] as const,
   sessionDetail: (sessionId: string) => [...kidsKeys.all, 'session', sessionId] as const,
@@ -303,6 +314,88 @@ export function useKidsSessionDetailQuery(sessionId: string | null, enabled = tr
   });
 }
 
+export function useKidsSchedulesQuery(enabled = true) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: kidsKeys.schedules(),
+    queryFn: () => listKidsSchedules(apiClient),
+    enabled,
+  });
+}
+
+export function useCreateKidsScheduleMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateKidsServiceScheduleInput) => createKidsSchedule(apiClient, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.schedules() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+      ]);
+    },
+  });
+}
+
+export function useUpdateKidsScheduleMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: UpdateKidsServiceScheduleInput }) =>
+      updateKidsSchedule(apiClient, id, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.schedules() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+      ]);
+    },
+  });
+}
+
+export function useDeleteKidsScheduleMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => deleteKidsSchedule(apiClient, id),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.schedules() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+      ]);
+    },
+  });
+}
+
+export function useOpenKidsScheduleNowMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => openKidsScheduleNow(apiClient, id),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.schedules() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
+    },
+  });
+}
+
+export function useExtendKidsSessionMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ sessionId, input }: { sessionId: string; input: ExtendKidsSessionInput }) =>
+      extendKidsSession(apiClient, sessionId, input),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+      ]);
+    },
+  });
+}
+
 export function useOpenKidsSessionMutation() {
   const { apiClient } = useAuth();
   const qc = useQueryClient();
@@ -322,6 +415,22 @@ export function useCloseKidsSessionMutation() {
       closeKidsSession(apiClient, sessionId, input),
     onSuccess: async () => {
       await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
+        qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),
+      ]);
+    },
+  });
+}
+
+export function useCancelKidsSessionOpeningMutation() {
+  const { apiClient } = useAuth();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (sessionId: string) => cancelKidsSessionOpening(apiClient, sessionId),
+    onSuccess: async () => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: kidsKeys.schedules() }),
         qc.invalidateQueries({ queryKey: kidsKeys.sessions() }),
         qc.invalidateQueries({ queryKey: kidsKeys.sessionDetailPrefix() }),
         qc.invalidateQueries({ queryKey: kidsKeys.alertsPrefix() }),

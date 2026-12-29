@@ -2,16 +2,22 @@ import {
   ChurchRole,
   KidsAlertDisplayMode,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
   PersonAffiliation,
   evaluateKidsRoomAgeMatch,
   type KidsCheckinDto,
   type KidsRoomDto,
+  type KidsServiceScheduleDto,
+  type KidsSessionSummaryDto,
+  type NextScheduledKidsSessionDto,
 } from '@comuniva/shared';
 import {
   AlertTriangle,
   Bell,
+  CalendarClock,
+  Clock,
   ExternalLink,
   Pencil,
   Plus,
@@ -35,32 +41,42 @@ import { EditVisitorCheckinSheet } from './edit-visitor-checkin-sheet';
 import { HolyricsBridgeSection } from './holyrics-bridge-section';
 import {
   KIDS_ALERT_DISPLAY_MODE_LABELS,
+  KIDS_SESSION_CLOSE_REASON_LABELS,
   KIDS_SESSION_STATUS_LABELS,
   KIDS_TEAM_ROLE_LABELS,
-  getKidsConflictDetails,
+  KIDS_WEEKDAY_LABELS,
+  formatKidsDate,
+  formatKidsTime,
   getKidsErrorMessage,
 } from './kids-helpers';
 import {
   useAddKidsTeamMemberMutation,
   useApproveKidsDependentLinkRequestMutation,
   useCancelKidsCheckinMutation,
+  useCancelKidsSessionOpeningMutation,
   useChangeCheckinRoomMutation,
   useCloseKidsSessionMutation,
+  useDeleteKidsScheduleMutation,
+  useExtendKidsSessionMutation,
   useKidsAccessQuery,
   useKidsDependentLinkRequestsQuery,
   useKidsRoomsQuery,
+  useKidsSchedulesQuery,
   useKidsSessionDetailQuery,
   useKidsSessionsQuery,
   useKidsSettingsQuery,
   useKidsTeamQuery,
+  useOpenKidsScheduleNowMutation,
   useOpenKidsSessionMutation,
   useRejectKidsDependentLinkRequestMutation,
   useSeedKidsRoomsMutation,
+  useUpdateKidsScheduleMutation,
   useUpdateKidsSettingsMutation,
   useUpdateKidsTeamMemberMutation,
 } from './kids-hooks';
 import { KidsSubNav } from './kids-subnav';
 import { KidsRoomSheet } from './kids-room-sheet';
+import { KidsScheduleSheet } from './kids-schedule-sheet';
 import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
 import { QuickCheckinSheet } from './quick-checkin-sheet';
@@ -90,7 +106,14 @@ export function KidsPage() {
   const [sessionTitle, setSessionTitle] = useState('Culto de Domingo');
   const [sessionDate, setSessionDate] = useState(getTodayIsoLocal());
   const [sessionStartTime, setSessionStartTime] = useState('09:30');
-  const [pendingForceCloseId, setPendingForceCloseId] = useState<string | null>(null);
+  const [sessionAutoCloseTime, setSessionAutoCloseTime] = useState('');
+  const [confirmOpenSchedule, setConfirmOpenSchedule] =
+    useState<NextScheduledKidsSessionDto | null>(null);
+  const [confirmCloseSession, setConfirmCloseSession] = useState<KidsSessionSummaryDto | null>(
+    null,
+  );
+  const [confirmCancelOpeningSession, setConfirmCancelOpeningSession] =
+    useState<KidsSessionSummaryDto | null>(null);
 
   // Sheets
   const [checkinSheetOpen, setCheckinSheetOpen] = useState(false);
@@ -106,6 +129,8 @@ export function KidsPage() {
   } | null>(null);
   const [roomSheetOpen, setRoomSheetOpen] = useState(false);
   const [editingRoom, setEditingRoom] = useState<KidsRoomDto | null>(null);
+  const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
+  const [editingSchedule, setEditingSchedule] = useState<KidsServiceScheduleDto | null>(null);
 
   // Team add form
   const [newMemberPersonId, setNewMemberPersonId] = useState('');
@@ -128,6 +153,7 @@ export function KidsPage() {
   const roomsQuery = useKidsRoomsQuery(canOperate);
   const teamQuery = useKidsTeamQuery(canManage && effectiveTab === 'settings');
   const settingsQuery = useKidsSettingsQuery(canManage && effectiveTab === 'settings');
+  const schedulesQuery = useKidsSchedulesQuery(canManage && effectiveTab === 'settings');
   const pendingLinkRequestsQuery = useKidsDependentLinkRequestsQuery(canManage);
   const approveLinkRequestMutation = useApproveKidsDependentLinkRequestMutation();
   const rejectLinkRequestMutation = useRejectKidsDependentLinkRequestMutation();
@@ -149,10 +175,15 @@ export function KidsPage() {
   );
 
   const openSessionMutation = useOpenKidsSessionMutation();
+  const openScheduleNowMutation = useOpenKidsScheduleNowMutation();
+  const extendSessionMutation = useExtendKidsSessionMutation();
   const closeSessionMutation = useCloseKidsSessionMutation();
+  const cancelSessionOpeningMutation = useCancelKidsSessionOpeningMutation();
   const changeRoomMutation = useChangeCheckinRoomMutation();
   const cancelCheckinMutation = useCancelKidsCheckinMutation();
   const seedRoomsMutation = useSeedKidsRoomsMutation();
+  const updateScheduleMutation = useUpdateKidsScheduleMutation();
+  const deleteScheduleMutation = useDeleteKidsScheduleMutation();
   const addTeamMutation = useAddKidsTeamMemberMutation();
   const updateTeamMutation = useUpdateKidsTeamMemberMutation();
   const updateSettingsMutation = useUpdateKidsSettingsMutation();
@@ -184,14 +215,68 @@ export function KidsPage() {
         title: sessionTitle,
         sessionDate,
         startTime: sessionStartTime || null,
+        autoCloseTime: sessionAutoCloseTime || null,
       });
       setSelectedSessionId(created.id);
+      setSessionAutoCloseTime('');
       setShowOpenSession(false);
       setFeedback({ variant: 'success', message: `Culto "${created.title}" aberto.` });
     } catch (error) {
       setFeedback({
         variant: 'danger',
         message: getKidsErrorMessage(error, 'Não foi possível abrir o culto.'),
+      });
+    }
+  }
+
+  async function handleOpenScheduledNow(scheduleId: string) {
+    setFeedback(null);
+    try {
+      const opened = await openScheduleNowMutation.mutateAsync(scheduleId);
+      setConfirmOpenSchedule(null);
+      setSelectedSessionId(opened.id);
+      setFeedback({ variant: 'success', message: `Culto "${opened.title}" aberto.` });
+    } catch (error) {
+      setConfirmOpenSchedule(null);
+      setFeedback({
+        variant: 'danger',
+        message: getKidsErrorMessage(error, 'Não foi possível abrir o culto programado.'),
+      });
+    }
+  }
+
+  async function handleConfirmCancelOpeningSession() {
+    if (!confirmCancelOpeningSession) return;
+    setFeedback(null);
+    const target = confirmCancelOpeningSession;
+    try {
+      await cancelSessionOpeningMutation.mutateAsync(target.id);
+      setConfirmCancelOpeningSession(null);
+      setSelectedSessionId(null);
+      setFeedback({
+        variant: 'success',
+        message: target.scheduledOpenTime
+          ? `Abertura de "${target.title}" cancelada. O culto automático seguirá programado para abrir às ${target.scheduledOpenTime}.`
+          : `Abertura de "${target.title}" cancelada.`,
+      });
+    } catch (error) {
+      setConfirmCancelOpeningSession(null);
+      setFeedback({
+        variant: 'danger',
+        message: getKidsErrorMessage(error, 'Não foi possível cancelar a abertura do culto.'),
+      });
+    }
+  }
+
+  async function handleExtendSession(sessionId: string) {
+    setFeedback(null);
+    try {
+      await extendSessionMutation.mutateAsync({ sessionId, input: { minutes: 30 } });
+      setFeedback({ variant: 'success', message: 'Encerramento prorrogado em +30 minutos.' });
+    } catch (error) {
+      setFeedback({
+        variant: 'danger',
+        message: getKidsErrorMessage(error, 'Não foi possível prorrogar o culto.'),
       });
     }
   }
@@ -203,19 +288,11 @@ export function KidsPage() {
         sessionId,
         input: { forceCloseWithActiveCheckins: force },
       });
-      setPendingForceCloseId(null);
+      setConfirmCloseSession(null);
       setSelectedSessionId(null);
       setFeedback({ variant: 'success', message: 'Culto encerrado com sucesso.' });
     } catch (error) {
-      const details = getKidsConflictDetails(error);
-      if (details?.reason === 'SESSION_HAS_ACTIVE_CHECKINS') {
-        setPendingForceCloseId(sessionId);
-        setFeedback({
-          variant: 'warning',
-          message: getKidsErrorMessage(error, 'Há crianças ainda presentes.'),
-        });
-        return;
-      }
+      setConfirmCloseSession(null);
       setFeedback({
         variant: 'danger',
         message: getKidsErrorMessage(error, 'Não foi possível encerrar o culto.'),
@@ -411,10 +488,44 @@ export function KidsPage() {
                         variant="outline"
                         onClick={() => setShowOpenSession((prev) => !prev)}
                       >
-                        {showOpenSession ? 'Fechar' : 'Abrir culto'}
+                        {showOpenSession ? 'Fechar' : 'Abrir culto avulso'}
                       </Button>
                     </div>
                   </div>
+
+                  {openSessions.length === 0 && sessionsQuery.data?.nextScheduledSession ? (
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-surface-muted px-3 py-2.5">
+                      <div className="flex items-start gap-2.5">
+                        <CalendarClock
+                          className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                        <div className="text-sm">
+                          <p className="font-medium text-ink">
+                            Próximo culto automático:{' '}
+                            {sessionsQuery.data.nextScheduledSession.title}
+                          </p>
+                          <p className="text-xs text-muted">
+                            {KIDS_WEEKDAY_LABELS[sessionsQuery.data.nextScheduledSession.dayOfWeek]}{' '}
+                            · Abre às {sessionsQuery.data.nextScheduledSession.openTime} · Culto às{' '}
+                            {sessionsQuery.data.nextScheduledSession.startTime} · Encerra às{' '}
+                            {sessionsQuery.data.nextScheduledSession.autoCloseTime}
+                          </p>
+                        </div>
+                      </div>
+                      {sessionsQuery.data.nextScheduledSession.isToday ? (
+                        <Button
+                          size="sm"
+                          disabled={openScheduleNowMutation.isPending}
+                          onClick={() => {
+                            setConfirmOpenSchedule(sessionsQuery.data!.nextScheduledSession!);
+                          }}
+                        >
+                          Abrir agora
+                        </Button>
+                      ) : null}
+                    </div>
+                  ) : null}
 
                   {showOpenSession ? (
                     <form
@@ -444,7 +555,22 @@ export function KidsPage() {
                         value={sessionStartTime}
                         onChange={(e) => setSessionStartTime(e.target.value)}
                       />
-                      <div className="flex justify-end sm:col-span-4">
+                      <div className="flex flex-col gap-1 sm:col-span-2">
+                        <label
+                          htmlFor="kids-manual-auto-close"
+                          className="text-xs font-medium text-muted"
+                        >
+                          Encerramento automático (opcional)
+                        </label>
+                        <Input
+                          id="kids-manual-auto-close"
+                          aria-label="Encerramento automático"
+                          type="time"
+                          value={sessionAutoCloseTime}
+                          onChange={(e) => setSessionAutoCloseTime(e.target.value)}
+                        />
+                      </div>
+                      <div className="flex items-end justify-end sm:col-span-2">
                         <Button type="submit" size="sm" disabled={openSessionMutation.isPending}>
                           Confirmar abertura
                         </Button>
@@ -528,6 +654,48 @@ export function KidsPage() {
 
               {detailQuery.data ? (
                 <>
+                  {detailQuery.data.session.isAwaitingCheckoutClose ? (
+                    <Alert variant="warning">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          Horário previsto encerrado às{' '}
+                          <strong>
+                            {detailQuery.data.session.autoCloseTime ??
+                              (detailQuery.data.session.scheduledCloseAt
+                                ? formatKidsTime(
+                                    detailQuery.data.session.scheduledCloseAt,
+                                    sessionsQuery.data?.churchTimezone,
+                                  )
+                                : '')}
+                          </strong>{' '}
+                          — aguardando retirada de {detailQuery.data.session.activeCheckinsCount}{' '}
+                          criança(s).
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={extendSessionMutation.isPending}
+                            onClick={() => {
+                              void handleExtendSession(detailQuery.data!.session.id);
+                            }}
+                          >
+                            Prorrogar +30 min
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setConfirmCloseSession(detailQuery.data!.session);
+                            }}
+                          >
+                            Encerrar agora
+                          </Button>
+                        </div>
+                      </div>
+                    </Alert>
+                  ) : null}
+
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="primary">
@@ -539,6 +707,18 @@ export function KidsPage() {
                       <Badge variant="outline">
                         {detailQuery.data.session.visitorsCount} visitantes
                       </Badge>
+                      {detailQuery.data.session.scheduledCloseAt &&
+                      !detailQuery.data.session.isAwaitingCheckoutClose ? (
+                        <Badge variant="outline">
+                          <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
+                          Encerra às{' '}
+                          {detailQuery.data.session.autoCloseTime ??
+                            formatKidsTime(
+                              detailQuery.data.session.scheduledCloseAt,
+                              sessionsQuery.data?.churchTimezone,
+                            )}
+                        </Badge>
+                      ) : null}
                       {detailQuery.data.session.pendingAlertsCount > 0 ? (
                         <Badge variant="warning">
                           {detailQuery.data.session.pendingAlertsCount} aviso(s) ativo(s)
@@ -547,27 +727,40 @@ export function KidsPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {pendingForceCloseId === detailQuery.data.session.id ? (
+                      {detailQuery.data.session.scheduledCloseAt &&
+                      !detailQuery.data.session.isAwaitingCheckoutClose ? (
                         <Button
                           size="sm"
                           variant="outline"
+                          disabled={extendSessionMutation.isPending}
                           onClick={() => {
-                            void handleCloseSession(detailQuery.data!.session.id, true);
+                            void handleExtendSession(detailQuery.data!.session.id);
                           }}
                         >
-                          Encerrar mesmo assim
+                          Prorrogar +30 min
                         </Button>
-                      ) : (
+                      ) : null}
+                      {detailQuery.data.session.canCancelOpening ? (
                         <Button
                           size="sm"
-                          variant="outline"
+                          variant="ghost"
+                          disabled={cancelSessionOpeningMutation.isPending}
                           onClick={() => {
-                            void handleCloseSession(detailQuery.data!.session.id, false);
+                            setConfirmCancelOpeningSession(detailQuery.data!.session);
                           }}
                         >
-                          Encerrar culto
+                          Cancelar abertura
                         </Button>
-                      )}
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setConfirmCloseSession(detailQuery.data!.session);
+                        }}
+                      >
+                        Encerrar culto
+                      </Button>
                     </div>
                   </div>
 
@@ -842,7 +1035,14 @@ export function KidsPage() {
                     <CardContent className="flex flex-col gap-2 pt-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-base font-semibold text-ink">{s.title}</p>
-                        <Badge variant="outline">{KIDS_SESSION_STATUS_LABELS[s.status]}</Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {s.closeReason && s.closeReason !== KidsSessionCloseReason.MANUAL ? (
+                            <Badge variant="secondary">
+                              {KIDS_SESSION_CLOSE_REASON_LABELS[s.closeReason]}
+                            </Badge>
+                          ) : null}
+                          <Badge variant="outline">{KIDS_SESSION_STATUS_LABELS[s.status]}</Badge>
+                        </div>
                       </div>
                       <p className="text-xs text-muted">
                         Data: {s.sessionDate}
@@ -943,6 +1143,127 @@ export function KidsPage() {
               ) : null}
 
               {canEditSettings ? <HolyricsBridgeSection /> : null}
+
+              <Card>
+                <CardHeader>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <CardTitle className="text-base">Programação automática de cultos</CardTitle>
+                      <CardDescription>
+                        Abre e encerra sessões automaticamente nos horários definidos.
+                      </CardDescription>
+                    </div>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setEditingSchedule(null);
+                        setScheduleSheetOpen(true);
+                      }}
+                    >
+                      <Plus className="h-4 w-4" aria-hidden="true" />
+                      <span>Novo horário</span>
+                    </Button>
+                  </div>
+                </CardHeader>
+                <CardContent className="flex flex-col gap-2">
+                  {(schedulesQuery.data?.data ?? []).length === 0 ? (
+                    <p className="text-sm text-muted">
+                      Nenhum horário automático configurado ainda.
+                    </p>
+                  ) : (
+                    (schedulesQuery.data?.data ?? []).map((schedule) => (
+                      <div
+                        key={schedule.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
+                      >
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-medium text-ink">{schedule.title}</p>
+                            <Badge variant={schedule.isActive ? 'primary' : 'warning'}>
+                              {schedule.isActive ? 'Ativo' : 'Pausado'}
+                            </Badge>
+                          </div>
+                          <p className="text-xs text-muted">
+                            {KIDS_WEEKDAY_LABELS[schedule.dayOfWeek]} · Abre às {schedule.openTime}{' '}
+                            · Culto às {schedule.startTime} · Encerra às {schedule.autoCloseTime}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              setEditingSchedule(schedule);
+                              setScheduleSheetOpen(true);
+                            }}
+                          >
+                            Editar
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={updateScheduleMutation.isPending}
+                            onClick={() => {
+                              setFeedback(null);
+                              void updateScheduleMutation
+                                .mutateAsync({
+                                  id: schedule.id,
+                                  input: { isActive: !schedule.isActive },
+                                })
+                                .then(() =>
+                                  setFeedback({
+                                    variant: 'success',
+                                    message: schedule.isActive
+                                      ? 'Horário pausado.'
+                                      : 'Horário reativado.',
+                                  }),
+                                )
+                                .catch((error) =>
+                                  setFeedback({
+                                    variant: 'danger',
+                                    message: getKidsErrorMessage(
+                                      error,
+                                      'Não foi possível atualizar o horário.',
+                                    ),
+                                  }),
+                                );
+                            }}
+                          >
+                            {schedule.isActive ? 'Pausar' : 'Ativar'}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={deleteScheduleMutation.isPending}
+                            onClick={() => {
+                              setFeedback(null);
+                              void deleteScheduleMutation
+                                .mutateAsync(schedule.id)
+                                .then(() =>
+                                  setFeedback({
+                                    variant: 'success',
+                                    message: 'Horário automático removido.',
+                                  }),
+                                )
+                                .catch((error) =>
+                                  setFeedback({
+                                    variant: 'danger',
+                                    message: getKidsErrorMessage(
+                                      error,
+                                      'Não foi possível remover o horário.',
+                                    ),
+                                  }),
+                                );
+                            }}
+                          >
+                            Excluir
+                          </Button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </CardContent>
+              </Card>
 
               <Card>
                 <CardHeader>
@@ -1252,6 +1573,16 @@ export function KidsPage() {
         }}
       />
 
+      <KidsScheduleSheet
+        isOpen={scheduleSheetOpen}
+        schedule={editingSchedule}
+        onClose={() => setScheduleSheetOpen(false)}
+        onSaved={(message) => {
+          setScheduleSheetOpen(false);
+          setFeedback({ variant: 'success', message });
+        }}
+      />
+
       <EditVisitorCheckinSheet
         isOpen={editVisitorTarget !== null}
         checkin={editVisitorTarget}
@@ -1271,6 +1602,192 @@ export function KidsPage() {
           setFeedback({ variant: 'success', message });
         }}
       />
+
+      {confirmOpenSchedule ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !openScheduleNowMutation.isPending) {
+              setConfirmOpenSchedule(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-open-schedule-title"
+            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+          >
+            <div className="space-y-1.5">
+              <h2 id="confirm-open-schedule-title" className="text-base font-semibold text-ink">
+                Confirmar abertura do culto
+              </h2>
+              <p className="text-sm text-muted">
+                Deseja abrir o culto{' '}
+                <strong className="text-ink">{confirmOpenSchedule.title}</strong> (
+                {formatKidsDate(confirmOpenSchedule.sessionDate)} às {confirmOpenSchedule.startTime}
+                ) agora?
+              </p>
+              <p className="text-xs text-muted">
+                O encerramento automático continuará previsto para as{' '}
+                <strong>{confirmOpenSchedule.autoCloseTime}</strong>.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={openScheduleNowMutation.isPending}
+                onClick={() => setConfirmOpenSchedule(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                disabled={openScheduleNowMutation.isPending}
+                onClick={() => {
+                  void handleOpenScheduledNow(confirmOpenSchedule.scheduleId);
+                }}
+              >
+                {openScheduleNowMutation.isPending ? 'Abrindo...' : 'Confirmar abertura'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmCancelOpeningSession ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !cancelSessionOpeningMutation.isPending) {
+              setConfirmCancelOpeningSession(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-cancel-opening-title"
+            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+          >
+            <div className="space-y-1.5">
+              <h2 id="confirm-cancel-opening-title" className="text-base font-semibold text-ink">
+                Cancelar abertura do culto
+              </h2>
+              <p className="text-sm text-muted">
+                A sessão <strong className="text-ink">{confirmCancelOpeningSession.title}</strong>{' '}
+                ainda não possui nenhuma criança registrada e será removida sem aparecer no
+                Histórico.
+              </p>
+              {confirmCancelOpeningSession.scheduledOpenTime ? (
+                <p className="text-xs text-muted">
+                  A abertura automática seguirá programada normalmente para as{' '}
+                  <strong>{confirmCancelOpeningSession.scheduledOpenTime}</strong>.
+                </p>
+              ) : null}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={cancelSessionOpeningMutation.isPending}
+                onClick={() => setConfirmCancelOpeningSession(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                disabled={cancelSessionOpeningMutation.isPending}
+                onClick={() => {
+                  void handleConfirmCancelOpeningSession();
+                }}
+              >
+                {cancelSessionOpeningMutation.isPending
+                  ? 'Cancelando...'
+                  : 'Confirmar cancelamento'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {confirmCloseSession ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-0 sm:items-center sm:p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !closeSessionMutation.isPending) {
+              setConfirmCloseSession(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-close-session-title"
+            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+          >
+            <div className="space-y-2">
+              <h2 id="confirm-close-session-title" className="text-base font-semibold text-ink">
+                Confirmar encerramento do culto
+              </h2>
+              <p className="text-sm text-muted">
+                Culto: <strong className="text-ink">{confirmCloseSession.title}</strong> (
+                {formatKidsDate(confirmCloseSession.sessionDate)}
+                {confirmCloseSession.startTime ? ` às ${confirmCloseSession.startTime}` : ''})
+              </p>
+              {confirmCloseSession.activeCheckinsCount > 0 ? (
+                <Alert variant="warning">
+                  Ainda há{' '}
+                  <strong>
+                    {confirmCloseSession.activeCheckinsCount} criança(s) sem retirada registrada
+                  </strong>
+                  . Ao encerrar agora, o status &ldquo;Em sala&rdquo; dos pais será fechado e
+                  eventuais avisos pendentes serão cancelados.
+                </Alert>
+              ) : null}
+              {confirmCloseSession.scheduleId ? (
+                <p className="text-xs text-muted">
+                  Este culto faz parte da programação automática e{' '}
+                  <strong>não será reaberto automaticamente hoje</strong>.
+                </p>
+              ) : null}
+              {confirmCloseSession.canCancelOpening ? (
+                <p className="text-xs text-muted">
+                  Abriu por engano? Volte e use <strong>Cancelar abertura</strong> para manter a
+                  abertura automática programada.
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-border pt-3">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={closeSessionMutation.isPending}
+                onClick={() => setConfirmCloseSession(null)}
+              >
+                Voltar
+              </Button>
+              <Button
+                type="button"
+                disabled={closeSessionMutation.isPending}
+                onClick={() => {
+                  void handleCloseSession(
+                    confirmCloseSession.id,
+                    confirmCloseSession.activeCheckinsCount > 0,
+                  );
+                }}
+              >
+                {closeSessionMutation.isPending
+                  ? 'Encerrando...'
+                  : confirmCloseSession.activeCheckinsCount > 0
+                    ? `Encerrar mesmo com ${confirmCloseSession.activeCheckinsCount} criança(s) presentes`
+                    : 'Confirmar encerramento'}
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {cancelTarget ? (
         <div

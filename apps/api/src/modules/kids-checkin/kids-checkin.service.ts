@@ -3,25 +3,33 @@ import {
   ChurchRole,
   DEFAULT_KIDS_ALERT_DURATION_SECONDS,
   DEFAULT_KIDS_ALERT_PREFIX,
+  DEFAULT_KIDS_SESSION_EXTEND_MINUTES,
   ErrorCode,
   GuardianRelationship,
   KIDS_ALERT_COOLDOWN_SECONDS,
+  KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES,
   KidsAlertDisplayMode,
   KidsAlertReason,
   KidsAlertStatus,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
   KidsTeamRole,
   MinistryCode,
   PersonAffiliation,
   calculateAgeInYears,
+  computeNextScheduledKidsSession,
   extractChildFirstName,
   formatKidsAlertDisplayMessage,
   formatPickupCode,
+  getZonedDateParts,
   isEligibleKidsCheckinChild,
   normalizePersonNameForMatch,
+  parseTimeToMinutes,
   slugifyKidsRoomName,
+  subtractMinutesFromTime,
   suggestKidsRoomForAge,
+  zonedLocalToUtc,
   type ApproveDependentLinkRequestResponseDto,
   type BridgePendingAlertDto,
   type ChangeCheckinRoomInput,
@@ -30,9 +38,11 @@ import {
   type CreateKidsAlertInput,
   type CreateKidsCheckinInput,
   type CreateKidsRoomInput,
+  type CreateKidsServiceScheduleInput,
   type CreateKidsSessionInput,
   type CreateKidsTeamMemberInput,
   type CreatePersonGuardianInput,
+  type ExtendKidsSessionInput,
   type KidsActorAccessDto,
   type KidsAlertDto,
   type KidsAlertsResponseDto,
@@ -46,6 +56,8 @@ import {
   type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
+  type KidsServiceScheduleDto,
+  type KidsServiceSchedulesResponseDto,
   type KidsSessionDetailDto,
   type KidsSessionRoomBreakdownDto,
   type KidsSessionSummaryDto,
@@ -59,6 +71,7 @@ import {
   type MyChildrenCareResponseDto,
   type MyKidsCheckinsResponseDto,
   type MyKidsChildSummaryDto,
+  type NextScheduledKidsSessionDto,
   type PendingDependentLinkRequestsResponseDto,
   type PersonGuardianDto,
   type PersonGuardianSummary,
@@ -68,6 +81,7 @@ import {
   type SeedKidsRoomsResponseDto,
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
+  type UpdateKidsServiceScheduleInput,
   type UpdateKidsTeamMemberInput,
   type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
@@ -79,6 +93,7 @@ import {
   KidsAlertReason as PrismaKidsAlertReason,
   KidsAlertStatus as PrismaKidsAlertStatus,
   KidsCheckinStatus as PrismaKidsCheckinStatus,
+  KidsSessionCloseReason as PrismaKidsSessionCloseReason,
   KidsSessionStatus as PrismaKidsSessionStatus,
   KidsTeamRole as PrismaKidsTeamRole,
   Prisma,
@@ -88,6 +103,7 @@ import {
   type KidsChurchSettings,
   type KidsParentAlert,
   type KidsRoom,
+  type KidsServiceSchedule,
   type KidsTeamMember,
 } from '@prisma/client';
 import { PrismaService } from '../../common/database/prisma.service';
@@ -239,6 +255,8 @@ export class KidsCheckinService {
 
     const childIds = activeLinks.map((link) => link.dependentPersonId);
     const linkByChildId = new Map(activeLinks.map((link) => [link.dependentPersonId, link]));
+
+    await this.reconcileChurchSessions(actor.churchId);
 
     const [profiles, checkins] = await Promise.all([
       this.prisma.kidsChildProfile.findMany({
@@ -1123,6 +1141,291 @@ export class KidsCheckinService {
     );
   }
 
+  // --- Service Schedules & Auto Sessions ---
+
+  async listSchedules(actor: AuthenticatedContext): Promise<KidsServiceSchedulesResponseDto> {
+    await this.requireOperateKids(actor);
+    const now = new Date();
+    const churchTimezone = await this.reconcileChurchSessions(actor.churchId, now);
+
+    const schedules = await this.prisma.kidsServiceSchedule.findMany({
+      where: { churchId: actor.churchId },
+      orderBy: [{ displayOrder: 'asc' }, { dayOfWeek: 'asc' }, { startTime: 'asc' }],
+    });
+
+    const nextScheduledSession = await this.computeNextScheduledForChurch(
+      actor.churchId,
+      churchTimezone,
+      now,
+      schedules,
+    );
+
+    return {
+      data: schedules.map((s) => this.toScheduleDto(s)),
+      nextScheduledSession,
+      churchTimezone,
+    };
+  }
+
+  async createSchedule(
+    actor: AuthenticatedContext,
+    input: CreateKidsServiceScheduleInput,
+  ): Promise<KidsServiceScheduleDto> {
+    await this.requireManageKids(actor);
+
+    const created = await this.prisma.kidsServiceSchedule.create({
+      data: {
+        churchId: actor.churchId,
+        title: input.title,
+        dayOfWeek: input.dayOfWeek,
+        startTime: input.startTime,
+        openMinutesBefore: input.openMinutesBefore,
+        autoCloseTime: input.autoCloseTime,
+        isActive: input.isActive ?? true,
+        displayOrder: input.displayOrder ?? 0,
+        notes: input.notes ?? null,
+      },
+    });
+
+    return this.toScheduleDto(created);
+  }
+
+  async updateSchedule(
+    actor: AuthenticatedContext,
+    scheduleId: string,
+    input: UpdateKidsServiceScheduleInput,
+  ): Promise<KidsServiceScheduleDto> {
+    await this.requireManageKids(actor);
+
+    const existing = await this.prisma.kidsServiceSchedule.findFirst({
+      where: { id: scheduleId, churchId: actor.churchId },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Horário automático não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const nextStartTime = input.startTime ?? existing.startTime;
+    const nextOpenMinutesBefore = input.openMinutesBefore ?? existing.openMinutesBefore;
+    const nextAutoCloseTime = input.autoCloseTime ?? existing.autoCloseTime;
+
+    if (parseTimeToMinutes(nextAutoCloseTime) <= parseTimeToMinutes(nextStartTime)) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'O horário de encerramento deve ser posterior ao horário do culto.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    if (parseTimeToMinutes(nextStartTime) - nextOpenMinutesBefore < 0) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        'A abertura da recepção deve permanecer no mesmo dia (a partir de 00:00).',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const updated = await this.prisma.kidsServiceSchedule.update({
+      where: { id: existing.id },
+      data: {
+        ...(input.title !== undefined ? { title: input.title } : {}),
+        ...(input.dayOfWeek !== undefined ? { dayOfWeek: input.dayOfWeek } : {}),
+        ...(input.startTime !== undefined ? { startTime: input.startTime } : {}),
+        ...(input.openMinutesBefore !== undefined
+          ? { openMinutesBefore: input.openMinutesBefore }
+          : {}),
+        ...(input.autoCloseTime !== undefined ? { autoCloseTime: input.autoCloseTime } : {}),
+        ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        ...(input.displayOrder !== undefined ? { displayOrder: input.displayOrder } : {}),
+        ...(input.notes !== undefined ? { notes: input.notes } : {}),
+      },
+    });
+
+    return this.toScheduleDto(updated);
+  }
+
+  async deleteSchedule(actor: AuthenticatedContext, scheduleId: string): Promise<void> {
+    await this.requireManageKids(actor);
+
+    const existing = await this.prisma.kidsServiceSchedule.findFirst({
+      where: { id: scheduleId, churchId: actor.churchId },
+      select: { id: true },
+    });
+    if (!existing) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Horário automático não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    await this.prisma.kidsServiceSchedule.delete({ where: { id: existing.id } });
+  }
+
+  async openScheduledSessionNow(
+    actor: AuthenticatedContext,
+    scheduleId: string,
+  ): Promise<KidsSessionSummaryDto> {
+    await this.requireOperateKids(actor);
+    const now = new Date();
+    const churchTimezone = await this.reconcileChurchSessions(actor.churchId, now);
+
+    const schedule = await this.prisma.kidsServiceSchedule.findFirst({
+      where: { id: scheduleId, churchId: actor.churchId, isActive: true },
+    });
+    if (!schedule) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Horário automático ativo não encontrado.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const nextOccurrence = computeNextScheduledKidsSession(
+      [schedule],
+      now,
+      churchTimezone,
+      new Set(),
+    );
+    if (!nextOccurrence) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Não há ocorrência disponível para abrir neste horário.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    if (!nextOccurrence.isToday) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'A abertura antecipada está disponível apenas no dia do culto.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const sessionDateUtc = this.parseDateOnlyToUtc(nextOccurrence.sessionDate);
+    const existing = await this.prisma.kidsCheckinSession.findFirst({
+      where: {
+        churchId: actor.churchId,
+        scheduleId: schedule.id,
+        sessionDate: sessionDateUtc,
+      },
+    });
+    if (existing) {
+      if (existing.status === PrismaKidsSessionStatus.OPEN) {
+        return this.buildSessionSummaryForSingle(actor.churchId, existing, now);
+      }
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Este culto já foi encerrado nesta data e não pode ser reaberto automaticamente.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const scheduledCloseAt = new Date(nextOccurrence.scheduledCloseAt);
+    const safetyCloseAt = new Date(
+      scheduledCloseAt.getTime() + KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES * 60_000,
+    );
+
+    try {
+      const created = await this.prisma.kidsCheckinSession.create({
+        data: {
+          churchId: actor.churchId,
+          scheduleId: schedule.id,
+          title: schedule.title,
+          sessionDate: sessionDateUtc,
+          startTime: schedule.startTime,
+          autoCloseTime: schedule.autoCloseTime,
+          scheduledCloseAt,
+          safetyCloseAt,
+          openedAutomatically: false,
+          notes: schedule.notes,
+          status: PrismaKidsSessionStatus.OPEN,
+          nextPickupNumber: 1,
+          openedByUserId: actor.userId,
+        },
+      });
+      return this.buildSessionSummary(created, [], new Map(), new Map(), 0, now, {
+        schedule,
+        churchTimezone,
+      });
+    } catch (error) {
+      if (!this.isUniqueConstraintError(error)) {
+        throw error;
+      }
+      const raced = await this.prisma.kidsCheckinSession.findFirst({
+        where: {
+          churchId: actor.churchId,
+          scheduleId: schedule.id,
+          sessionDate: sessionDateUtc,
+        },
+      });
+      if (raced && raced.status === PrismaKidsSessionStatus.OPEN) {
+        return this.buildSessionSummaryForSingle(actor.churchId, raced, now);
+      }
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Este culto já foi encerrado nesta data e não pode ser reaberto automaticamente.',
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  async extendSession(
+    actor: AuthenticatedContext,
+    sessionId: string,
+    input: ExtendKidsSessionInput,
+  ): Promise<KidsSessionSummaryDto> {
+    await this.requireOperateKids(actor);
+
+    const session = await this.prisma.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId: actor.churchId },
+    });
+    if (!session) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sessão de check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (session.status === PrismaKidsSessionStatus.CLOSED) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Não é possível prorrogar uma sessão já encerrada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const now = new Date();
+    const minutes = input.minutes ?? DEFAULT_KIDS_SESSION_EXTEND_MINUTES;
+    const baseMs =
+      session.scheduledCloseAt && session.scheduledCloseAt.getTime() > now.getTime()
+        ? session.scheduledCloseAt.getTime()
+        : now.getTime();
+    const nextScheduledCloseAt = new Date(baseMs + minutes * 60_000);
+    const nextSafetyCloseAt = new Date(
+      nextScheduledCloseAt.getTime() + KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES * 60_000,
+    );
+    const churchTimezone = await this.getChurchTimezone(actor.churchId);
+    const nextParts = getZonedDateParts(nextScheduledCloseAt, churchTimezone);
+    const nextAutoCloseTime = `${String(Math.floor(nextParts.minutesOfDay / 60)).padStart(2, '0')}:${String(nextParts.minutesOfDay % 60).padStart(2, '0')}`;
+
+    const updated = await this.prisma.kidsCheckinSession.update({
+      where: { id: session.id },
+      data: {
+        autoCloseTime: nextAutoCloseTime,
+        scheduledCloseAt: nextScheduledCloseAt,
+        safetyCloseAt: nextSafetyCloseAt,
+        extendedMinutesTotal: { increment: minutes },
+      },
+    });
+
+    return this.buildSessionSummaryForSingle(actor.churchId, updated, now);
+  }
+
   // --- Sessions ---
 
   async listSessions(
@@ -1134,17 +1437,29 @@ export class KidsCheckinService {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
 
-    const sessions = await this.prisma.kidsCheckinSession.findMany({
-      where: { churchId: actor.churchId },
-      orderBy: [{ sessionDate: 'desc' }, { createdAt: 'desc' }],
-    });
+    const now = new Date();
+    const churchTimezone = await this.reconcileChurchSessions(actor.churchId, now);
+
+    const [sessions, nextScheduledSession] = await Promise.all([
+      this.prisma.kidsCheckinSession.findMany({
+        where: {
+          churchId: actor.churchId,
+          ...(query.includeHidden ? {} : { isHiddenFromHistory: false }),
+        },
+        orderBy: [{ sessionDate: 'desc' }, { createdAt: 'desc' }],
+      }),
+      this.computeNextScheduledForChurch(actor.churchId, churchTimezone, now),
+    ]);
 
     if (sessions.length === 0) {
-      return { data: [] };
+      return { data: [], nextScheduledSession, churchTimezone };
     }
 
     const sessionIds = sessions.map((s) => s.id);
-    const [checkins, rooms, activeAlerts] = await Promise.all([
+    const scheduleIds = Array.from(
+      new Set(sessions.map((s) => s.scheduleId).filter((id): id is string => id !== null)),
+    );
+    const [checkins, rooms, activeAlerts, linkedSchedules] = await Promise.all([
       this.prisma.kidsCheckin.findMany({
         where: { churchId: actor.churchId, sessionId: { in: sessionIds } },
         select: { sessionId: true, roomId: true, status: true, childPersonId: true },
@@ -1161,7 +1476,14 @@ export class KidsCheckinService {
         },
         select: { sessionId: true },
       }),
+      scheduleIds.length > 0
+        ? this.prisma.kidsServiceSchedule.findMany({
+            where: { churchId: actor.churchId, id: { in: scheduleIds } },
+          })
+        : Promise.resolve([]),
     ]);
+
+    const scheduleById = new Map(linkedSchedules.map((s) => [s.id, s]));
 
     const childIds = Array.from(new Set(checkins.map((c) => c.childPersonId)));
     const childSummaries = await this.peopleService.findSummariesByIdsInChurch(
@@ -1198,6 +1520,11 @@ export class KidsCheckinService {
         summaryById,
         roomById,
         pendingCount,
+        now,
+        {
+          schedule: session.scheduleId ? (scheduleById.get(session.scheduleId) ?? null) : null,
+          churchTimezone,
+        },
       );
     });
 
@@ -1208,12 +1535,19 @@ export class KidsCheckinService {
           actor.churchId,
           openSession,
           rooms,
+          now,
+          {
+            churchTimezone,
+            schedule: openSession.scheduleId
+              ? (scheduleById.get(openSession.scheduleId) ?? null)
+              : null,
+          },
         );
-        return { data, initialDetail };
+        return { data, initialDetail, nextScheduledSession, churchTimezone };
       }
     }
 
-    return { data };
+    return { data, nextScheduledSession, churchTimezone };
   }
 
   async openSession(
@@ -1222,12 +1556,27 @@ export class KidsCheckinService {
   ): Promise<KidsSessionSummaryDto> {
     await this.requireOperateKids(actor);
 
+    const now = new Date();
+    let scheduledCloseAt: Date | null = null;
+    let safetyCloseAt: Date | null = null;
+    if (input.autoCloseTime) {
+      const churchTimezone = await this.getChurchTimezone(actor.churchId);
+      scheduledCloseAt = zonedLocalToUtc(input.sessionDate, input.autoCloseTime, churchTimezone);
+      safetyCloseAt = new Date(
+        scheduledCloseAt.getTime() + KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES * 60_000,
+      );
+    }
+
     const created = await this.prisma.kidsCheckinSession.create({
       data: {
         churchId: actor.churchId,
         title: input.title,
         sessionDate: this.parseDateOnlyToUtc(input.sessionDate),
         startTime: input.startTime ?? null,
+        autoCloseTime: input.autoCloseTime ?? null,
+        scheduledCloseAt,
+        safetyCloseAt,
+        openedAutomatically: false,
         notes: input.notes ?? null,
         status: PrismaKidsSessionStatus.OPEN,
         nextPickupNumber: 1,
@@ -1235,7 +1584,7 @@ export class KidsCheckinService {
       },
     });
 
-    return this.buildSessionSummary(created, [], new Map(), new Map(), 0);
+    return this.buildSessionSummary(created, [], new Map(), new Map(), 0, now);
   }
 
   async getSessionDetail(
@@ -1243,6 +1592,8 @@ export class KidsCheckinService {
     sessionId: string,
   ): Promise<KidsSessionDetailDto> {
     await this.requireOperateKids(actor);
+    const now = new Date();
+    await this.reconcileChurchSessions(actor.churchId, now);
 
     const session = await this.prisma.kidsCheckinSession.findFirst({
       where: { id: sessionId, churchId: actor.churchId },
@@ -1255,16 +1606,18 @@ export class KidsCheckinService {
       );
     }
 
-    return this.buildSessionDetailForSession(actor.churchId, session);
+    return this.buildSessionDetailForSession(actor.churchId, session, undefined, now);
   }
 
   private async buildSessionDetailForSession(
     churchId: string,
     session: KidsCheckinSession,
     preloadedRooms?: KidsRoom[],
+    now = new Date(),
+    scheduleContext?: { churchTimezone?: string; schedule?: KidsServiceSchedule | null },
   ): Promise<KidsSessionDetailDto> {
     const sessionId = session.id;
-    const [rooms, checkins, alerts] = await Promise.all([
+    const [rooms, checkins, alerts, churchTimezone, schedule] = await Promise.all([
       preloadedRooms
         ? Promise.resolve(preloadedRooms)
         : this.prisma.kidsRoom.findMany({
@@ -1284,6 +1637,16 @@ export class KidsCheckinService {
         include: { room: { select: { name: true } } },
         orderBy: [{ triggeredAt: 'desc' }],
       }),
+      scheduleContext?.churchTimezone
+        ? Promise.resolve(scheduleContext.churchTimezone)
+        : this.getChurchTimezone(churchId),
+      scheduleContext && scheduleContext.schedule !== undefined
+        ? Promise.resolve(scheduleContext.schedule)
+        : session.scheduleId
+          ? this.prisma.kidsServiceSchedule.findFirst({
+              where: { id: session.scheduleId, churchId },
+            })
+          : Promise.resolve(null),
     ]);
 
     const childIds = Array.from(new Set(checkins.map((c) => c.childPersonId)));
@@ -1328,7 +1691,15 @@ export class KidsCheckinService {
       .filter((item): item is KidsCheckinDto => item !== null);
 
     return {
-      session: this.buildSessionSummary(session, checkins, summaryById, roomById, alerts.length),
+      session: this.buildSessionSummary(
+        session,
+        checkins,
+        summaryById,
+        roomById,
+        alerts.length,
+        now,
+        { schedule, churchTimezone },
+      ),
       rooms: rooms.map((r) => this.toRoomDto(r)),
       checkins: checkinDtos,
       activeAlerts: activeAlertDtos,
@@ -1378,35 +1749,109 @@ export class KidsCheckinService {
       );
     }
 
-    const updated = await this.prisma.kidsCheckinSession.update({
-      where: { id: session.id },
-      data: {
-        status: PrismaKidsSessionStatus.CLOSED,
-        closedAt: new Date(),
-        closedByUserId: actor.userId,
-      },
+    const now = new Date();
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const validCheckinsCount = await tx.kidsCheckin.count({
+        where: {
+          churchId: actor.churchId,
+          sessionId,
+          status: { in: [PrismaKidsCheckinStatus.CHECKED_IN, PrismaKidsCheckinStatus.CHECKED_OUT] },
+        },
+      });
+
+      const closed = await tx.kidsCheckinSession.update({
+        where: { id: session.id },
+        data: {
+          status: PrismaKidsSessionStatus.CLOSED,
+          closedAt: now,
+          closedByUserId: actor.userId,
+          closeReason: PrismaKidsSessionCloseReason.MANUAL,
+          isHiddenFromHistory: session.scheduleId !== null && validCheckinsCount === 0,
+        },
+      });
+
+      await tx.kidsParentAlert.updateMany({
+        where: {
+          churchId: actor.churchId,
+          sessionId: session.id,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+        data: {
+          status: PrismaKidsAlertStatus.CANCELLED,
+          resolvedAt: now,
+          resolvedByUserId: actor.userId,
+        },
+      });
+
+      return closed;
     });
 
-    const [checkins, rooms] = await Promise.all([
-      this.prisma.kidsCheckin.findMany({
-        where: { churchId: actor.churchId, sessionId },
-        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+    return this.buildSessionSummaryForSingle(actor.churchId, updated, now);
+  }
+
+  async cancelSessionOpening(actor: AuthenticatedContext, sessionId: string): Promise<void> {
+    await this.requireOperateKids(actor);
+
+    const session = await this.prisma.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId: actor.churchId },
+    });
+    if (!session) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'Sessão de check-in não encontrada.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (session.status !== PrismaKidsSessionStatus.OPEN) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Apenas sessões abertas podem ter a abertura cancelada.',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const [validCheckinsCount, churchTimezone, schedule] = await Promise.all([
+      this.prisma.kidsCheckin.count({
+        where: {
+          churchId: actor.churchId,
+          sessionId: session.id,
+          status: { in: [PrismaKidsCheckinStatus.CHECKED_IN, PrismaKidsCheckinStatus.CHECKED_OUT] },
+        },
       }),
-      this.prisma.kidsRoom.findMany({ where: { churchId: actor.churchId } }),
+      this.getChurchTimezone(actor.churchId),
+      session.scheduleId
+        ? this.prisma.kidsServiceSchedule.findFirst({
+            where: { id: session.scheduleId, churchId: actor.churchId },
+          })
+        : Promise.resolve(null),
     ]);
 
-    const summaries = await this.peopleService.findSummariesByIdsInChurch(
-      actor.churchId,
-      Array.from(new Set(checkins.map((c) => c.childPersonId))),
-    );
+    if (validCheckinsCount > 0) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'Não é possível cancelar a abertura porque já existem crianças registradas neste culto. Use "Encerrar culto".',
+        HttpStatus.CONFLICT,
+      );
+    }
 
-    return this.buildSessionSummary(
-      updated,
-      checkins,
-      new Map(summaries.map((s) => [s.id, s])),
-      new Map(rooms.map((r) => [r.id, r])),
-      0,
-    );
+    const { canCancelOpening } = this.computeSessionCancelOpeningInfo({
+      session,
+      totalValidCheckinsCount: validCheckinsCount,
+      schedule,
+      churchTimezone,
+      now: new Date(),
+    });
+
+    if (!canCancelOpening) {
+      throw new AppException(
+        ErrorCode.CONFLICT,
+        'O horário de abertura automática já iniciou. Use "Encerrar culto".',
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    await this.prisma.kidsCheckinSession.delete({ where: { id: session.id } });
   }
 
   // --- Check-in / Check-out ---
@@ -1769,6 +2214,8 @@ export class KidsCheckinService {
         },
       });
 
+      await this.maybeAutoCloseAfterLastCheckout(tx, actor.churchId, existing.sessionId, now);
+
       return nextCheckin;
     });
 
@@ -1801,6 +2248,8 @@ export class KidsCheckinService {
           resolvedByUserId: actor.userId,
         },
       });
+
+      await this.maybeAutoCloseAfterLastCheckout(tx, actor.churchId, existing.sessionId, now);
 
       return nextCheckin;
     });
@@ -1896,6 +2345,8 @@ export class KidsCheckinService {
     if (!access.canOperateKids && !access.canViewAlerts) {
       this.throwForbidden('Acesso restrito à equipe do Ministério Infantil.');
     }
+
+    await this.reconcileChurchSessions(actor.churchId);
 
     const statusFilter = query.status ?? 'ACTIVE';
     const alerts = await this.prisma.kidsParentAlert.findMany({
@@ -2010,10 +2461,13 @@ export class KidsCheckinService {
   // --- Facade exported for holyrics-bridge ---
 
   async listPendingAlertsForBridge(churchId: string): Promise<BridgePendingAlertDto[]> {
+    await this.reconcileChurchSessions(churchId);
+
     const alerts = await this.prisma.kidsParentAlert.findMany({
       where: {
         churchId,
         status: PrismaKidsAlertStatus.PENDING,
+        session: { status: PrismaKidsSessionStatus.OPEN },
       },
       include: { room: { select: { name: true } } },
       orderBy: [{ triggeredAt: 'asc' }],
@@ -2329,12 +2783,373 @@ export class KidsCheckinService {
     return map;
   }
 
+  private async getChurchTimezone(churchId: string): Promise<string> {
+    const church = await this.prisma.church.findUnique({
+      where: { id: churchId },
+      select: { timezone: true },
+    });
+    return church?.timezone || 'America/Sao_Paulo';
+  }
+
+  private async reconcileChurchSessions(churchId: string, now = new Date()): Promise<string> {
+    const [churchTimezone, activeSchedules, overdueOpenSessions] = await Promise.all([
+      this.getChurchTimezone(churchId),
+      this.prisma.kidsServiceSchedule.findMany({
+        where: { churchId, isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      }),
+      this.prisma.kidsCheckinSession.findMany({
+        where: {
+          churchId,
+          status: PrismaKidsSessionStatus.OPEN,
+          scheduledCloseAt: { lte: now },
+        },
+      }),
+    ]);
+
+    for (const session of overdueOpenSessions) {
+      const [activeCount, validCount] = await Promise.all([
+        this.prisma.kidsCheckin.count({
+          where: {
+            churchId,
+            sessionId: session.id,
+            status: PrismaKidsCheckinStatus.CHECKED_IN,
+          },
+        }),
+        this.prisma.kidsCheckin.count({
+          where: {
+            churchId,
+            sessionId: session.id,
+            status: {
+              in: [PrismaKidsCheckinStatus.CHECKED_IN, PrismaKidsCheckinStatus.CHECKED_OUT],
+            },
+          },
+        }),
+      ]);
+
+      if (activeCount === 0) {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.kidsCheckinSession.update({
+            where: { id: session.id },
+            data: {
+              status: PrismaKidsSessionStatus.CLOSED,
+              closedAt: now,
+              closedByUserId: null,
+              closeReason: PrismaKidsSessionCloseReason.AUTO_ON_TIME,
+              isHiddenFromHistory: session.scheduleId !== null && validCount === 0,
+            },
+          });
+          await tx.kidsParentAlert.updateMany({
+            where: {
+              churchId,
+              sessionId: session.id,
+              status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+            },
+            data: {
+              status: PrismaKidsAlertStatus.CANCELLED,
+              resolvedAt: now,
+            },
+          });
+        });
+      } else if (session.safetyCloseAt && now.getTime() >= session.safetyCloseAt.getTime()) {
+        await this.prisma.$transaction(async (tx) => {
+          await tx.kidsCheckinSession.update({
+            where: { id: session.id },
+            data: {
+              status: PrismaKidsSessionStatus.CLOSED,
+              closedAt: now,
+              closedByUserId: null,
+              closeReason: PrismaKidsSessionCloseReason.AUTO_SAFETY_CAP,
+              isHiddenFromHistory: false,
+            },
+          });
+          await tx.kidsParentAlert.updateMany({
+            where: {
+              churchId,
+              sessionId: session.id,
+              status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+            },
+            data: {
+              status: PrismaKidsAlertStatus.CANCELLED,
+              resolvedAt: now,
+            },
+          });
+        });
+      }
+    }
+
+    if (activeSchedules.length === 0) {
+      return churchTimezone;
+    }
+
+    const today = getZonedDateParts(now, churchTimezone);
+    const todayDateUtc = this.parseDateOnlyToUtc(today.dateIso);
+    const todaysActiveRules = activeSchedules.filter((rule) => {
+      if (rule.dayOfWeek !== today.dayOfWeek) {
+        return false;
+      }
+      const openTime = subtractMinutesFromTime(rule.startTime, rule.openMinutesBefore);
+      const opensAt = zonedLocalToUtc(today.dateIso, openTime, churchTimezone);
+      const scheduledCloseAt = zonedLocalToUtc(today.dateIso, rule.autoCloseTime, churchTimezone);
+      return now.getTime() >= opensAt.getTime() && now.getTime() < scheduledCloseAt.getTime();
+    });
+
+    if (todaysActiveRules.length === 0) {
+      return churchTimezone;
+    }
+
+    const existingToday = await this.prisma.kidsCheckinSession.findMany({
+      where: {
+        churchId,
+        scheduleId: { in: todaysActiveRules.map((r) => r.id) },
+        sessionDate: todayDateUtc,
+      },
+      select: { scheduleId: true },
+    });
+    const existingScheduleIds = new Set(existingToday.map((s) => s.scheduleId));
+
+    for (const rule of todaysActiveRules) {
+      if (existingScheduleIds.has(rule.id)) {
+        continue;
+      }
+      const scheduledCloseAt = zonedLocalToUtc(today.dateIso, rule.autoCloseTime, churchTimezone);
+      const safetyCloseAt = new Date(
+        scheduledCloseAt.getTime() + KIDS_AUTO_SESSION_SAFETY_CAP_MINUTES * 60_000,
+      );
+      try {
+        await this.prisma.kidsCheckinSession.create({
+          data: {
+            churchId,
+            scheduleId: rule.id,
+            title: rule.title,
+            sessionDate: todayDateUtc,
+            startTime: rule.startTime,
+            autoCloseTime: rule.autoCloseTime,
+            scheduledCloseAt,
+            safetyCloseAt,
+            openedAutomatically: true,
+            notes: rule.notes,
+            status: PrismaKidsSessionStatus.OPEN,
+            nextPickupNumber: 1,
+            openedByUserId: null,
+          },
+        });
+      } catch (error) {
+        if (!this.isUniqueConstraintError(error)) {
+          throw error;
+        }
+      }
+    }
+
+    return churchTimezone;
+  }
+
+  private async maybeAutoCloseAfterLastCheckout(
+    tx: Prisma.TransactionClient,
+    churchId: string,
+    sessionId: string,
+    now: Date,
+  ): Promise<void> {
+    const session = await tx.kidsCheckinSession.findFirst({
+      where: { id: sessionId, churchId },
+      select: {
+        id: true,
+        status: true,
+        scheduleId: true,
+        scheduledCloseAt: true,
+      },
+    });
+    if (
+      !session ||
+      session.status !== PrismaKidsSessionStatus.OPEN ||
+      !session.scheduledCloseAt ||
+      now.getTime() < session.scheduledCloseAt.getTime()
+    ) {
+      return;
+    }
+
+    const remainingActive = await tx.kidsCheckin.count({
+      where: {
+        churchId,
+        sessionId,
+        status: PrismaKidsCheckinStatus.CHECKED_IN,
+      },
+    });
+    if (remainingActive > 0) {
+      return;
+    }
+
+    const validCount = await tx.kidsCheckin.count({
+      where: {
+        churchId,
+        sessionId,
+        status: {
+          in: [PrismaKidsCheckinStatus.CHECKED_IN, PrismaKidsCheckinStatus.CHECKED_OUT],
+        },
+      },
+    });
+
+    await tx.kidsCheckinSession.update({
+      where: { id: session.id },
+      data: {
+        status: PrismaKidsSessionStatus.CLOSED,
+        closedAt: now,
+        closedByUserId: null,
+        closeReason: PrismaKidsSessionCloseReason.AUTO_AFTER_LAST_CHECKOUT,
+        isHiddenFromHistory: session.scheduleId !== null && validCount === 0,
+      },
+    });
+
+    await tx.kidsParentAlert.updateMany({
+      where: {
+        churchId,
+        sessionId: session.id,
+        status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+      },
+      data: {
+        status: PrismaKidsAlertStatus.CANCELLED,
+        resolvedAt: now,
+      },
+    });
+  }
+
+  private async computeNextScheduledForChurch(
+    churchId: string,
+    churchTimezone: string,
+    now: Date,
+    preloadedSchedules?: KidsServiceSchedule[],
+  ): Promise<NextScheduledKidsSessionDto | null> {
+    const schedules =
+      preloadedSchedules ??
+      (await this.prisma.kidsServiceSchedule.findMany({
+        where: { churchId, isActive: true },
+        orderBy: [{ displayOrder: 'asc' }, { dayOfWeek: 'asc' }, { startTime: 'asc' }],
+      }));
+    const activeSchedules = schedules.filter((s) => s.isActive);
+    if (activeSchedules.length === 0) {
+      return null;
+    }
+
+    const today = getZonedDateParts(now, churchTimezone);
+    const todayDateUtc = this.parseDateOnlyToUtc(today.dateIso);
+    const existingSessions = await this.prisma.kidsCheckinSession.findMany({
+      where: {
+        churchId,
+        scheduleId: { in: activeSchedules.map((s) => s.id) },
+        sessionDate: { gte: todayDateUtc },
+      },
+      select: { scheduleId: true, sessionDate: true },
+    });
+
+    const existingKeys = new Set(
+      existingSessions
+        .filter((s): s is { scheduleId: string; sessionDate: Date } => s.scheduleId !== null)
+        .map((s) => `${s.scheduleId}:${this.formatUtcDateToIso(s.sessionDate)}`),
+    );
+
+    return computeNextScheduledKidsSession(activeSchedules, now, churchTimezone, existingKeys);
+  }
+
+  private computeSessionCancelOpeningInfo(input: {
+    session: KidsCheckinSession;
+    totalValidCheckinsCount: number;
+    schedule: KidsServiceSchedule | null;
+    churchTimezone: string;
+    now: Date;
+  }): { canCancelOpening: boolean; scheduledOpenTime: string | null } {
+    const scheduledOpenTime = input.schedule
+      ? subtractMinutesFromTime(input.schedule.startTime, input.schedule.openMinutesBefore)
+      : null;
+
+    if (
+      input.session.status !== PrismaKidsSessionStatus.OPEN ||
+      input.totalValidCheckinsCount > 0
+    ) {
+      return { canCancelOpening: false, scheduledOpenTime };
+    }
+
+    if (input.session.scheduleId && input.schedule?.isActive && scheduledOpenTime) {
+      const opensAt = zonedLocalToUtc(
+        this.formatUtcDateToIso(input.session.sessionDate),
+        scheduledOpenTime,
+        input.churchTimezone,
+      );
+      if (input.now.getTime() >= opensAt.getTime()) {
+        return { canCancelOpening: false, scheduledOpenTime };
+      }
+    }
+
+    return { canCancelOpening: true, scheduledOpenTime };
+  }
+
+  private async buildSessionSummaryForSingle(
+    churchId: string,
+    session: KidsCheckinSession,
+    now = new Date(),
+  ): Promise<KidsSessionSummaryDto> {
+    const [checkins, rooms, pendingAlertsCount, churchTimezone, schedule] = await Promise.all([
+      this.prisma.kidsCheckin.findMany({
+        where: { churchId, sessionId: session.id },
+        select: { sessionId: true, roomId: true, status: true, childPersonId: true },
+      }),
+      this.prisma.kidsRoom.findMany({ where: { churchId } }),
+      this.prisma.kidsParentAlert.count({
+        where: {
+          churchId,
+          sessionId: session.id,
+          status: { in: [PrismaKidsAlertStatus.PENDING, PrismaKidsAlertStatus.DISPLAYED] },
+        },
+      }),
+      this.getChurchTimezone(churchId),
+      session.scheduleId
+        ? this.prisma.kidsServiceSchedule.findFirst({
+            where: { id: session.scheduleId, churchId },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    const summaries = await this.peopleService.findSummariesByIdsInChurch(
+      churchId,
+      Array.from(new Set(checkins.map((c) => c.childPersonId))),
+    );
+
+    return this.buildSessionSummary(
+      session,
+      checkins,
+      new Map(summaries.map((s) => [s.id, s])),
+      new Map(rooms.map((r) => [r.id, r])),
+      pendingAlertsCount,
+      now,
+      { schedule, churchTimezone },
+    );
+  }
+
+  private toScheduleDto(schedule: KidsServiceSchedule): KidsServiceScheduleDto {
+    return {
+      id: schedule.id,
+      churchId: schedule.churchId,
+      title: schedule.title,
+      dayOfWeek: schedule.dayOfWeek,
+      startTime: schedule.startTime,
+      openMinutesBefore: schedule.openMinutesBefore,
+      openTime: subtractMinutesFromTime(schedule.startTime, schedule.openMinutesBefore),
+      autoCloseTime: schedule.autoCloseTime,
+      isActive: schedule.isActive,
+      displayOrder: schedule.displayOrder,
+      notes: schedule.notes,
+      createdAt: schedule.createdAt.toISOString(),
+      updatedAt: schedule.updatedAt.toISOString(),
+    };
+  }
+
   private buildSessionSummary(
     session: KidsCheckinSession,
     checkins: Array<{ roomId: string; status: PrismaKidsCheckinStatus; childPersonId: string }>,
     summaryById: Map<string, PersonSummary>,
     roomById: Map<string, KidsRoom>,
     pendingAlertsCount: number,
+    now = new Date(),
+    cancelContext?: { schedule?: KidsServiceSchedule | null; churchTimezone?: string },
   ): KidsSessionSummaryDto {
     const nonCancelled = checkins.filter((c) => c.status !== PrismaKidsCheckinStatus.CANCELLED);
     const activeCheckinsCount = nonCancelled.filter(
@@ -2362,6 +3177,20 @@ export class KidsCheckinService {
       breakdownMap.set(c.roomId, existing);
     }
 
+    const isAwaitingCheckoutClose =
+      session.status === PrismaKidsSessionStatus.OPEN &&
+      session.scheduledCloseAt !== null &&
+      now.getTime() >= session.scheduledCloseAt.getTime() &&
+      activeCheckinsCount > 0;
+
+    const { canCancelOpening, scheduledOpenTime } = this.computeSessionCancelOpeningInfo({
+      session,
+      totalValidCheckinsCount: nonCancelled.length,
+      schedule: cancelContext?.schedule ?? null,
+      churchTimezone: cancelContext?.churchTimezone ?? 'America/Sao_Paulo',
+      now,
+    });
+
     return {
       id: session.id,
       churchId: session.churchId,
@@ -2370,6 +3199,17 @@ export class KidsCheckinService {
       startTime: session.startTime,
       status: KidsSessionStatus[session.status],
       notes: session.notes,
+      scheduleId: session.scheduleId,
+      autoCloseTime: session.autoCloseTime,
+      scheduledCloseAt: session.scheduledCloseAt ? session.scheduledCloseAt.toISOString() : null,
+      safetyCloseAt: session.safetyCloseAt ? session.safetyCloseAt.toISOString() : null,
+      openedAutomatically: session.openedAutomatically,
+      closeReason: session.closeReason ? KidsSessionCloseReason[session.closeReason] : null,
+      isAwaitingCheckoutClose,
+      isHiddenFromHistory: session.isHiddenFromHistory,
+      extendedMinutesTotal: session.extendedMinutesTotal,
+      canCancelOpening,
+      scheduledOpenTime,
       activeCheckinsCount,
       checkedOutCount,
       totalCheckinsCount: nonCancelled.length,

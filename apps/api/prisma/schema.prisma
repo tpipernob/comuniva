@@ -153,6 +153,7 @@ model Church {
   kidsTeamMembers                  KidsTeamMember[]
   kidsRooms                        KidsRoom[]
   kidsChildProfiles                KidsChildProfile[]
+  kidsServiceSchedules             KidsServiceSchedule[]
   kidsCheckinSessions              KidsCheckinSession[]
   kidsCheckins                     KidsCheckin[]
   kidsParentAlerts                 KidsParentAlert[]
@@ -947,6 +948,15 @@ enum KidsSessionStatus {
   @@map("kids_session_status")
 }
 
+enum KidsSessionCloseReason {
+  MANUAL
+  AUTO_ON_TIME
+  AUTO_AFTER_LAST_CHECKOUT
+  AUTO_SAFETY_CAP
+
+  @@map("kids_session_close_reason")
+}
+
 enum KidsCheckinStatus {
   CHECKED_IN
   CHECKED_OUT
@@ -1053,28 +1063,59 @@ model KidsChildProfile {
   @@map("kids_child_profiles")
 }
 
-model KidsCheckinSession {
-  id               String            @id @default(uuid()) @db.Uuid
-  churchId         String            @map("church_id") @db.Uuid
-  title            String            @db.VarChar(100)
-  sessionDate      DateTime          @map("session_date") @db.Date
-  startTime        String?           @map("start_time") @db.VarChar(5)
-  status           KidsSessionStatus @default(OPEN)
-  nextPickupNumber Int               @default(1) @map("next_pickup_number")
-  notes            String?           @db.Text
-  openedByUserId   String?           @map("opened_by_user_id") @db.Uuid
-  closedAt         DateTime?         @map("closed_at") @db.Timestamptz(6)
-  closedByUserId   String?           @map("closed_by_user_id") @db.Uuid
-  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+model KidsServiceSchedule {
+  id                String   @id @default(uuid()) @db.Uuid
+  churchId          String   @map("church_id") @db.Uuid
+  title             String   @db.VarChar(100)
+  dayOfWeek         Int      @map("day_of_week") @db.SmallInt
+  startTime         String   @map("start_time") @db.VarChar(5)
+  openMinutesBefore Int      @default(30) @map("open_minutes_before") @db.SmallInt
+  autoCloseTime     String   @map("auto_close_time") @db.VarChar(5)
+  isActive          Boolean  @default(true) @map("is_active")
+  displayOrder      Int      @default(0) @map("display_order") @db.SmallInt
+  notes             String?  @db.VarChar(500)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  church       Church            @relation(fields: [churchId], references: [id], onDelete: Restrict)
-  openedByUser User?             @relation("KidsSessionOpenedByUser", fields: [openedByUserId], references: [id], onDelete: SetNull)
-  closedByUser User?             @relation("KidsSessionClosedByUser", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  church   Church               @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  sessions KidsCheckinSession[]
+
+  @@index([churchId, isActive, dayOfWeek, startTime])
+  @@map("kids_service_schedules")
+}
+
+model KidsCheckinSession {
+  id                   String                  @id @default(uuid()) @db.Uuid
+  churchId             String                  @map("church_id") @db.Uuid
+  scheduleId           String?                 @map("schedule_id") @db.Uuid
+  title                String                  @db.VarChar(100)
+  sessionDate          DateTime                @map("session_date") @db.Date
+  startTime            String?                 @map("start_time") @db.VarChar(5)
+  autoCloseTime        String?                 @map("auto_close_time") @db.VarChar(5)
+  scheduledCloseAt     DateTime?               @map("scheduled_close_at") @db.Timestamptz(6)
+  safetyCloseAt        DateTime?               @map("safety_close_at") @db.Timestamptz(6)
+  openedAutomatically  Boolean                 @default(false) @map("opened_automatically")
+  closeReason          KidsSessionCloseReason? @map("close_reason")
+  isHiddenFromHistory  Boolean                 @default(false) @map("is_hidden_from_history")
+  extendedMinutesTotal Int                     @default(0) @map("extended_minutes_total") @db.SmallInt
+  status               KidsSessionStatus       @default(OPEN)
+  nextPickupNumber     Int                     @default(1) @map("next_pickup_number")
+  notes                String?                 @db.Text
+  openedByUserId       String?                 @map("opened_by_user_id") @db.Uuid
+  closedAt             DateTime?               @map("closed_at") @db.Timestamptz(6)
+  closedByUserId       String?                 @map("closed_by_user_id") @db.Uuid
+  createdAt            DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church       Church               @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  schedule     KidsServiceSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  openedByUser User?                @relation("KidsSessionOpenedByUser", fields: [openedByUserId], references: [id], onDelete: SetNull)
+  closedByUser User?                @relation("KidsSessionClosedByUser", fields: [closedByUserId], references: [id], onDelete: SetNull)
   checkins     KidsCheckin[]
   parentAlerts KidsParentAlert[]
 
   @@index([churchId, status, sessionDate, createdAt])
+  @@index([scheduleId])
   @@index([openedByUserId])
   @@index([closedByUserId])
   @@map("kids_checkin_sessions")

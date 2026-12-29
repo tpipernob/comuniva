@@ -10,6 +10,8 @@ import {
   KidsGuardianCandidatesResponseDtoSchema,
   KidsRoomDtoSchema,
   KidsRoomsResponseSchema,
+  KidsServiceScheduleDtoSchema,
+  KidsServiceSchedulesResponseSchema,
   KidsSessionDetailDtoSchema,
   KidsSessionSummaryDtoSchema,
   KidsSessionsListResponseSchema,
@@ -28,9 +30,11 @@ import {
   type CreateKidsAlertInput,
   type CreateKidsCheckinInput,
   type CreateKidsRoomInput,
+  type CreateKidsServiceScheduleInput,
   type CreateKidsSessionInput,
   type CreateKidsTeamMemberInput,
   type CreatePersonGuardianInput,
+  type ExtendKidsSessionInput,
   type KidsActorAccessDto,
   type KidsAlertDto,
   type KidsAlertsResponseDto,
@@ -41,6 +45,8 @@ import {
   type KidsGuardianCandidatesResponseDto,
   type KidsRoomDto,
   type KidsRoomsResponseDto,
+  type KidsServiceScheduleDto,
+  type KidsServiceSchedulesResponseDto,
   type KidsSessionDetailDto,
   type KidsSessionSummaryDto,
   type KidsSessionsListResponseDto,
@@ -58,6 +64,7 @@ import {
   type SeedKidsRoomsResponseDto,
   type UpdateKidsChurchSettingsInput,
   type UpdateKidsRoomInput,
+  type UpdateKidsServiceScheduleInput,
   type UpdateKidsTeamMemberInput,
   type UpdateVisitorCheckinInput,
   type UpsertKidsChildProfileInput,
@@ -198,6 +205,41 @@ export function rejectKidsDependentLinkRequest(api: ApiClient, requestId: string
   return api.post(`/kids/dependent-link-requests/${requestId}/reject`, {});
 }
 
+export function listKidsSchedules(api: ApiClient): Promise<KidsServiceSchedulesResponseDto> {
+  return api.get('/kids/schedules', KidsServiceSchedulesResponseSchema);
+}
+
+export function createKidsSchedule(
+  api: ApiClient,
+  input: CreateKidsServiceScheduleInput,
+): Promise<KidsServiceScheduleDto> {
+  return api.post('/kids/schedules', input, KidsServiceScheduleDtoSchema);
+}
+
+export function updateKidsSchedule(
+  api: ApiClient,
+  id: string,
+  input: UpdateKidsServiceScheduleInput,
+): Promise<KidsServiceScheduleDto> {
+  return api.patch(`/kids/schedules/${id}`, input, KidsServiceScheduleDtoSchema);
+}
+
+export function deleteKidsSchedule(api: ApiClient, id: string): Promise<void> {
+  return api.delete(`/kids/schedules/${id}`);
+}
+
+export function openKidsScheduleNow(api: ApiClient, id: string): Promise<KidsSessionSummaryDto> {
+  return api.post(`/kids/schedules/${id}/open-now`, {}, KidsSessionSummaryDtoSchema);
+}
+
+export function extendKidsSession(
+  api: ApiClient,
+  sessionId: string,
+  input: ExtendKidsSessionInput,
+): Promise<KidsSessionSummaryDto> {
+  return api.post(`/kids/sessions/${sessionId}/extend`, input, KidsSessionSummaryDtoSchema);
+}
+
 export function listKidsSessions(
   api: ApiClient,
   query: ListKidsSessionsQuery = {},
@@ -205,6 +247,9 @@ export function listKidsSessions(
   const params = new URLSearchParams();
   if (query.includeActiveDetail !== undefined) {
     params.set('includeActiveDetail', String(query.includeActiveDetail));
+  }
+  if (query.includeHidden !== undefined) {
+    params.set('includeHidden', String(query.includeHidden));
   }
   const qs = params.toString();
   return api.get(qs ? `/kids/sessions?${qs}` : '/kids/sessions', KidsSessionsListResponseSchema);
@@ -230,6 +275,10 @@ export function closeKidsSession(
   input: CloseKidsSessionInput,
 ): Promise<KidsSessionSummaryDto> {
   return api.patch(`/kids/sessions/${sessionId}/close`, input, KidsSessionSummaryDtoSchema);
+}
+
+export function cancelKidsSessionOpening(api: ApiClient, sessionId: string): Promise<void> {
+  return api.delete(`/kids/sessions/${sessionId}`);
 }
 
 export function createKidsCheckin(

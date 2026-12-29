@@ -1,32 +1,44 @@
 import { describe, expect, it } from 'vitest';
 import {
   CreateKidsRoomSchema,
+  CreateKidsServiceScheduleSchema,
   CreateKidsSessionSchema,
+  ExtendKidsSessionSchema,
   KidsActorAccessDtoSchema,
   KidsAlertDisplayMode,
   KidsAlertStatus,
   KidsCheckinDtoSchema,
   KidsCheckinStatus,
+  KidsSessionCloseReason,
   KidsSessionStatus,
+  KidsSessionSummaryDtoSchema,
+  KidsSessionsListResponseSchema,
+  ListKidsSessionsQuerySchema,
   MyChildCareItemDtoSchema,
   MyKidsCheckinsResponseSchema,
   PersonAffiliation,
   QuickVisitorCheckinSchema,
   UpdateKidsChurchSettingsSchema,
   UpdateKidsRoomSchema,
+  UpdateKidsServiceScheduleSchema,
   UpdateVisitorCheckinSchema,
   UpsertMyChildCareSchema,
   buildWhatsAppShareUrl,
+  computeNextScheduledKidsSession,
   evaluateKidsRoomAgeMatch,
   extractChildFirstName,
   formatCheckinReceiptForWhatsApp,
   formatKidsAlertDisplayMessage,
   formatPickupCode,
   getKidsMaxEligibleAgeYears,
+  getZonedDateParts,
   isAgeWithinKidsRoom,
   isEligibleKidsCheckinChild,
+  parseTimeToMinutes,
   slugifyKidsRoomName,
+  subtractMinutesFromTime,
   suggestKidsRoomForAge,
+  zonedLocalToUtc,
 } from './index';
 
 describe('kids-checkin pure helpers', () => {
@@ -568,5 +580,220 @@ describe('kids-checkin Zod schemas', () => {
     expect('internalNotes' in parsed.activeCheckins[0]!).toBe(false);
     expect('internalNote' in parsed.activeCheckins[0]!.activeAlert!).toBe(false);
     expect('reason' in parsed.activeCheckins[0]!.activeAlert!).toBe(false);
+  });
+});
+
+describe('kids-auto-sessions schemas and timezone helpers', () => {
+  it('parses and subtracts HH:MM time values safely', () => {
+    expect(parseTimeToMinutes('00:00')).toBe(0);
+    expect(parseTimeToMinutes('09:30')).toBe(570);
+    expect(parseTimeToMinutes('23:59')).toBe(1439);
+
+    expect(subtractMinutesFromTime('09:30', 30)).toBe('09:00');
+    expect(subtractMinutesFromTime('09:05', 45)).toBe('08:20');
+    expect(subtractMinutesFromTime('00:15', 30)).toBe('00:00');
+  });
+
+  it('converts between UTC and America/Sao_Paulo reliably', () => {
+    const utc = zonedLocalToUtc('2026-12-27', '09:30', 'America/Sao_Paulo');
+    expect(utc.toISOString()).toBe('2026-12-27T12:30:00.000Z');
+
+    const parts = getZonedDateParts(utc, 'America/Sao_Paulo');
+    expect(parts).toEqual({
+      dateIso: '2026-12-27',
+      dayOfWeek: 0,
+      minutesOfDay: 570,
+    });
+
+    // Late evening local time is next day in UTC
+    const nightUtc = zonedLocalToUtc('2026-12-27', '22:00', 'America/Sao_Paulo');
+    expect(nightUtc.toISOString()).toBe('2026-12-28T01:00:00.000Z');
+    expect(getZonedDateParts(nightUtc, 'America/Sao_Paulo')).toEqual({
+      dateIso: '2026-12-27',
+      dayOfWeek: 0,
+      minutesOfDay: 22 * 60,
+    });
+  });
+
+  it('computes next scheduled session skipping inactive rules, past windows, and existing occurrences', () => {
+    const schedules = [
+      {
+        id: 'sch-sun-am',
+        title: 'Culto Domingo Manhã',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+        isActive: true,
+      },
+      {
+        id: 'sch-sun-pm',
+        title: 'Culto Domingo Noite',
+        dayOfWeek: 0,
+        startTime: '19:00',
+        openMinutesBefore: 30,
+        autoCloseTime: '21:30',
+        isActive: true,
+      },
+      {
+        id: 'sch-wed-inactive',
+        title: 'Quarta Pausado',
+        dayOfWeek: 3,
+        startTime: '20:00',
+        openMinutesBefore: 30,
+        autoCloseTime: '22:00',
+        isActive: false,
+      },
+    ];
+
+    // Sunday 08:00 BRT -> morning service is next
+    const sundayMorningBefore = new Date('2026-12-27T11:00:00.000Z');
+    expect(
+      computeNextScheduledKidsSession(
+        schedules,
+        sundayMorningBefore,
+        'America/Sao_Paulo',
+        new Set(),
+      ),
+    ).toMatchObject({
+      scheduleId: 'sch-sun-am',
+      sessionDate: '2026-12-27',
+      openTime: '09:00',
+      isToday: true,
+      isOpenWindowNow: false,
+    });
+
+    // Sunday 09:15 BRT -> inside morning open window
+    const sundayInsideWindow = new Date('2026-12-27T12:15:00.000Z');
+    expect(
+      computeNextScheduledKidsSession(
+        schedules,
+        sundayInsideWindow,
+        'America/Sao_Paulo',
+        new Set(),
+      ),
+    ).toMatchObject({
+      scheduleId: 'sch-sun-am',
+      isOpenWindowNow: true,
+    });
+
+    // Morning occurrence already exists -> jumps to evening service
+    expect(
+      computeNextScheduledKidsSession(
+        schedules,
+        sundayInsideWindow,
+        'America/Sao_Paulo',
+        new Set(['sch-sun-am:2026-12-27']),
+      ),
+    ).toMatchObject({
+      scheduleId: 'sch-sun-pm',
+      sessionDate: '2026-12-27',
+      openTime: '18:30',
+      isToday: true,
+      isOpenWindowNow: false,
+    });
+
+    // All inactive -> null
+    expect(
+      computeNextScheduledKidsSession(
+        schedules.map((s) => ({ ...s, isActive: false })),
+        sundayInsideWindow,
+        'America/Sao_Paulo',
+        new Set(),
+      ),
+    ).toBeNull();
+  });
+
+  it('validates schedule, extend, and session schemas', () => {
+    expect(
+      CreateKidsServiceScheduleSchema.safeParse({
+        title: 'Culto Domingo Manhã',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '12:00',
+      }).success,
+    ).toBe(true);
+
+    expect(
+      CreateKidsServiceScheduleSchema.safeParse({
+        title: 'Inválido fim <= início',
+        dayOfWeek: 0,
+        startTime: '09:30',
+        openMinutesBefore: 30,
+        autoCloseTime: '09:30',
+      }).success,
+    ).toBe(false);
+
+    expect(
+      CreateKidsServiceScheduleSchema.safeParse({
+        title: 'Inválido cruza meia-noite antes',
+        dayOfWeek: 0,
+        startTime: '00:15',
+        openMinutesBefore: 30,
+        autoCloseTime: '02:00',
+      }).success,
+    ).toBe(false);
+
+    expect(UpdateKidsServiceScheduleSchema.safeParse({}).success).toBe(false);
+    expect(UpdateKidsServiceScheduleSchema.safeParse({ isActive: false }).success).toBe(true);
+
+    expect(ExtendKidsSessionSchema.parse({})).toEqual({ minutes: 30 });
+    expect(ExtendKidsSessionSchema.safeParse({ minutes: 10 }).success).toBe(false);
+    expect(ExtendKidsSessionSchema.safeParse({ minutes: 121 }).success).toBe(false);
+
+    expect(
+      CreateKidsSessionSchema.safeParse({
+        title: 'Culto Extra',
+        sessionDate: '2026-12-27',
+        startTime: '19:00',
+        autoCloseTime: '18:00',
+      }).success,
+    ).toBe(false);
+
+    expect(ListKidsSessionsQuerySchema.parse({ includeHidden: 'true' })).toEqual({
+      includeHidden: true,
+    });
+  });
+
+  it('keeps KidsSessionSummaryDtoSchema backward-compatible with safe defaults', () => {
+    const parsed = KidsSessionSummaryDtoSchema.parse({
+      id: '550e8400-e29b-41d4-a716-446655440040',
+      churchId: '550e8400-e29b-41d4-a716-446655440000',
+      title: 'Culto Domingo Manhã',
+      sessionDate: '2026-12-20',
+      startTime: '09:30',
+      status: KidsSessionStatus.CLOSED,
+      notes: null,
+      activeCheckinsCount: 0,
+      checkedOutCount: 0,
+      totalCheckinsCount: 0,
+      visitorsCount: 0,
+      pendingAlertsCount: 0,
+      roomBreakdown: [],
+      closedAt: '2026-12-20T15:00:00.000Z',
+      createdAt: '2026-12-20T12:00:00.000Z',
+      updatedAt: '2026-12-20T15:00:00.000Z',
+    });
+
+    expect(parsed.scheduleId).toBeNull();
+    expect(parsed.autoCloseTime).toBeNull();
+    expect(parsed.scheduledCloseAt).toBeNull();
+    expect(parsed.safetyCloseAt).toBeNull();
+    expect(parsed.openedAutomatically).toBe(false);
+    expect(parsed.closeReason).toBeNull();
+    expect(parsed.isAwaitingCheckoutClose).toBe(false);
+    expect(parsed.isHiddenFromHistory).toBe(false);
+    expect(parsed.extendedMinutesTotal).toBe(0);
+    expect(parsed.canCancelOpening).toBe(false);
+    expect(parsed.scheduledOpenTime).toBeNull();
+
+    const listParsed = KidsSessionsListResponseSchema.parse({
+      data: [parsed],
+      nextScheduledSession: null,
+      churchTimezone: 'America/Sao_Paulo',
+    });
+    expect(listParsed.data[0]?.closeReason).toBeNull();
+    expect(KidsSessionCloseReason.AUTO_SAFETY_CAP).toBe('AUTO_SAFETY_CAP');
   });
 });
