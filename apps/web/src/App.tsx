@@ -50,6 +50,9 @@ const KidsPage = lazy(() =>
 const KidsAlertsPage = lazy(() =>
   import('@/features/kids/kids-alerts-page').then((m) => ({ default: m.KidsAlertsPage })),
 );
+const KidsTeamPage = lazy(() =>
+  import('@/features/kids/kids-team-page').then((m) => ({ default: m.KidsTeamPage })),
+);
 const KidsSchedulingPage = lazy(() =>
   import('@/features/kids-scheduling/kids-scheduling-page').then((m) => ({
     default: m.KidsSchedulingPage,
@@ -93,6 +96,7 @@ export function AppRoutes() {
           />
           <Route path="/kids" element={<KidsPage />} />
           <Route path="/kids/schedules" element={<KidsSchedulingPage />} />
+          <Route path="/kids/team" element={<KidsTeamPage />} />
           <Route path="/kids/alerts" element={<KidsAlertsPage />} />
           <Route path="/users" element={<UsersPage />} />
           <Route path="/profile" element={<MyProfilePage />} />

@@ -134,9 +134,12 @@ describe('HolyricsBridgeSection', () => {
       delete: vi.fn(),
     };
 
-    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+    renderAuthApp({
+      initialEntries: ['/kids/alerts?tab=settings'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
 
-    await user.click(await screen.findByRole('button', { name: 'Configuração' }));
     expect(await screen.findByText('Integração Holyrics (ADMIN)')).toBeInTheDocument();
 
     // Create bridge → one-time token modal + .env snippet

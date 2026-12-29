@@ -284,21 +284,9 @@ describe('KidsPage (/kids)', () => {
     await user.click(within(outDialog).getByRole('button', { name: 'Confirmar retirada' }));
     expect(await screen.findByText(/Retirada registrada/)).toBeInTheDocument();
 
-    // Settings tab (ADMIN)
-    await user.click(screen.getByRole('button', { name: 'Configuração' }));
-    expect(await screen.findByText('Privacidade do Telão (ADMIN)')).toBeInTheDocument();
-    await user.selectOptions(
-      screen.getByLabelText('Modo de exibição'),
-      KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
-    );
-    await user.click(screen.getByRole('button', { name: 'Salvar privacidade' }));
-    await waitFor(() => {
-      expect(patchMock).toHaveBeenCalledWith(
-        '/kids/settings',
-        expect.objectContaining({ alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME }),
-        expect.anything(),
-      );
-    });
+    // Confirm Horários tab is visible and Config/Salas/Telão moved out of /kids
+    expect(screen.getByRole('button', { name: 'Horários' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Configuração' })).not.toBeInTheDocument();
   });
 
   it('shows only cancel for registered child and both edit and cancel for visitor child', async () => {
@@ -1428,7 +1416,7 @@ describe('KidsPage (/kids)', () => {
       await user.click(screen.getByRole('button', { name: 'Histórico' }));
       expect(await screen.findByText('Encerrado após última retirada')).toBeInTheDocument();
 
-      await user.click(screen.getByRole('button', { name: 'Configuração' }));
+      await user.click(screen.getByRole('button', { name: 'Horários' }));
       expect(await screen.findByText('Programação automática de cultos')).toBeInTheDocument();
       expect(
         await screen.findByText(/Abre às 09:00 · Culto às 09:30 · Encerra às 12:00/i),

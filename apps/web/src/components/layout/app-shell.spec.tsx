@@ -68,12 +68,13 @@ describe('AppShell', () => {
     expect(moreButton).toHaveAttribute('aria-expanded', 'true');
 
     const dialog = screen.getByRole('dialog', { name: 'Mais opções' });
-    expect(within(dialog).getByRole('link', { name: 'Check-in e salas' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Check-in' })).toBeInTheDocument();
     expect(
       within(dialog)
         .getAllByRole('link', { name: 'Escalas' })
         .some((link) => link.getAttribute('href') === '/kids/schedules'),
     ).toBe(true);
+    expect(within(dialog).getByRole('link', { name: 'Equipe e Salas' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Central de Avisos' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Pessoas' })).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Acessos' })).toBeInTheDocument();
@@ -94,9 +95,7 @@ describe('AppShell', () => {
     expect(within(sidebar).queryByRole('link', { name: 'Acessos' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole('link', { name: 'Escalas' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole('link', { name: 'Repertório' })).not.toBeInTheDocument();
-    expect(
-      within(sidebar).queryByRole('link', { name: 'Check-in e salas' }),
-    ).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Check-in' })).not.toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: 'Meu Perfil' })).toBeInTheDocument();
 
     const mobileNav = screen.getByRole('navigation', { name: 'Navegação principal' });
@@ -121,9 +120,7 @@ describe('AppShell', () => {
     expect(within(sidebar).getByRole('link', { name: 'Escalas' })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: 'Repertório' })).toBeInTheDocument();
     expect(within(sidebar).getByRole('link', { name: 'Equipe' })).toBeInTheDocument();
-    expect(
-      within(sidebar).queryByRole('link', { name: 'Check-in e salas' }),
-    ).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Check-in' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole('link', { name: 'Pessoas' })).not.toBeInTheDocument();
 
     const mobileNav = screen.getByRole('navigation', { name: 'Navegação principal' });
@@ -180,9 +177,7 @@ describe('AppShell', () => {
 
     const sidebar = screen.getByRole('navigation', { name: 'Navegação lateral' });
     expect(within(sidebar).getByRole('link', { name: 'Central de Avisos' })).toBeInTheDocument();
-    expect(
-      within(sidebar).queryByRole('link', { name: 'Check-in e salas' }),
-    ).not.toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Check-in' })).not.toBeInTheDocument();
     expect(within(sidebar).queryByRole('link', { name: 'Meus filhos' })).not.toBeInTheDocument();
   });
 });

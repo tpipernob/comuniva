@@ -108,6 +108,7 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
     expect(
       await screen.findByText('Ministério Infantil (Jardim) — Código #04, favor comparecer'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Telão e Holyrics' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: /Ativar alerta sonoro|Som ativo/i }),
     ).not.toBeInTheDocument();
@@ -174,5 +175,86 @@ describe('KidsAlertsPage (/kids/alerts)', () => {
       expect.anything(),
     );
     expect(getMock).not.toHaveBeenCalledWith('/holyrics-bridge/status', expect.anything());
+  });
+
+  it('shows Telão e Holyrics tab for ADMIN and saves screen privacy settings', async () => {
+    const user = userEvent.setup();
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const patchMock = vi.fn(async (path: string, body: unknown) => {
+      if (path === '/kids/settings') {
+        return {
+          churchId: CHURCH_ID,
+          alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+          alertPrefix: 'Ministério Infantil',
+          alertDefaultDurationSeconds: 20,
+          ...(body as object),
+        } as never;
+      }
+      throw new Error(`Unexpected PATCH ${path}`);
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: true,
+            canOperateKids: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            hasKidsDependents: false,
+            role: KidsTeamRole.LEADER,
+          } as never;
+        }
+        if (path.startsWith('/kids/alerts')) return { data: [] } as never;
+        if (path === '/kids/settings') {
+          return {
+            churchId: CHURCH_ID,
+            alertDisplayMode: KidsAlertDisplayMode.CODE_ONLY,
+            alertPrefix: 'Ministério Infantil',
+            alertDefaultDurationSeconds: 20,
+          } as never;
+        }
+        if (path === '/holyrics-bridge/status') {
+          return {
+            overallState: HolyricsBridgeConnectionState.OFFLINE,
+            activeCount: 0,
+            onlineCount: 0,
+            bridges: [],
+            serverTime: '2026-12-20T12:40:05.000Z',
+          } as never;
+        }
+        if (path === '/holyrics-bridge/bridges') return { data: [] } as never;
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: patchMock as ApiClient['patch'],
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/kids/alerts'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    const settingsTab = await screen.findByRole('tab', { name: 'Telão e Holyrics' });
+    await user.click(settingsTab);
+    expect(await screen.findByText('Privacidade do Telão (ADMIN)')).toBeInTheDocument();
+    await user.selectOptions(
+      screen.getByLabelText('Modo de exibição'),
+      KidsAlertDisplayMode.CODE_AND_FIRST_NAME,
+    );
+    await user.click(screen.getByRole('button', { name: 'Salvar privacidade' }));
+    await waitFor(() => {
+      expect(patchMock).toHaveBeenCalledWith(
+        '/kids/settings',
+        expect.objectContaining({ alertDisplayMode: KidsAlertDisplayMode.CODE_AND_FIRST_NAME }),
+        expect.anything(),
+      );
+    });
   });
 });

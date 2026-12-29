@@ -43,6 +43,7 @@ export function AppShell({ children }: AppShellProps) {
   const canManageUsers = access?.canManageUsers ?? isAdmin;
   const canViewWorship = access?.worship.canView ?? isAdmin;
   const canOperateKids = access?.kids.canOperate ?? isAdmin;
+  const canManageKids = access?.kids.canManage ?? isAdmin;
   const canViewKidsAlerts = access?.kids.canViewAlerts ?? isAdmin;
   const hasKidsDependents = access?.kids.hasKidsDependents ?? false;
   const hasKidsRelation = canOperateKids || canViewKidsAlerts || hasKidsDependents;
@@ -88,8 +89,9 @@ export function AppShell({ children }: AppShellProps) {
 
   const kidsNavItems = canOperateKids
     ? [
-        { to: '/kids', label: 'Check-in e salas', icon: Baby, end: true },
+        { to: '/kids', label: 'Check-in', icon: Baby, end: true },
         { to: '/kids/schedules', label: 'Escalas', icon: Calendar },
+        ...(canManageKids ? [{ to: '/kids/team', label: 'Equipe e Salas', icon: Users }] : []),
         { to: '/kids/alerts', label: 'Central de Avisos', icon: Bell },
       ]
     : hasKidsDependents && canViewKidsAlerts

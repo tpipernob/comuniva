@@ -10,6 +10,8 @@ export function KidsSubNav() {
 
   const canOperateKids =
     isAdmin || Boolean(access?.kids.canOperate ?? kidsAccessQuery.data?.canOperateKids);
+  const canManageKids =
+    isAdmin || Boolean(access?.kids.canManage ?? kidsAccessQuery.data?.canManageKids);
   const canViewAlerts =
     isAdmin || Boolean(access?.kids.canViewAlerts ?? kidsAccessQuery.data?.canViewAlerts);
   const hasKidsDependents = Boolean(
@@ -19,9 +21,10 @@ export function KidsSubNav() {
 
   const items = [
     ...(canViewKidsHome
-      ? [{ to: '/kids', label: canOperateKids ? 'Check-in e salas' : 'Meus filhos', end: true }]
+      ? [{ to: '/kids', label: canOperateKids ? 'Check-in' : 'Meus filhos', end: true }]
       : []),
     ...(canOperateKids ? [{ to: '/kids/schedules', label: 'Escalas' }] : []),
+    ...(canManageKids ? [{ to: '/kids/team', label: 'Equipe e Salas' }] : []),
     ...(canViewAlerts ? [{ to: '/kids/alerts', label: 'Central de Avisos' }] : []),
   ];
 

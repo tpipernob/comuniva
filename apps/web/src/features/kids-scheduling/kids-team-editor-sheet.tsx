@@ -4,8 +4,8 @@ import {
   type KidsSchedulingEligibleMemberDto,
   type KidsSchedulingEligibleRoomDto,
 } from '@comuniva/shared';
-import { X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { Search, X } from 'lucide-react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,16 +22,26 @@ export interface KidsTeamEditorSheetProps {
   isOpen: boolean;
   yearId: string;
   team: KidsRotationTeamDto | null;
+  allTeams?: KidsRotationTeamDto[];
   eligibleRooms: KidsSchedulingEligibleRoomDto[];
   eligibleMembers: KidsSchedulingEligibleMemberDto[];
   defaultRotationOrder: number;
   onClose: () => void;
 }
 
+function normalizeSearch(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function KidsTeamEditorSheet({
   isOpen,
   yearId,
   team,
+  allTeams = [],
   eligibleRooms,
   eligibleMembers,
   defaultRotationOrder,
@@ -43,6 +53,7 @@ export function KidsTeamEditorSheet({
     String(team?.rotationOrder ?? defaultRotationOrder),
   );
   const [isActive, setIsActive] = useState(team?.isActive ?? true);
+  const [memberSearch, setMemberSearch] = useState('');
   const [selectedPairs, setSelectedPairs] = useState<Set<string>>(() => {
     const initial = new Set<string>();
     for (const member of team?.members ?? []) {
@@ -56,6 +67,31 @@ export function KidsTeamEditorSheet({
   const updateMutation = useUpdateKidsRotationTeamMutation(yearId);
   const deleteMutation = useDeleteKidsRotationTeamMutation(yearId);
   const replaceMembersMutation = useReplaceKidsRotationTeamMembersMutation(yearId);
+
+  const otherTeamsByMemberId = useMemo(() => {
+    const map = new Map<string, Array<{ id: string; name: string; colorHex: string }>>();
+    for (const other of allTeams) {
+      if (other.id === team?.id) continue;
+      for (const m of other.members) {
+        const list = map.get(m.kidsTeamMemberId) ?? [];
+        if (!list.some((item) => item.id === other.id)) {
+          list.push({ id: other.id, name: other.name, colorHex: other.colorHex });
+        }
+        map.set(m.kidsTeamMemberId, list);
+      }
+    }
+    return map;
+  }, [allTeams, team?.id]);
+
+  const filteredMembers = useMemo(() => {
+    const term = normalizeSearch(memberSearch);
+    if (!term) return eligibleMembers;
+    return eligibleMembers.filter((m) => {
+      const full = normalizeSearch(m.fullName);
+      const display = normalizeSearch(m.displayName ?? '');
+      return full.includes(term) || display.includes(term);
+    });
+  }, [eligibleMembers, memberSearch]);
 
   if (!isOpen) return null;
 
@@ -227,46 +263,100 @@ export function KidsTeamEditorSheet({
         </label>
 
         <div className="flex flex-col gap-3 border-t border-border pt-3">
-          <p className="text-xs font-semibold text-muted">
-            Voluntários por sala (permite exceção em mais de uma equipe/sala)
-          </p>
+          <div className="flex flex-col gap-2">
+            <p className="text-xs font-semibold text-muted">
+              Voluntários por sala (permite exceção em mais de uma equipe/sala)
+            </p>
+            {eligibleMembers.length > 0 ? (
+              <div className="relative">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-muted"
+                  aria-hidden="true"
+                />
+                <Input
+                  aria-label="Buscar voluntário por nome"
+                  value={memberSearch}
+                  onChange={(e) => setMemberSearch(e.target.value)}
+                  placeholder="Buscar voluntário por nome..."
+                  className="h-9 pl-8 text-xs"
+                />
+              </div>
+            ) : null}
+          </div>
+
           {eligibleRooms.filter((r) => r.isActive).length === 0 ? (
-            <p className="text-xs text-muted">Cadastre salas em /kids primeiro.</p>
+            <p className="text-xs text-muted">
+              Cadastre salas em Equipe e Salas (/kids/team) primeiro.
+            </p>
           ) : (
             eligibleRooms
               .filter((r) => r.isActive)
-              .map((room) => (
-                <div key={room.id} className="rounded-lg border border-border bg-bg p-3">
-                  <p className="mb-2 text-xs font-semibold text-ink">{room.name}</p>
-                  {eligibleMembers.length === 0 ? (
-                    <p className="text-xs text-muted">
-                      Nenhum voluntário ou líder ativo no Infantil.
+              .map((room) => {
+                const selectedInRoom = [...selectedPairs].filter((pair) =>
+                  pair.startsWith(`${room.id}|`),
+                ).length;
+                return (
+                  <div key={room.id} className="rounded-lg border border-border bg-bg p-3">
+                    <p className="mb-2 text-xs font-semibold text-ink">
+                      {room.name}
+                      {selectedInRoom > 0 ? (
+                        <span className="ml-1 font-normal text-muted">({selectedInRoom})</span>
+                      ) : null}
                     </p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {eligibleMembers.map((member) => {
-                        const checked = selectedPairs.has(`${room.id}|${member.kidsTeamMemberId}`);
-                        const label = member.displayName?.trim() || member.fullName.split(' ')[0];
-                        return (
-                          <button
-                            key={member.kidsTeamMemberId}
-                            type="button"
-                            onClick={() => toggleMember(room.id, member.kidsTeamMemberId)}
-                            className={cn(
-                              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
-                              checked
-                                ? 'border-primary bg-primary text-primary-fg'
-                                : 'border-border bg-surface text-ink hover:bg-surface-muted',
-                            )}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              ))
+                    {eligibleMembers.length === 0 ? (
+                      <p className="text-xs text-muted">
+                        Nenhum voluntário ou líder ativo no Infantil.
+                      </p>
+                    ) : filteredMembers.length === 0 ? (
+                      <p className="text-xs text-muted">Nenhum voluntário encontrado na busca.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {filteredMembers.map((member) => {
+                          const checked = selectedPairs.has(
+                            `${room.id}|${member.kidsTeamMemberId}`,
+                          );
+                          const label = member.displayName?.trim() || member.fullName.split(' ')[0];
+                          const otherTeams =
+                            otherTeamsByMemberId.get(member.kidsTeamMemberId) ?? [];
+                          const firstOther = otherTeams[0] ?? null;
+                          return (
+                            <button
+                              key={member.kidsTeamMemberId}
+                              type="button"
+                              title={
+                                otherTeams.length > 0
+                                  ? `Já está em: ${otherTeams.map((t) => t.name).join(', ')}`
+                                  : member.fullName
+                              }
+                              onClick={() => toggleMember(room.id, member.kidsTeamMemberId)}
+                              className={cn(
+                                'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+                                checked
+                                  ? 'border-primary bg-primary text-primary-fg'
+                                  : 'border-border bg-surface text-ink hover:bg-surface-muted',
+                              )}
+                            >
+                              {firstOther ? (
+                                <span
+                                  className="h-2 w-2 shrink-0 rounded-full ring-1 ring-white/80"
+                                  style={{ backgroundColor: firstOther.colorHex }}
+                                  aria-hidden="true"
+                                />
+                              ) : null}
+                              <span>{label}</span>
+                              {firstOther && !checked ? (
+                                <span className="text-[10px] font-normal text-muted">
+                                  ({firstOther.name.replace(/^Equipe\s+/i, '')})
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
           )}
         </div>
 

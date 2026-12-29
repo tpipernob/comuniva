@@ -1,14 +1,11 @@
 import {
   ChurchRole,
-  KidsAlertDisplayMode,
   KidsCheckinStatus,
   KidsSessionCloseReason,
   KidsSessionStatus,
-  KidsTeamRole,
   PersonAffiliation,
   evaluateKidsRoomAgeMatch,
   type KidsCheckinDto,
-  type KidsRoomDto,
   type KidsServiceScheduleDto,
   type KidsSessionSummaryDto,
   type NextScheduledKidsSessionDto,
@@ -21,7 +18,6 @@ import {
   ExternalLink,
   Pencil,
   Plus,
-  Sparkles,
   UserPlus,
   XCircle,
 } from 'lucide-react';
@@ -39,19 +35,15 @@ import { formatRelationshipLabel, getTodayIsoLocal } from '@/features/people/peo
 import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
 import { EditVisitorCheckinSheet } from './edit-visitor-checkin-sheet';
-import { HolyricsBridgeSection } from './holyrics-bridge-section';
 import {
-  KIDS_ALERT_DISPLAY_MODE_LABELS,
   KIDS_SESSION_CLOSE_REASON_LABELS,
   KIDS_SESSION_STATUS_LABELS,
-  KIDS_TEAM_ROLE_LABELS,
   KIDS_WEEKDAY_LABELS,
   formatKidsDate,
   formatKidsTime,
   getKidsErrorMessage,
 } from './kids-helpers';
 import {
-  useAddKidsTeamMemberMutation,
   useApproveKidsDependentLinkRequestMutation,
   useCancelKidsCheckinMutation,
   useCancelKidsSessionOpeningMutation,
@@ -65,18 +57,12 @@ import {
   useKidsSchedulesQuery,
   useKidsSessionDetailQuery,
   useKidsSessionsQuery,
-  useKidsSettingsQuery,
-  useKidsTeamQuery,
   useOpenKidsScheduleNowMutation,
   useOpenKidsSessionMutation,
   useRejectKidsDependentLinkRequestMutation,
-  useSeedKidsRoomsMutation,
   useUpdateKidsScheduleMutation,
-  useUpdateKidsSettingsMutation,
-  useUpdateKidsTeamMemberMutation,
 } from './kids-hooks';
 import { KidsSubNav } from './kids-subnav';
-import { KidsRoomSheet } from './kids-room-sheet';
 import { KidsScheduleSheet } from './kids-schedule-sheet';
 import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
@@ -84,7 +70,7 @@ import { QuickCheckinSheet } from './quick-checkin-sheet';
 import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
-type Tab = 'session' | 'my-kids' | 'history' | 'settings';
+type Tab = 'session' | 'my-kids' | 'history' | 'schedules';
 
 export function KidsPage() {
   const { role } = useAuth();
@@ -92,9 +78,12 @@ export function KidsPage() {
   const accessQuery = useKidsAccessQuery(true);
   const access = accessQuery.data;
 
-  const [tab, setTab] = useState<Tab>(() =>
-    searchParams.get('tab') === 'my-kids' ? 'my-kids' : 'session',
-  );
+  const [tab, setTab] = useState<Tab>(() => {
+    const param = searchParams.get('tab');
+    if (param === 'my-kids') return 'my-kids';
+    if (param === 'schedules' || param === 'settings') return 'schedules';
+    return 'session';
+  });
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [roomFilterId, setRoomFilterId] = useState<string>('all');
   const [feedback, setFeedback] = useState<{
@@ -128,19 +117,8 @@ export function KidsPage() {
     checkinId: string;
     targetRoomId: string;
   } | null>(null);
-  const [roomSheetOpen, setRoomSheetOpen] = useState(false);
-  const [editingRoom, setEditingRoom] = useState<KidsRoomDto | null>(null);
   const [scheduleSheetOpen, setScheduleSheetOpen] = useState(false);
   const [editingSchedule, setEditingSchedule] = useState<KidsServiceScheduleDto | null>(null);
-
-  // Team add form
-  const [newMemberPersonId, setNewMemberPersonId] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState<KidsTeamRole>(KidsTeamRole.VOLUNTEER);
-
-  // Settings form state
-  const [draftMode, setDraftMode] = useState<KidsAlertDisplayMode | null>(null);
-  const [draftPrefix, setDraftPrefix] = useState<string | null>(null);
-  const [draftDuration, setDraftDuration] = useState<string | null>(null);
 
   const isAdmin = role === ChurchRole.ADMIN;
   const canOperate = isAdmin || Boolean(access?.canOperateKids);
@@ -148,13 +126,14 @@ export function KidsPage() {
   const canViewAlerts = isAdmin || Boolean(access?.canViewAlerts);
   const hasKidsDependents = Boolean(access?.hasKidsDependents);
   const canEditSettings = isAdmin || Boolean(access?.canEditAlertSettings);
-  const effectiveTab: Tab = tab === 'my-kids' && !hasKidsDependents ? 'session' : tab;
+  const effectiveTab: Tab =
+    (tab === 'my-kids' && !hasKidsDependents) || (tab === 'schedules' && !canManage)
+      ? 'session'
+      : tab;
 
   const sessionsQuery = useKidsSessionsQuery(canOperate, { includeActiveDetail: true });
   const roomsQuery = useKidsRoomsQuery(canOperate);
-  const teamQuery = useKidsTeamQuery(canManage && effectiveTab === 'settings');
-  const settingsQuery = useKidsSettingsQuery(canManage && effectiveTab === 'settings');
-  const schedulesQuery = useKidsSchedulesQuery(canManage && effectiveTab === 'settings');
+  const schedulesQuery = useKidsSchedulesQuery(canManage && effectiveTab === 'schedules');
   const pendingLinkRequestsQuery = useKidsDependentLinkRequestsQuery(canManage);
   const approveLinkRequestMutation = useApproveKidsDependentLinkRequestMutation();
   const rejectLinkRequestMutation = useRejectKidsDependentLinkRequestMutation();
@@ -193,12 +172,8 @@ export function KidsPage() {
   const cancelSessionOpeningMutation = useCancelKidsSessionOpeningMutation();
   const changeRoomMutation = useChangeCheckinRoomMutation();
   const cancelCheckinMutation = useCancelKidsCheckinMutation();
-  const seedRoomsMutation = useSeedKidsRoomsMutation();
   const updateScheduleMutation = useUpdateKidsScheduleMutation();
   const deleteScheduleMutation = useDeleteKidsScheduleMutation();
-  const addTeamMutation = useAddKidsTeamMemberMutation();
-  const updateTeamMutation = useUpdateKidsTeamMemberMutation();
-  const updateSettingsMutation = useUpdateKidsSettingsMutation();
 
   if (accessQuery.isSuccess && !canOperate && !hasKidsDependents && access?.canViewAlerts) {
     return <Navigate to="/kids/alerts" replace />;
@@ -211,13 +186,6 @@ export function KidsPage() {
   );
   const filteredCheckins =
     roomFilterId === 'all' ? checkins : checkins.filter((c) => c.roomId === roomFilterId);
-
-  const currentSettings = settingsQuery.data;
-  const effectiveMode =
-    draftMode ?? currentSettings?.alertDisplayMode ?? KidsAlertDisplayMode.CODE_ONLY;
-  const effectivePrefix = draftPrefix ?? currentSettings?.alertPrefix ?? 'Ministério Infantil';
-  const effectiveDuration =
-    draftDuration ?? String(currentSettings?.alertDefaultDurationSeconds ?? 20);
 
   async function handleOpenSession(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -345,27 +313,6 @@ export function KidsPage() {
     }
   }
 
-  async function handleSaveSettings(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setFeedback(null);
-    try {
-      await updateSettingsMutation.mutateAsync({
-        alertDisplayMode: effectiveMode,
-        alertPrefix: effectivePrefix,
-        alertDefaultDurationSeconds: Number(effectiveDuration),
-      });
-      setDraftMode(null);
-      setDraftPrefix(null);
-      setDraftDuration(null);
-      setFeedback({ variant: 'success', message: 'Configuração de privacidade salva.' });
-    } catch (error) {
-      setFeedback({
-        variant: 'danger',
-        message: getKidsErrorMessage(error, 'Não foi possível salvar a configuração.'),
-      });
-    }
-  }
-
   return (
     <AppShell>
       <KidsSubNav />
@@ -454,10 +401,10 @@ export function KidsPage() {
             {canManage ? (
               <Button
                 size="sm"
-                variant={effectiveTab === 'settings' ? 'primary' : 'outline'}
-                onClick={() => setTab('settings')}
+                variant={effectiveTab === 'schedules' ? 'primary' : 'outline'}
+                onClick={() => setTab('schedules')}
               >
-                Configuração
+                Horários
               </Button>
             ) : null}
           </div>
@@ -1109,85 +1056,8 @@ export function KidsPage() {
             </div>
           ) : null}
 
-          {effectiveTab === 'settings' && canManage ? (
+          {effectiveTab === 'schedules' && canManage ? (
             <div className="flex flex-col gap-4">
-              {canEditSettings ? (
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-base">Privacidade do Telão (ADMIN)</CardTitle>
-                    <CardDescription>
-                      Define como o aviso aparece no telão do Holyrics e na Central de Avisos.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
-                    <form
-                      onSubmit={(e) => {
-                        void handleSaveSettings(e);
-                      }}
-                      className="flex flex-col gap-3"
-                    >
-                      <div className="flex flex-col gap-1">
-                        <label htmlFor="kids-display-mode" className="text-sm font-medium text-ink">
-                          Modo de exibição
-                        </label>
-                        <select
-                          id="kids-display-mode"
-                          value={effectiveMode}
-                          onChange={(e) => setDraftMode(e.target.value as KidsAlertDisplayMode)}
-                          className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                        >
-                          {Object.entries(KIDS_ALERT_DISPLAY_MODE_LABELS).map(([value, label]) => (
-                            <option key={value} value={value}>
-                              {label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="flex flex-col gap-1">
-                          <label
-                            htmlFor="kids-alert-prefix"
-                            className="text-sm font-medium text-ink"
-                          >
-                            Prefixo do aviso
-                          </label>
-                          <Input
-                            id="kids-alert-prefix"
-                            value={effectivePrefix}
-                            onChange={(e) => setDraftPrefix(e.target.value)}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label
-                            htmlFor="kids-alert-duration"
-                            className="text-sm font-medium text-ink"
-                          >
-                            Duração padrão (seg)
-                          </label>
-                          <Input
-                            id="kids-alert-duration"
-                            type="number"
-                            min={5}
-                            max={120}
-                            value={effectiveDuration}
-                            onChange={(e) => setDraftDuration(e.target.value)}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="flex justify-end">
-                        <Button type="submit" size="sm" disabled={updateSettingsMutation.isPending}>
-                          Salvar privacidade
-                        </Button>
-                      </div>
-                    </form>
-                  </CardContent>
-                </Card>
-              ) : null}
-
-              {canEditSettings ? <HolyricsBridgeSection /> : null}
-
               <Card>
                 <CardHeader>
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1309,253 +1179,22 @@ export function KidsPage() {
                 </CardContent>
               </Card>
 
-              <Card>
-                <CardHeader>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="text-base">Salas por faixa etária</CardTitle>
-                    <div className="flex flex-wrap gap-2">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={seedRoomsMutation.isPending}
-                        onClick={() => {
-                          void (async () => {
-                            try {
-                              const res = await seedRoomsMutation.mutateAsync();
-                              setFeedback({
-                                variant: 'success',
-                                message: `${res.createdCount} sala(s) padrão carregada(s).`,
-                              });
-                            } catch (error) {
-                              setFeedback({
-                                variant: 'danger',
-                                message: getKidsErrorMessage(
-                                  error,
-                                  'Não foi possível carregar os presets.',
-                                ),
-                              });
-                            }
-                          })();
-                        }}
-                      >
-                        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Carregar presets</span>
-                      </Button>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          setEditingRoom(null);
-                          setRoomSheetOpen(true);
-                        }}
-                      >
-                        <Plus className="h-4 w-4" aria-hidden="true" />
-                        <span>Nova sala</span>
-                      </Button>
-                    </div>
-                  </div>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-2">
-                  {rooms.length === 0 ? (
-                    <p className="text-sm text-muted">Nenhuma sala cadastrada ainda.</p>
-                  ) : (
-                    rooms.map((room) => (
-                      <div
-                        key={room.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                      >
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <p className="text-sm font-medium text-ink">{room.name}</p>
-                            <Badge variant={room.isActive ? 'primary' : 'warning'}>
-                              {room.isActive ? 'Ativa' : 'Inativa'}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted">
-                            {room.minAgeYears}–{room.maxAgeYears} anos
-                            {room.capacity ? ` · Capacidade: ${room.capacity}` : ''}
-                          </p>
-                        </div>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => {
-                            setEditingRoom(room);
-                            setRoomSheetOpen(true);
-                          }}
-                        >
-                          Editar
-                        </Button>
-                      </div>
-                    ))
-                  )}
-                </CardContent>
-              </Card>
-
-              <Card>
-                <CardHeader>
-                  <CardTitle className="text-base">Equipe do Ministério Infantil</CardTitle>
-                </CardHeader>
-                <CardContent className="flex flex-col gap-3">
-                  <div className="flex flex-col gap-2 sm:flex-row">
-                    <select
-                      aria-label="Pessoa para equipe infantil"
-                      value={newMemberPersonId}
-                      onChange={(e) => setNewMemberPersonId(e.target.value)}
-                      className="h-9 flex-1 rounded-md border border-border bg-surface px-3 text-sm text-ink"
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface px-4 py-3 text-xs text-muted">
+                <span>Procurando voluntários, salas ou configurações de telão?</span>
+                <div className="flex flex-wrap gap-3">
+                  <Link to="/kids/team" className="font-semibold text-primary hover:underline">
+                    Equipe e Salas
+                  </Link>
+                  {canEditSettings ? (
+                    <Link
+                      to="/kids/alerts?tab=settings"
+                      className="font-semibold text-primary hover:underline"
                     >
-                      <option value="">Selecionar pessoa...</option>
-                      {(teamQuery.data?.eligiblePeople ?? []).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.fullName}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Papel na equipe infantil"
-                      value={newMemberRole}
-                      onChange={(e) => setNewMemberRole(e.target.value as KidsTeamRole)}
-                      className="h-9 rounded-md border border-border bg-surface px-3 text-sm text-ink"
-                    >
-                      {Object.entries(KIDS_TEAM_ROLE_LABELS)
-                        .filter(([value]) => isAdmin || value !== KidsTeamRole.LEADER)
-                        .map(([value, label]) => (
-                          <option key={value} value={value}>
-                            {label}
-                          </option>
-                        ))}
-                    </select>
-                    <Button
-                      size="sm"
-                      disabled={!newMemberPersonId || addTeamMutation.isPending}
-                      onClick={() => {
-                        void (async () => {
-                          try {
-                            await addTeamMutation.mutateAsync({
-                              personId: newMemberPersonId,
-                              role: newMemberRole,
-                            });
-                            setNewMemberPersonId('');
-                            setFeedback({
-                              variant: 'success',
-                              message: 'Integrante adicionado à equipe.',
-                            });
-                          } catch (error) {
-                            setFeedback({
-                              variant: 'danger',
-                              message: getKidsErrorMessage(
-                                error,
-                                'Não foi possível adicionar integrante.',
-                              ),
-                            });
-                          }
-                        })();
-                      }}
-                    >
-                      Adicionar
-                    </Button>
-                  </div>
-
-                  {!isAdmin ? (
-                    <p className="text-xs text-muted">
-                      Somente administradores podem promover, alterar ou desativar líderes do
-                      Ministério Infantil.
-                    </p>
+                      Telão e Holyrics
+                    </Link>
                   ) : null}
-
-                  <div className="flex flex-col gap-2">
-                    {(teamQuery.data?.members ?? []).map((member) => {
-                      const isLeaderLocked = !isAdmin && member.role === KidsTeamRole.LEADER;
-                      return (
-                        <div
-                          key={member.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                        >
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-medium text-ink">{member.fullName}</span>
-                            <Badge
-                              variant={member.role === KidsTeamRole.LEADER ? 'warning' : 'outline'}
-                            >
-                              {KIDS_TEAM_ROLE_LABELS[member.role]}
-                            </Badge>
-                            {!member.isActive ? <Badge variant="danger">Inativo</Badge> : null}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <select
-                              aria-label={`Alterar papel de ${member.fullName} no Infantil`}
-                              value={member.role}
-                              disabled={isLeaderLocked || updateTeamMutation.isPending}
-                              onChange={(event) => {
-                                const nextRole = event.target.value as KidsTeamRole;
-                                if (nextRole === member.role) {
-                                  return;
-                                }
-                                setFeedback(null);
-                                void updateTeamMutation
-                                  .mutateAsync({ id: member.id, input: { role: nextRole } })
-                                  .then(() => {
-                                    setFeedback({
-                                      variant: 'success',
-                                      message: `Papel de ${member.fullName} atualizado para ${KIDS_TEAM_ROLE_LABELS[nextRole]}.`,
-                                    });
-                                  })
-                                  .catch((error) => {
-                                    setFeedback({
-                                      variant: 'danger',
-                                      message: getKidsErrorMessage(
-                                        error,
-                                        'Não foi possível atualizar o papel.',
-                                      ),
-                                    });
-                                  });
-                              }}
-                              className="h-8 rounded-md border border-border bg-surface px-2 text-xs text-ink disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                              {Object.entries(KIDS_TEAM_ROLE_LABELS)
-                                .filter(
-                                  ([value]) =>
-                                    isAdmin || isLeaderLocked || value !== KidsTeamRole.LEADER,
-                                )
-                                .map(([value, label]) => (
-                                  <option key={value} value={value}>
-                                    {label}
-                                  </option>
-                                ))}
-                            </select>
-                            {isLeaderLocked ? (
-                              <span className="text-xs text-muted">Gerido por Admin</span>
-                            ) : (
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                disabled={updateTeamMutation.isPending}
-                                onClick={() => {
-                                  setFeedback(null);
-                                  void updateTeamMutation
-                                    .mutateAsync({
-                                      id: member.id,
-                                      input: { isActive: !member.isActive },
-                                    })
-                                    .catch((error) => {
-                                      setFeedback({
-                                        variant: 'danger',
-                                        message: getKidsErrorMessage(
-                                          error,
-                                          'Não foi possível atualizar o integrante.',
-                                        ),
-                                      });
-                                    });
-                                }}
-                              >
-                                {member.isActive ? 'Desativar' : 'Reativar'}
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
+                </div>
+              </div>
             </div>
           ) : null}
         </>
@@ -1603,16 +1242,6 @@ export function KidsPage() {
         onClose={() => setCareTarget(null)}
         onSaved={(message) => {
           setCareTarget(null);
-          setFeedback({ variant: 'success', message });
-        }}
-      />
-
-      <KidsRoomSheet
-        isOpen={roomSheetOpen}
-        room={editingRoom}
-        onClose={() => setRoomSheetOpen(false)}
-        onSaved={(message) => {
-          setRoomSheetOpen(false);
           setFeedback({ variant: 'success', message });
         }}
       />

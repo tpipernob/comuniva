@@ -37,6 +37,14 @@ export function KidsYearCreateSheet({
 
   const createMutation = useCreateKidsAnnualScheduleMutation();
 
+  const effectiveTeamSetup: KidsAnnualScheduleTeamSetup =
+    existingYears.length === 0 && teamSetup === KidsAnnualScheduleTeamSetup.CLONE_PREVIOUS
+      ? KidsAnnualScheduleTeamSetup.PRESET_DEFAULT
+      : teamSetup;
+  const effectiveCloneFromYearId = existingYears.some((y) => y.id === cloneFromYearId)
+    ? cloneFromYearId
+    : (existingYears[0]?.id ?? '');
+
   if (!isOpen) return null;
 
   async function handleSubmit(event: FormEvent) {
@@ -52,9 +60,11 @@ export function KidsYearCreateSheet({
       const created = await createMutation.mutateAsync({
         year: parsedYear,
         title: title.trim() || `Escala Infantil ${parsedYear}`,
-        teamSetup,
+        teamSetup: effectiveTeamSetup,
         cloneFromYearId:
-          teamSetup === KidsAnnualScheduleTeamSetup.CLONE_PREVIOUS ? cloneFromYearId : null,
+          effectiveTeamSetup === KidsAnnualScheduleTeamSetup.CLONE_PREVIOUS
+            ? effectiveCloneFromYearId
+            : null,
       });
       onCreated(created.id);
       onClose();
@@ -123,7 +133,7 @@ export function KidsYearCreateSheet({
           </label>
           <select
             id="kids-year-setup"
-            value={teamSetup}
+            value={effectiveTeamSetup}
             onChange={(e) => setTeamSetup(e.target.value as KidsAnnualScheduleTeamSetup)}
             className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink"
           >
@@ -139,14 +149,15 @@ export function KidsYearCreateSheet({
           </select>
         </div>
 
-        {teamSetup === KidsAnnualScheduleTeamSetup.CLONE_PREVIOUS && existingYears.length > 0 ? (
+        {effectiveTeamSetup === KidsAnnualScheduleTeamSetup.CLONE_PREVIOUS &&
+        existingYears.length > 0 ? (
           <div className="flex flex-col gap-1.5">
             <label htmlFor="kids-year-clone" className="text-xs font-semibold text-muted">
               Clonar de
             </label>
             <select
               id="kids-year-clone"
-              value={cloneFromYearId}
+              value={effectiveCloneFromYearId}
               onChange={(e) => setCloneFromYearId(e.target.value)}
               className="h-10 rounded-md border border-border bg-surface px-3 text-sm text-ink"
               required

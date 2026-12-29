@@ -176,6 +176,7 @@ export function useAddKidsTeamMemberMutation() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: kidsKeys.team() }),
         qc.invalidateQueries({ queryKey: kidsKeys.access() }),
+        qc.invalidateQueries({ queryKey: ['kids-scheduling'] }),
         qc.invalidateQueries({ queryKey: ['auth', 'me'] }),
         qc.invalidateQueries({ queryKey: ['users'] }),
         qc.invalidateQueries({ queryKey: ['members-overview'] }),
@@ -194,6 +195,7 @@ export function useUpdateKidsTeamMemberMutation() {
       await Promise.all([
         qc.invalidateQueries({ queryKey: kidsKeys.team() }),
         qc.invalidateQueries({ queryKey: kidsKeys.access() }),
+        qc.invalidateQueries({ queryKey: ['kids-scheduling'] }),
         qc.invalidateQueries({ queryKey: ['auth', 'me'] }),
         qc.invalidateQueries({ queryKey: ['users'] }),
         qc.invalidateQueries({ queryKey: ['members-overview'] }),

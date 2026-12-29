@@ -17,8 +17,9 @@ import {
   Plus,
   Sparkles,
   Trash2,
+  UserPlus,
 } from 'lucide-react';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
 import { Alert } from '@/components/ui/alert';
@@ -30,6 +31,7 @@ import { SegmentedTabs } from '@/components/ui/segmented-tabs';
 import { useAuth } from '@/features/auth/auth-context';
 import { useKidsAccessQuery } from '@/features/kids/kids-access-hook';
 import { KidsSubNav } from '@/features/kids/kids-subnav';
+import { KidsAddVolunteerSheet } from './kids-add-volunteer-sheet';
 import { KidsGenerateOccurrencesSheet } from './kids-generate-occurrences-sheet';
 import { KidsLessonEditorSheet } from './kids-lesson-editor-sheet';
 import { KidsOccurrenceEditorSheet } from './kids-occurrence-editor-sheet';
@@ -63,7 +65,8 @@ const LazyKidsScheduleImageModal = lazy(() =>
   import('./kids-schedule-image-modal').then((m) => ({ default: m.KidsScheduleImageModal })),
 );
 
-type PageTab = 'calendar' | 'lessons' | 'teams';
+type PageTab = 'teams' | 'calendar' | 'lessons';
+const MAX_VISIBLE_UNASSIGNED = 6;
 
 export function KidsSchedulingPage() {
   const { church, role, access } = useAuth();
@@ -75,6 +78,7 @@ export function KidsSchedulingPage() {
     isAdmin || Boolean(access?.kids.canManage ?? kidsAccessQuery.data?.canManageKids);
 
   const [tab, setTab] = useState<PageTab>('calendar');
+  const initializedYearIdRef = useRef<string | null>(null);
   const [selectedYearId, setSelectedYearId] = useState<string | null>(null);
   const [selectedRoomId, setSelectedRoomId] = useState<string>('');
   const [periodPreset, setPeriodPreset] =
@@ -84,9 +88,11 @@ export function KidsSchedulingPage() {
     message: string;
   } | null>(null);
   const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
+  const [showAllUnassigned, setShowAllUnassigned] = useState(false);
 
   // Sheets & modals
   const [yearCreateOpen, setYearCreateOpen] = useState(false);
+  const [addVolunteerOpen, setAddVolunteerOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [teamEditorOpen, setTeamEditorOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState<KidsRotationTeamDto | null>(null);
@@ -121,8 +127,21 @@ export function KidsSchedulingPage() {
       ? yearsQuery.data.initialDetail
       : (detailQuery.data ?? null);
 
+  useEffect(() => {
+    if (!detail || initializedYearIdRef.current === detail.id) {
+      return;
+    }
+    initializedYearIdRef.current = detail.id;
+    const allocatedCount = detail.teams.reduce((sum, team) => sum + team.members.length, 0);
+    if (canManageKids && detail.status === KidsAnnualScheduleStatus.DRAFT && allocatedCount === 0) {
+      setTab('teams');
+    } else {
+      setTab('calendar');
+    }
+  }, [detail, canManageKids]);
+
   const upcomingQuery = useMyUpcomingKidsScheduleQuery(canOperateKids);
-  const nextAssignment = upcomingQuery.data?.assignments[0] ?? null;
+  const nextAssignment = upcomingQuery.data?.assignments?.[0] ?? null;
 
   const publishMutation = usePublishKidsAnnualScheduleMutation();
   const unpublishMutation = useUnpublishKidsAnnualScheduleMutation();
@@ -147,6 +166,28 @@ export function KidsSchedulingPage() {
     }
     return map;
   }, [detail]);
+
+  const assignedMemberIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const team of detail?.teams ?? []) {
+      for (const m of team.members) {
+        set.add(m.kidsTeamMemberId);
+      }
+    }
+    return set;
+  }, [detail]);
+
+  const unassignedMembers = useMemo(
+    () =>
+      (detail?.eligibleMembers ?? []).filter(
+        (member) => !assignedMemberIds.has(member.kidsTeamMemberId),
+      ),
+    [detail?.eligibleMembers, assignedMemberIds],
+  );
+  const visibleUnassigned = showAllUnassigned
+    ? unassignedMembers
+    : unassignedMembers.slice(0, MAX_VISIBLE_UNASSIGNED);
+  const hiddenUnassignedCount = unassignedMembers.length - visibleUnassigned.length;
 
   if (!isAdmin && !access && kidsAccessQuery.isLoading) {
     return (
@@ -198,6 +239,7 @@ export function KidsSchedulingPage() {
     setFeedback(null);
     try {
       await deleteYearMutation.mutateAsync(detail.id);
+      initializedYearIdRef.current = null;
       setSelectedYearId(null);
       setFeedback({ variant: 'success', message: `Rascunho ${detail.year} excluído.` });
     } catch (error) {
@@ -260,6 +302,7 @@ export function KidsSchedulingPage() {
       occ.serviceDate >= periodRange.startDate &&
       occ.serviceDate <= periodRange.endDate,
   );
+  const activeTeamsCount = detail?.teams.filter((t) => t.isActive).length ?? 0;
 
   return (
     <AppShell>
@@ -267,7 +310,7 @@ export function KidsSchedulingPage() {
 
       <PageHeader
         subtitle="Ministério Infantil"
-        title="Escalas e lições"
+        title="Escalas"
         action={
           canManageKids ? (
             <Button size="sm" onClick={() => setYearCreateOpen(true)}>
@@ -316,75 +359,63 @@ export function KidsSchedulingPage() {
 
       {yearsQuery.isLoading ? (
         <Card>
-          <CardContent className="py-10 text-center text-sm text-muted">
+          <CardContent className="py-8 text-center text-sm text-muted">
             Carregando escalas do Ministério Infantil...
           </CardContent>
         </Card>
       ) : !detail ? (
         <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-12 text-center">
-            <p className="text-sm font-medium text-ink">
+          <CardHeader>
+            <CardTitle as="h2" className="text-base">
+              Nenhuma escala anual cadastrada
+            </CardTitle>
+            <CardDescription>
               {canManageKids
-                ? 'Nenhum ciclo anual criado ainda.'
-                : 'Nenhuma escala anual publicada no momento.'}
-            </p>
-            <p className="max-w-md text-xs text-muted">
-              {canManageKids
-                ? 'Crie o ciclo do ano com as equipes Azul, Vermelha e Amarela (ou clone do ano anterior) para gerar o calendário e programar as lições.'
-                : 'Assim que a liderança publicar a escala do ano, ela aparecerá aqui.'}
-            </p>
-            {canManageKids ? (
+                ? 'Crie o primeiro ano para organizar as equipes por sala, gerar o calendário e planejar as lições.'
+                : 'A liderança ainda não publicou nenhuma escala anual.'}
+            </CardDescription>
+          </CardHeader>
+          {canManageKids ? (
+            <CardContent>
               <Button size="sm" onClick={() => setYearCreateOpen(true)}>
                 <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Criar escala anual</span>
+                <span>Criar primeira escala</span>
               </Button>
-            ) : null}
-          </CardContent>
+            </CardContent>
+          ) : null}
         </Card>
       ) : (
         <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="Selecionar ano da escala"
-                value={detail.id}
-                onChange={(e) => setSelectedYearId(e.target.value)}
-                className="h-9 rounded-md border border-border bg-surface px-3 text-sm font-semibold text-ink"
-              >
-                {years.map((y) => (
-                  <option key={y.id} value={y.id}>
-                    {y.year} — {KIDS_SCHEDULE_STATUS_LABELS[y.status]}
-                  </option>
-                ))}
-              </select>
-              <Badge
-                variant={
-                  detail.status === KidsAnnualScheduleStatus.PUBLISHED ? 'success' : 'warning'
-                }
-              >
-                {KIDS_SCHEDULE_STATUS_LABELS[detail.status]}
-              </Badge>
-            </div>
+          <Card>
+            <CardContent className="flex flex-wrap items-center justify-between gap-3 pt-5">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <label htmlFor="kids-year-selector" className="sr-only">
+                  Selecionar ano da escala
+                </label>
+                <select
+                  id="kids-year-selector"
+                  aria-label="Selecionar ano da escala"
+                  value={detail.id}
+                  onChange={(e) => setSelectedYearId(e.target.value)}
+                  className="h-10 rounded-md border border-border bg-surface px-3 text-sm font-medium text-ink"
+                >
+                  {years.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.year}
+                    </option>
+                  ))}
+                </select>
+                <Badge
+                  variant={
+                    detail.status === KidsAnnualScheduleStatus.PUBLISHED ? 'success' : 'warning'
+                  }
+                >
+                  {KIDS_SCHEDULE_STATUS_LABELS[detail.status]}
+                </Badge>
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setImageModalState({ isOpen: true, mode: 'annual' })}
-              >
-                <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                <span>Exportar PNG</span>
-              </Button>
-              <Button size="sm" variant="outline" onClick={handleCopyCurrentMonthWhatsApp}>
-                {copiedWhatsApp ? (
-                  <Check className="h-4 w-4" aria-hidden="true" />
-                ) : (
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                )}
-                <span>Copiar mês</span>
-              </Button>
               {canManageKids ? (
-                <>
+                <div className="flex items-center gap-2">
                   <Button
                     size="sm"
                     variant={
@@ -408,169 +439,363 @@ export function KidsSchedulingPage() {
                       <Trash2 className="h-4 w-4 text-danger" aria-hidden="true" />
                     </Button>
                   ) : null}
-                </>
+                </div>
               ) : null}
-            </div>
-          </div>
+            </CardContent>
+          </Card>
 
-          <div className="max-w-lg">
+          <div className="max-w-md">
             <SegmentedTabs
               ariaLabel="Visões da escala do Infantil"
               items={[
-                { id: 'calendar', label: 'Calendário Anual' },
-                { id: 'lessons', label: 'Lições por Sala' },
                 { id: 'teams', label: 'Equipes' },
+                { id: 'calendar', label: 'Calendário' },
+                { id: 'lessons', label: 'Lições' },
               ]}
               activeId={tab}
               onChange={setTab}
             />
           </div>
 
-          {tab === 'calendar' ? (
+          {tab === 'teams' ? (
             <div className="flex flex-col gap-4">
               {canManageKids ? (
-                <div className="flex flex-wrap gap-2">
+                <div className="flex justify-end">
                   <Button
                     size="sm"
-                    variant="outline"
-                    disabled={detail.teams.filter((t) => t.isActive).length === 0}
-                    onClick={() => setGenerateOpen(true)}
-                  >
-                    <Sparkles className="h-4 w-4" aria-hidden="true" />
-                    <span>Gerar rodízio</span>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
                     onClick={() => {
-                      setEditingOccurrence(null);
-                      setOccurrenceEditorOpen(true);
+                      setEditingTeam(null);
+                      setTeamEditorOpen(true);
                     }}
                   >
-                    <CalendarPlus className="h-4 w-4" aria-hidden="true" />
-                    <span>Data extra</span>
+                    <Plus className="h-4 w-4" aria-hidden="true" />
+                    <span>Nova equipe</span>
                   </Button>
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {KIDS_MONTH_NAMES_PT_BR.map((monthName, monthIndex) => {
-                  const firstWeekday = new Date(Date.UTC(detail.year, monthIndex, 1)).getUTCDay();
-                  const daysInMonth = new Date(
-                    Date.UTC(detail.year, monthIndex + 1, 0),
-                  ).getUTCDate();
-                  const cells: Array<number | null> = [
-                    ...Array.from({ length: firstWeekday }, () => null),
-                    ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
-                  ];
+              {canManageKids ? (
+                detail.eligibleMembers.length === 0 ? (
+                  <Alert variant="warning">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>Ainda não há voluntários ativos no Ministério Infantil.</span>
+                      <Button size="sm" variant="outline" onClick={() => setAddVolunteerOpen(true)}>
+                        Adicionar voluntário
+                      </Button>
+                    </div>
+                  </Alert>
+                ) : unassignedMembers.length > 0 ? (
+                  <Card>
+                    <CardContent className="flex flex-col gap-3 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-semibold text-muted">
+                          Voluntários ainda sem equipe neste ano ({unassignedMembers.length})
+                        </p>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setAddVolunteerOpen(true)}
+                        >
+                          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Adicionar voluntário</span>
+                        </Button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {visibleUnassigned.map((m) => (
+                          <Badge key={m.kidsTeamMemberId} variant="secondary">
+                            {m.displayName?.trim() || m.fullName.split(' ')[0]}
+                          </Badge>
+                        ))}
+                        {unassignedMembers.length > MAX_VISIBLE_UNASSIGNED ? (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllUnassigned((prev) => !prev)}
+                            className="cursor-pointer rounded-full px-2 py-0.5 text-xs font-semibold text-primary hover:bg-primary-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                          >
+                            {showAllUnassigned
+                              ? 'Mostrar menos'
+                              : `+${hiddenUnassignedCount} ver todos`}
+                          </button>
+                        ) : null}
+                      </div>
+                    </CardContent>
+                  </Card>
+                ) : null
+              ) : null}
 
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                {detail.teams.map((team) => {
+                  const byRoom = new Map<string, typeof team.members>();
+                  for (const m of team.members) {
+                    const list = byRoom.get(m.roomName) ?? [];
+                    list.push(m);
+                    byRoom.set(m.roomName, list);
+                  }
                   return (
-                    <Card key={monthName}>
+                    <Card key={team.id}>
                       <CardHeader className="pb-2">
-                        <CardTitle className="text-sm font-bold uppercase tracking-wide">
-                          {monthName}
-                        </CardTitle>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="h-3.5 w-3.5 rounded-full"
+                              style={{ backgroundColor: team.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <CardTitle className="text-base">{team.name}</CardTitle>
+                          </div>
+                          {!team.isActive ? <Badge variant="outline">Pausada</Badge> : null}
+                        </div>
+                        <CardDescription>
+                          Ordem no rodízio: {team.rotationOrder + 1}
+                        </CardDescription>
                       </CardHeader>
-                      <CardContent>
-                        <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted">
-                          {KIDS_WEEKDAY_INITIALS_PT_BR.map((wd, idx) => (
-                            <span key={`${monthName}-${idx}`}>{wd}</span>
-                          ))}
-                        </div>
-                        <div className="mt-1.5 grid grid-cols-7 gap-1 text-center text-xs">
-                          {cells.map((day, idx) => {
-                            if (day === null) return <span key={`empty-${idx}`} />;
-                            const iso = `${detail.year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-                            const occs = occurrencesByDate.get(iso) ?? [];
-                            const primaryOcc = occs[0] ?? null;
-
-                            if (!primaryOcc) {
-                              return (
-                                <span
-                                  key={iso}
-                                  className="flex h-7 w-7 items-center justify-center rounded-full text-ink/70"
-                                >
-                                  {day}
-                                </span>
-                              );
-                            }
-
-                            const isNoKids =
-                              primaryOcc.status === KidsRotationOccurrenceStatus.NO_KIDS;
-                            const bg = isNoKids
-                              ? '#E2E8F0'
-                              : (primaryOcc.teamColorHex ?? '#0E86A8');
-                            const fg = isNoKids ? '#475569' : getContrastTextColor(bg);
-
-                            if (!canManageKids) {
-                              return (
-                                <span
-                                  key={iso}
-                                  title={`${primaryOcc.title} — ${isNoKids ? 'Sem infantil' : (primaryOcc.teamName ?? '')}`}
-                                  className="mx-auto flex h-7 w-7 items-center justify-center rounded-full font-bold"
-                                  style={{ backgroundColor: bg, color: fg }}
-                                >
-                                  {day}
-                                </span>
-                              );
-                            }
-
-                            return (
-                              <button
-                                key={iso}
-                                type="button"
-                                aria-label={`Editar ${formatKidsScheduleFullDate(iso)}`}
-                                title={`${primaryOcc.title} — ${isNoKids ? 'Sem infantil' : (primaryOcc.teamName ?? '')}`}
-                                onClick={() => {
-                                  setEditingOccurrence(primaryOcc);
-                                  setOccurrenceEditorOpen(true);
-                                }}
-                                className="mx-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-full font-bold transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                                style={{ backgroundColor: bg, color: fg }}
-                              >
-                                {day}
-                              </button>
-                            );
-                          })}
-                        </div>
+                      <CardContent className="flex flex-col gap-3">
+                        {byRoom.size === 0 ? (
+                          <p className="text-xs text-muted">Nenhum voluntário vinculado ainda.</p>
+                        ) : (
+                          [...byRoom.entries()].map(([roomName, members]) => (
+                            <div key={roomName} className="space-y-1">
+                              <p className="text-xs font-semibold text-ink">{roomName}</p>
+                              <div className="flex flex-wrap gap-1.5">
+                                {members.map((m) => (
+                                  <Badge
+                                    key={m.id}
+                                    variant={m.isTeamMemberActive ? 'secondary' : 'warning'}
+                                  >
+                                    {getMemberShortName(m)}
+                                    {!m.isTeamMemberActive ? ' (inativo)' : ''}
+                                  </Badge>
+                                ))}
+                              </div>
+                            </div>
+                          ))
+                        )}
+                        {canManageKids ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="mt-1 self-start"
+                            onClick={() => {
+                              setEditingTeam(team);
+                              setTeamEditorOpen(true);
+                            }}
+                          >
+                            Editar equipe
+                          </Button>
+                        ) : null}
                       </CardContent>
                     </Card>
                   );
                 })}
               </div>
-
-              {detail.teams.length > 0 ? (
-                <Card>
-                  <CardContent className="flex flex-col gap-2 pt-4">
-                    {detail.teams.map((team) => {
-                      const byRoom = new Map<string, string[]>();
-                      for (const m of team.members) {
-                        const list = byRoom.get(m.roomName) ?? [];
-                        list.push(getMemberShortName(m));
-                        byRoom.set(m.roomName, list);
-                      }
-                      return (
-                        <div key={team.id} className="flex items-start gap-2.5 text-xs">
-                          <span
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full"
-                            style={{ backgroundColor: team.colorHex }}
-                            aria-hidden="true"
-                          />
-                          <p className="text-ink">
-                            <strong>{team.name}:</strong>{' '}
-                            {byRoom.size > 0
-                              ? [...byRoom.entries()]
-                                  .map(([r, names]) => `${r} (${names.join(', ')})`)
-                                  .join(' · ')
-                              : 'Sem voluntários vinculados'}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </CardContent>
-                </Card>
-              ) : null}
             </div>
+          ) : null}
+
+          {tab === 'calendar' ? (
+            detail.occurrences.length === 0 ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle as="h2" className="text-base">
+                    Nenhuma data gerada para {detail.year}
+                  </CardTitle>
+                  <CardDescription>
+                    {canManageKids
+                      ? 'Gere os domingos do ano em rodízio automático ou adicione uma data avulsa.'
+                      : 'As datas deste ano ainda não foram divulgadas.'}
+                  </CardDescription>
+                </CardHeader>
+                {canManageKids ? (
+                  <CardContent className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      disabled={activeTeamsCount === 0}
+                      onClick={() => setGenerateOpen(true)}
+                    >
+                      <Sparkles className="h-4 w-4" aria-hidden="true" />
+                      <span>Gerar rodízio</span>
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setEditingOccurrence(null);
+                        setOccurrenceEditorOpen(true);
+                      }}
+                    >
+                      <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+                      <span>Data extra</span>
+                    </Button>
+                  </CardContent>
+                ) : null}
+              </Card>
+            ) : (
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-2">
+                    {canManageKids ? (
+                      <>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={activeTeamsCount === 0}
+                          onClick={() => setGenerateOpen(true)}
+                        >
+                          <Sparkles className="h-4 w-4" aria-hidden="true" />
+                          <span>Gerar rodízio</span>
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            setEditingOccurrence(null);
+                            setOccurrenceEditorOpen(true);
+                          }}
+                        >
+                          <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+                          <span>Data extra</span>
+                        </Button>
+                      </>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setImageModalState({ isOpen: true, mode: 'annual' })}
+                    >
+                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                      <span>Exportar PNG</span>
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleCopyCurrentMonthWhatsApp}>
+                      {copiedWhatsApp ? (
+                        <Check className="h-4 w-4" aria-hidden="true" />
+                      ) : (
+                        <Copy className="h-4 w-4" aria-hidden="true" />
+                      )}
+                      <span>Copiar mês</span>
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {KIDS_MONTH_NAMES_PT_BR.map((monthName, monthIndex) => {
+                    const firstWeekday = new Date(Date.UTC(detail.year, monthIndex, 1)).getUTCDay();
+                    const daysInMonth = new Date(
+                      Date.UTC(detail.year, monthIndex + 1, 0),
+                    ).getUTCDate();
+                    const cells: Array<number | null> = [
+                      ...Array.from({ length: firstWeekday }, () => null),
+                      ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
+                    ];
+
+                    return (
+                      <Card key={monthName}>
+                        <CardHeader className="pb-2">
+                          <CardTitle className="text-sm font-bold uppercase tracking-wide">
+                            {monthName}
+                          </CardTitle>
+                        </CardHeader>
+                        <CardContent>
+                          <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-muted">
+                            {KIDS_WEEKDAY_INITIALS_PT_BR.map((wd, idx) => (
+                              <span key={`${monthName}-${idx}`}>{wd}</span>
+                            ))}
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-7 gap-1 text-center text-xs">
+                            {cells.map((day, idx) => {
+                              if (day === null) return <span key={`empty-${idx}`} />;
+                              const iso = `${detail.year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+                              const occs = occurrencesByDate.get(iso) ?? [];
+                              const primaryOcc = occs[0] ?? null;
+
+                              if (!primaryOcc) {
+                                return (
+                                  <span
+                                    key={iso}
+                                    className="flex h-7 w-7 items-center justify-center rounded-full text-ink/70"
+                                  >
+                                    {day}
+                                  </span>
+                                );
+                              }
+
+                              const isNoKids =
+                                primaryOcc.status === KidsRotationOccurrenceStatus.NO_KIDS;
+                              const bg = isNoKids
+                                ? '#E2E8F0'
+                                : (primaryOcc.teamColorHex ?? '#0E86A8');
+                              const fg = isNoKids ? '#475569' : getContrastTextColor(bg);
+
+                              if (!canManageKids) {
+                                return (
+                                  <span
+                                    key={iso}
+                                    title={`${primaryOcc.title} — ${isNoKids ? 'Sem infantil' : (primaryOcc.teamName ?? '')}`}
+                                    className="mx-auto flex h-7 w-7 items-center justify-center rounded-full font-bold"
+                                    style={{ backgroundColor: bg, color: fg }}
+                                  >
+                                    {day}
+                                  </span>
+                                );
+                              }
+
+                              return (
+                                <button
+                                  key={iso}
+                                  type="button"
+                                  aria-label={`Editar ${formatKidsScheduleFullDate(iso)}`}
+                                  title={`${primaryOcc.title} — ${isNoKids ? 'Sem infantil' : (primaryOcc.teamName ?? '')}`}
+                                  onClick={() => {
+                                    setEditingOccurrence(primaryOcc);
+                                    setOccurrenceEditorOpen(true);
+                                  }}
+                                  className="mx-auto flex h-7 w-7 cursor-pointer items-center justify-center rounded-full font-bold transition-transform hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                                  style={{ backgroundColor: bg, color: fg }}
+                                >
+                                  {day}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </CardContent>
+                      </Card>
+                    );
+                  })}
+                </div>
+
+                {detail.teams.length > 0 ? (
+                  <Card>
+                    <CardContent className="flex flex-col gap-2 pt-4">
+                      {detail.teams.map((team) => {
+                        const byRoom = new Map<string, string[]>();
+                        for (const m of team.members) {
+                          const list = byRoom.get(m.roomName) ?? [];
+                          list.push(getMemberShortName(m));
+                          byRoom.set(m.roomName, list);
+                        }
+                        return (
+                          <div key={team.id} className="flex items-start gap-2.5 text-xs">
+                            <span
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: team.colorHex }}
+                              aria-hidden="true"
+                            />
+                            <p className="text-ink">
+                              <strong>{team.name}:</strong>{' '}
+                              {byRoom.size > 0
+                                ? [...byRoom.entries()]
+                                    .map(([r, names]) => `${r} (${names.join(', ')})`)
+                                    .join(' · ')
+                                : 'Sem voluntários vinculados'}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </CardContent>
+                  </Card>
+                ) : null}
+              </div>
+            )
           ) : null}
 
           {tab === 'lessons' ? (
@@ -605,26 +830,28 @@ export function KidsSchedulingPage() {
                   </select>
                 </div>
 
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setImageModalState({ isOpen: true, mode: 'room' })}
-                  >
-                    <ImageIcon className="h-4 w-4" aria-hidden="true" />
-                    <span>Tabela PNG</span>
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={handleCopyRoomWhatsApp}>
-                    <Copy className="h-4 w-4" aria-hidden="true" />
-                    <span>Copiar sala</span>
-                  </Button>
-                </div>
+                {filteredLessonsOccs.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setImageModalState({ isOpen: true, mode: 'room' })}
+                    >
+                      <ImageIcon className="h-4 w-4" aria-hidden="true" />
+                      <span>Tabela PNG</span>
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={handleCopyRoomWhatsApp}>
+                      <Copy className="h-4 w-4" aria-hidden="true" />
+                      <span>Copiar sala</span>
+                    </Button>
+                  </div>
+                ) : null}
               </div>
 
               {detail.teams.length === 0 || filteredLessonsOccs.length === 0 ? (
                 <Card>
                   <CardContent className="py-8 text-center text-sm text-muted">
-                    Nenhuma data agendada neste período. Gere o rodízio na aba Calendário Anual.
+                    Nenhuma data agendada neste período. Gere o rodízio na aba Calendário.
                   </CardContent>
                 </Card>
               ) : (
@@ -696,100 +923,23 @@ export function KidsSchedulingPage() {
               )}
             </div>
           ) : null}
-
-          {tab === 'teams' ? (
-            <div className="flex flex-col gap-4">
-              {canManageKids ? (
-                <div className="flex justify-end">
-                  <Button
-                    size="sm"
-                    onClick={() => {
-                      setEditingTeam(null);
-                      setTeamEditorOpen(true);
-                    }}
-                  >
-                    <Plus className="h-4 w-4" aria-hidden="true" />
-                    <span>Nova equipe</span>
-                  </Button>
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {detail.teams.map((team) => {
-                  const byRoom = new Map<string, typeof team.members>();
-                  for (const m of team.members) {
-                    const list = byRoom.get(m.roomName) ?? [];
-                    list.push(m);
-                    byRoom.set(m.roomName, list);
-                  }
-                  return (
-                    <Card key={team.id}>
-                      <CardHeader className="pb-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className="h-3.5 w-3.5 rounded-full"
-                              style={{ backgroundColor: team.colorHex }}
-                              aria-hidden="true"
-                            />
-                            <CardTitle className="text-base">{team.name}</CardTitle>
-                          </div>
-                          {!team.isActive ? <Badge variant="outline">Pausada</Badge> : null}
-                        </div>
-                        <CardDescription>
-                          Ordem no rodízio: {team.rotationOrder + 1}
-                        </CardDescription>
-                      </CardHeader>
-                      <CardContent className="flex flex-col gap-3">
-                        {byRoom.size === 0 ? (
-                          <p className="text-xs text-muted">Nenhum voluntário vinculado ainda.</p>
-                        ) : (
-                          [...byRoom.entries()].map(([roomName, members]) => (
-                            <div key={roomName} className="space-y-1">
-                              <p className="text-xs font-semibold text-ink">{roomName}</p>
-                              <div className="flex flex-wrap gap-1.5">
-                                {members.map((m) => (
-                                  <Badge
-                                    key={m.id}
-                                    variant={m.isTeamMemberActive ? 'secondary' : 'warning'}
-                                  >
-                                    {getMemberShortName(m)}
-                                    {!m.isTeamMemberActive ? ' (inativo)' : ''}
-                                  </Badge>
-                                ))}
-                              </div>
-                            </div>
-                          ))
-                        )}
-                        {canManageKids ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="mt-1 self-start"
-                            onClick={() => {
-                              setEditingTeam(team);
-                              setTeamEditorOpen(true);
-                            }}
-                          >
-                            Editar equipe
-                          </Button>
-                        ) : null}
-                      </CardContent>
-                    </Card>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
         </>
       )}
 
-      <KidsYearCreateSheet
-        isOpen={yearCreateOpen}
-        existingYears={years}
-        onClose={() => setYearCreateOpen(false)}
-        onCreated={(id) => setSelectedYearId(id)}
-      />
+      {yearCreateOpen ? (
+        <KidsYearCreateSheet
+          isOpen={yearCreateOpen}
+          existingYears={years}
+          onClose={() => setYearCreateOpen(false)}
+          onCreated={(id) => {
+            initializedYearIdRef.current = id;
+            setSelectedYearId(id);
+            setTab('teams');
+          }}
+        />
+      ) : null}
+
+      <KidsAddVolunteerSheet isOpen={addVolunteerOpen} onClose={() => setAddVolunteerOpen(false)} />
 
       {detail && generateOpen ? (
         <KidsGenerateOccurrencesSheet
@@ -806,6 +956,7 @@ export function KidsSchedulingPage() {
           isOpen={teamEditorOpen}
           yearId={detail.id}
           team={editingTeam}
+          allTeams={detail.teams}
           eligibleRooms={detail.eligibleRooms}
           eligibleMembers={detail.eligibleMembers}
           defaultRotationOrder={detail.teams.length}
