@@ -25,6 +25,7 @@ enum ChurchAccessAuditAction {
   MINISTRY_ASSIGNED
   MINISTRY_ROLE_CHANGED
   MINISTRY_REMOVED
+  PERSON_MERGED
 
   @@map("church_access_audit_action")
 }

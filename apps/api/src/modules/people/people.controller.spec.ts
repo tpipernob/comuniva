@@ -3,6 +3,7 @@ import { ChurchRole, GuardianRelationship, PersonGender } from '@comuniva/shared
 import { ROLES_KEY } from '../../common/decorators/roles.decorator';
 import type { AuthenticatedContext } from '../../common/types/authenticated-context';
 import { PeopleController } from './people.controller';
+import type { PeopleMergeService } from './people-merge.service';
 import type { PeopleService } from './people.service';
 
 const CHURCH_ID = '550e8400-e29b-41d4-a716-446655440000';
@@ -41,7 +42,12 @@ describe('PeopleController', () => {
       update: jest.fn().mockResolvedValue({ id: PERSON_ID }),
     } as unknown as PeopleService;
 
-    const controller = new PeopleController(peopleService);
+    const peopleMergeService = {
+      getMergePreview: jest.fn().mockResolvedValue({ target: { id: PERSON_ID } }),
+      mergePeople: jest.fn().mockResolvedValue({ person: { id: PERSON_ID } }),
+    } as unknown as PeopleMergeService;
+
+    const controller = new PeopleController(peopleService, peopleMergeService);
 
     await controller.getMyProfile(ACTOR);
     expect(peopleService.getMyProfile).toHaveBeenCalledWith(ACTOR);
@@ -109,6 +115,26 @@ describe('PeopleController', () => {
 
     await controller.update(CHURCH_ID, PERSON_ID, { isActive: false });
     expect(peopleService.update).toHaveBeenCalledWith(CHURCH_ID, PERSON_ID, { isActive: false });
+
+    await controller.getMergePreview(ACTOR, {
+      targetPersonId: PERSON_ID,
+      sourcePersonId: GUARDIAN_ID,
+    });
+    expect(peopleMergeService.getMergePreview).toHaveBeenCalledWith(ACTOR, {
+      targetPersonId: PERSON_ID,
+      sourcePersonId: GUARDIAN_ID,
+    });
+
+    await controller.mergePeople(ACTOR, {
+      targetPersonId: PERSON_ID,
+      sourcePersonId: GUARDIAN_ID,
+      fieldChoices: {},
+    });
+    expect(peopleMergeService.mergePeople).toHaveBeenCalledWith(ACTOR, {
+      targetPersonId: PERSON_ID,
+      sourcePersonId: GUARDIAN_ID,
+      fieldChoices: {},
+    });
   });
 
   it('enforces ADMIN/LEADER @Roles on leadership routes and leaves /me* open to all authenticated roles', () => {
@@ -125,6 +151,8 @@ describe('PeopleController', () => {
 
     const leadershipRoles = [ChurchRole.ADMIN];
     expect(getRoles('listLinkableUsers')).toEqual(leadershipRoles);
+    expect(getRoles('getMergePreview')).toEqual(leadershipRoles);
+    expect(getRoles('mergePeople')).toEqual(leadershipRoles);
     expect(getRoles('list')).toEqual(leadershipRoles);
     expect(getRoles('create')).toEqual(leadershipRoles);
     expect(getRoles('listPersonGuardians')).toEqual(leadershipRoles);

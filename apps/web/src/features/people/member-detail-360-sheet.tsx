@@ -9,6 +9,7 @@ import {
 } from '@comuniva/shared';
 import {
   Cake,
+  GitMerge,
   HandHeart,
   Home,
   Link2,
@@ -55,6 +56,7 @@ export interface MemberDetail360SheetProps {
   onClose: () => void;
   onEdit: (person: PersonDto) => void;
   onManageFamily: (person: PersonDto) => void;
+  onMerge?: (person: PersonDto) => void;
 }
 
 function formatFullAddress(person: PersonDto): string | null {
@@ -81,6 +83,7 @@ export function MemberDetail360Sheet({
   onClose,
   onEdit,
   onManageFamily,
+  onMerge,
 }: MemberDetail360SheetProps) {
   const { role } = useAuth();
   const navigate = useNavigate();
@@ -189,6 +192,20 @@ export function MemberDetail360Sheet({
                 <Users className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Gerenciar família</span>
               </Button>
+              {isAdmin && onMerge ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    onClose();
+                    onMerge(person);
+                  }}
+                >
+                  <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Mesclar cadastro</span>
+                </Button>
+              ) : null}
               {isAdmin && accessEmail ? (
                 <Button
                   type="button"

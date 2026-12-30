@@ -21,6 +21,7 @@ import {
   LinkableUsersQuerySchema,
   ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
+  MergePeopleInputSchema,
   MyDependentDtoSchema,
   MyDependentGuardianDtoSchema,
   MyPersonProfileDtoSchema,
@@ -31,6 +32,9 @@ import {
   PersonGuardianSummarySchema,
   PersonMaritalStatus,
   PersonMembershipStatus,
+  PersonMergeNotesChoice,
+  PersonMergePreviewQuerySchema,
+  PersonMergeSide,
   PersonRelationshipPerspective,
   PersonRelationshipType,
   PersonSummarySchema,
@@ -859,6 +863,57 @@ describe('Family self-service schemas and helpers (BL-014)', () => {
     ).toBe(false);
     expect(ApproveMyDependentLinkRequestSchema.parse({ alsoAddToMyFamily: true })).toEqual({
       alsoAddToMyFamily: true,
+    });
+  });
+
+  it('validates people merge preview and execution schemas', () => {
+    const ID_1 = '550e8400-e29b-41d4-a716-446655440101';
+    const ID_2 = '550e8400-e29b-41d4-a716-446655440102';
+
+    expect(
+      PersonMergePreviewQuerySchema.safeParse({
+        targetPersonId: ID_1,
+        sourcePersonId: ID_1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      PersonMergePreviewQuerySchema.parse({
+        targetPersonId: ID_1,
+        sourcePersonId: ID_2,
+      }),
+    ).toEqual({
+      targetPersonId: ID_1,
+      sourcePersonId: ID_2,
+    });
+
+    expect(
+      MergePeopleInputSchema.safeParse({
+        targetPersonId: ID_1,
+        sourcePersonId: ID_1,
+      }).success,
+    ).toBe(false);
+
+    expect(
+      MergePeopleInputSchema.parse({
+        targetPersonId: ID_1,
+        sourcePersonId: ID_2,
+        fieldChoices: {
+          fullName: PersonMergeSide.SOURCE,
+          notes: PersonMergeNotesChoice.COMBINE,
+        },
+        accountChoice: PersonMergeSide.TARGET,
+        familyChoice: PersonMergeSide.SOURCE,
+      }),
+    ).toEqual({
+      targetPersonId: ID_1,
+      sourcePersonId: ID_2,
+      fieldChoices: {
+        fullName: PersonMergeSide.SOURCE,
+        notes: PersonMergeNotesChoice.COMBINE,
+      },
+      accountChoice: PersonMergeSide.TARGET,
+      familyChoice: PersonMergeSide.SOURCE,
     });
   });
 });

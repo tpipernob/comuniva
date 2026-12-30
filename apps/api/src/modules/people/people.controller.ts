@@ -29,6 +29,8 @@ import {
   LinkableUsersQuerySchema,
   ListFamiliesQuerySchema,
   ListPeopleQuerySchema,
+  MergePeopleInputSchema,
+  PersonMergePreviewQuerySchema,
   RelationshipCandidatesQuerySchema,
   UpdateFamilyMemberSchema,
   UpdateFamilySchema,
@@ -60,6 +62,8 @@ import {
   type LinkableUsersResponseDto,
   type ListFamiliesQuery,
   type ListPeopleQuery,
+  type MergePeopleInput,
+  type MergePeopleResponseDto,
   type MyDependentDto,
   type MyDependentsResponseDto,
   type MyFamilyHubResponseDto,
@@ -72,6 +76,8 @@ import {
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type PersonMergePreviewQuery,
+  type PersonMergePreviewResponseDto,
   type PersonRelationshipDto,
   type PersonRelationshipsResponseDto,
   type RelationshipCandidatesQuery,
@@ -89,13 +95,17 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import type { AuthenticatedContext } from '../../common/types/authenticated-context';
+import { PeopleMergeService } from './people-merge.service';
 import { PeopleService } from './people.service';
 
 @ApiTags('people')
 @ApiBearerAuth()
 @Controller('people')
 export class PeopleController {
-  constructor(private readonly peopleService: PeopleService) {}
+  constructor(
+    private readonly peopleService: PeopleService,
+    private readonly peopleMergeService: PeopleMergeService,
+  ) {}
 
   @Get('me')
   @ApiOperation({ summary: 'Retorna o perfil de pessoa vinculado à conta autenticada na igreja' })
@@ -498,6 +508,41 @@ export class PeopleController {
     @Query(new ZodValidationPipe(LinkableUsersQuerySchema)) query: LinkableUsersQuery,
   ): Promise<LinkableUsersResponseDto> {
     return this.peopleService.listLinkableUsers(churchId, query);
+  }
+
+  @Get('merge-preview')
+  @Roles(ChurchRole.ADMIN)
+  @ApiOperation({
+    summary: 'Prévia de comparação e conflitos para mesclar dois cadastros de pessoa (ADMIN)',
+  })
+  @ApiResponse({ status: 200, description: 'Prévia retornada com sucesso' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente (apenas ADMIN)' })
+  @ApiResponse({ status: 404, description: 'Um dos cadastros não foi encontrado nesta igreja' })
+  @ApiResponse({ status: 422, description: 'Parâmetros inválidos ou mesma pessoa informada' })
+  async getMergePreview(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Query(new ZodValidationPipe(PersonMergePreviewQuerySchema)) query: PersonMergePreviewQuery,
+  ): Promise<PersonMergePreviewResponseDto> {
+    return this.peopleMergeService.getMergePreview(actor, query);
+  }
+
+  @Post('merge')
+  @Roles(ChurchRole.ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Mescla dois cadastros duplicados de pessoa transferindo vínculos e excluindo o duplicado (ADMIN)',
+  })
+  @ApiResponse({ status: 200, description: 'Cadastros mesclados com sucesso' })
+  @ApiResponse({ status: 403, description: 'Permissão insuficiente ou tentativa de descartar a própria conta' })
+  @ApiResponse({ status: 404, description: 'Um dos cadastros não foi encontrado nesta igreja' })
+  @ApiResponse({ status: 409, description: 'Conflito (ex.: único ADMIN ativo ou unicidade)' })
+  @ApiResponse({ status: 422, description: 'Dados de entrada inválidos ou escolha obrigatória ausente' })
+  async mergePeople(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(MergePeopleInputSchema)) input: MergePeopleInput,
+  ): Promise<MergePeopleResponseDto> {
+    return this.peopleMergeService.mergePeople(actor, input);
   }
 
   @Get('families')

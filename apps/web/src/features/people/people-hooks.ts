@@ -13,6 +13,8 @@ import type {
   LinkableUsersQuery,
   ListFamiliesQuery,
   ListPeopleQuery,
+  MergePeopleInput,
+  PersonMergePreviewQuery,
   UpdateFamilyInput,
   UpdateFamilyMemberInput,
   UpdateMyDependentInput,
@@ -48,6 +50,7 @@ import {
   getMyFamilyHub,
   getMyProfile,
   getPersonFamily,
+  getPersonMergePreview,
   leaveMyFamily,
   linkPersonGuardian,
   listFamilies,
@@ -57,6 +60,7 @@ import {
   listPendingDependentLinkRequests,
   listPeople,
   listPersonGuardians,
+  mergePeople,
   previewFamilyInvitationByCode,
   rejectDependentLinkRequestByAdmin,
   rejectMyDependentLinkRequest,
@@ -95,6 +99,8 @@ export const peopleKeys = {
   personFamily: (personId: string) => [...peopleKeys.all, 'family', personId] as const,
   families: () => [...peopleKeys.all, 'families'] as const,
   familiesList: (query: Partial<ListFamiliesQuery>) => [...peopleKeys.families(), query] as const,
+  mergePreview: (targetPersonId: string, sourcePersonId: string) =>
+    [...peopleKeys.all, 'merge-preview', targetPersonId, sourcePersonId] as const,
 };
 
 export function usePeopleListQuery(query: Partial<ListPeopleQuery>, enabled = true) {
@@ -696,5 +702,36 @@ export function useRejectDependentLinkRequestByAdminMutation() {
   return useMutation({
     mutationFn: (requestId: string) => rejectDependentLinkRequestByAdmin(apiClient, requestId),
     onSuccess: async () => invalidateFamilySelfQueries(queryClient),
+  });
+}
+
+export function usePersonMergePreviewQuery(
+  query: PersonMergePreviewQuery | null,
+  enabled = true,
+) {
+  const { apiClient } = useAuth();
+  return useQuery({
+    queryKey: query
+      ? peopleKeys.mergePreview(query.targetPersonId, query.sourcePersonId)
+      : [...peopleKeys.all, 'merge-preview', 'idle'],
+    queryFn: () => getPersonMergePreview(apiClient, query!),
+    enabled: enabled && query !== null && query.targetPersonId !== query.sourcePersonId,
+  });
+}
+
+export function useMergePeopleMutation() {
+  const { apiClient } = useAuth();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: MergePeopleInput) => mergePeople(apiClient, input),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
+        queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['worship-team'] }),
+        queryClient.invalidateQueries({ queryKey: ['kids-checkin'] }),
+      ]);
+    },
   });
 }

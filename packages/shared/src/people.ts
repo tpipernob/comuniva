@@ -1613,3 +1613,238 @@ export const PendingDependentLinkRequestsResponseDtoSchema = z.object({
 export type PendingDependentLinkRequestsResponseDto = z.infer<
   typeof PendingDependentLinkRequestsResponseDtoSchema
 >;
+
+// --- People Merge ---
+
+export const PersonMergeSide = {
+  TARGET: 'TARGET',
+  SOURCE: 'SOURCE',
+} as const;
+
+export type PersonMergeSide = (typeof PersonMergeSide)[keyof typeof PersonMergeSide];
+
+export const PersonMergeSideSchema = z.enum([PersonMergeSide.TARGET, PersonMergeSide.SOURCE]);
+
+export const PersonMergeNotesChoice = {
+  TARGET: 'TARGET',
+  SOURCE: 'SOURCE',
+  COMBINE: 'COMBINE',
+} as const;
+
+export type PersonMergeNotesChoice =
+  (typeof PersonMergeNotesChoice)[keyof typeof PersonMergeNotesChoice];
+
+export const PersonMergeNotesChoiceSchema = z.enum([
+  PersonMergeNotesChoice.TARGET,
+  PersonMergeNotesChoice.SOURCE,
+  PersonMergeNotesChoice.COMBINE,
+]);
+
+export const PersonMergeConflictField = {
+  FULL_NAME: 'fullName',
+  DISPLAY_NAME: 'displayName',
+  GENDER: 'gender',
+  BIRTH_DATE: 'birthDate',
+  MEMBERSHIP_STATUS: 'membershipStatus',
+  MARITAL_STATUS: 'maritalStatus',
+  BAPTISM: 'baptism',
+  JOINED_CHURCH_AT: 'joinedChurchAt',
+  ADDRESS: 'address',
+  EMERGENCY_CONTACT: 'emergencyContact',
+  EMAIL: 'email',
+  PHONE: 'phone',
+  NOTES: 'notes',
+  IS_ACTIVE: 'isActive',
+} as const;
+
+export type PersonMergeConflictField =
+  (typeof PersonMergeConflictField)[keyof typeof PersonMergeConflictField];
+
+export const PersonMergeConflictFieldSchema = z.enum([
+  PersonMergeConflictField.FULL_NAME,
+  PersonMergeConflictField.DISPLAY_NAME,
+  PersonMergeConflictField.GENDER,
+  PersonMergeConflictField.BIRTH_DATE,
+  PersonMergeConflictField.MEMBERSHIP_STATUS,
+  PersonMergeConflictField.MARITAL_STATUS,
+  PersonMergeConflictField.BAPTISM,
+  PersonMergeConflictField.JOINED_CHURCH_AT,
+  PersonMergeConflictField.ADDRESS,
+  PersonMergeConflictField.EMERGENCY_CONTACT,
+  PersonMergeConflictField.EMAIL,
+  PersonMergeConflictField.PHONE,
+  PersonMergeConflictField.NOTES,
+  PersonMergeConflictField.IS_ACTIVE,
+]);
+
+export const PersonMergePreviewQuerySchema = z
+  .object({
+    targetPersonId: z.string().uuid('Identificador do cadastro mantido inválido.'),
+    sourcePersonId: z.string().uuid('Identificador do cadastro duplicado inválido.'),
+  })
+  .refine((data) => data.targetPersonId !== data.sourcePersonId, {
+    message: 'Selecione duas pessoas diferentes para mesclar.',
+    path: ['sourcePersonId'],
+  });
+
+export type PersonMergePreviewQuery = z.infer<typeof PersonMergePreviewQuerySchema>;
+
+export const PersonMergeFieldConflictDtoSchema = z.object({
+  field: PersonMergeConflictFieldSchema,
+  label: z.string(),
+  targetValue: z.string(),
+  sourceValue: z.string(),
+  defaultChoice: PersonMergeNotesChoiceSchema,
+  supportsCombine: z.boolean(),
+});
+
+export type PersonMergeFieldConflictDto = z.infer<typeof PersonMergeFieldConflictDtoSchema>;
+
+export const PersonMergeAutoFillDtoSchema = z.object({
+  field: PersonMergeConflictFieldSchema,
+  label: z.string(),
+  value: z.string(),
+});
+
+export type PersonMergeAutoFillDto = z.infer<typeof PersonMergeAutoFillDtoSchema>;
+
+export const PersonMergeAccountSummaryDtoSchema = z.object({
+  userId: z.string().uuid(),
+  email: z.string().email(),
+  name: z.string(),
+  role: ChurchRoleSchema,
+  isActive: z.boolean(),
+  hasLoggedIn: z.boolean(),
+  isPreRegistration: z.boolean(),
+  canDiscard: z.boolean(),
+  discardBlockedReason: z.string().nullable(),
+});
+
+export type PersonMergeAccountSummaryDto = z.infer<typeof PersonMergeAccountSummaryDtoSchema>;
+
+export const PersonMergeAccountConflictDtoSchema = z.object({
+  requiresChoice: z.boolean(),
+  targetAccount: PersonMergeAccountSummaryDtoSchema.nullable(),
+  sourceAccount: PersonMergeAccountSummaryDtoSchema.nullable(),
+  defaultKeep: PersonMergeSideSchema.nullable(),
+});
+
+export type PersonMergeAccountConflictDto = z.infer<typeof PersonMergeAccountConflictDtoSchema>;
+
+export const PersonMergeFamilyMemberSummaryDtoSchema = z.object({
+  personId: z.string().uuid(),
+  fullName: z.string(),
+  role: FamilyMemberRoleSchema,
+});
+
+export type PersonMergeFamilyMemberSummaryDto = z.infer<
+  typeof PersonMergeFamilyMemberSummaryDtoSchema
+>;
+
+export const PersonMergeFamilySummaryDtoSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  role: FamilyMemberRoleSchema,
+  members: z.array(PersonMergeFamilyMemberSummaryDtoSchema),
+});
+
+export type PersonMergeFamilySummaryDto = z.infer<typeof PersonMergeFamilySummaryDtoSchema>;
+
+export const PersonMergeFamilyConflictDtoSchema = z.object({
+  requiresChoice: z.boolean(),
+  sameFamily: z.boolean(),
+  targetFamily: PersonMergeFamilySummaryDtoSchema.nullable(),
+  sourceFamily: PersonMergeFamilySummaryDtoSchema.nullable(),
+  defaultKeep: PersonMergeSideSchema.nullable(),
+});
+
+export type PersonMergeFamilyConflictDto = z.infer<typeof PersonMergeFamilyConflictDtoSchema>;
+
+export const PersonMergeTransferSummaryDtoSchema = z.object({
+  resultingWorshipRole: z.string().nullable(),
+  worshipTransferredFromSource: z.boolean(),
+  worshipMergedBoth: z.boolean(),
+  worshipAssignmentsFromSource: z.number().int().min(0),
+  worshipSkillsFromSource: z.number().int().min(0),
+  resultingKidsRole: z.string().nullable(),
+  kidsTransferredFromSource: z.boolean(),
+  kidsMergedBoth: z.boolean(),
+  kidsRotationFromSource: z.number().int().min(0),
+  kidsCheckinsFromSource: z.number().int().min(0),
+  hasKidsChildProfileFromSource: z.boolean(),
+  guardianLinksFromSource: z.number().int().min(0),
+  relationshipsFromSource: z.number().int().min(0),
+});
+
+export type PersonMergeTransferSummaryDto = z.infer<typeof PersonMergeTransferSummaryDtoSchema>;
+
+export const PersonMergePreviewResponseDtoSchema = z.object({
+  target: PersonDtoSchema,
+  source: PersonDtoSchema,
+  fieldConflicts: z.array(PersonMergeFieldConflictDtoSchema),
+  autoFilledFields: z.array(PersonMergeAutoFillDtoSchema),
+  accountConflict: PersonMergeAccountConflictDtoSchema,
+  familyConflict: PersonMergeFamilyConflictDtoSchema,
+  transferSummary: PersonMergeTransferSummaryDtoSchema,
+});
+
+export type PersonMergePreviewResponseDto = z.infer<typeof PersonMergePreviewResponseDtoSchema>;
+
+export const MergePeopleFieldChoicesSchema = z.object({
+  fullName: PersonMergeSideSchema.optional(),
+  displayName: PersonMergeSideSchema.optional(),
+  gender: PersonMergeSideSchema.optional(),
+  birthDate: PersonMergeSideSchema.optional(),
+  membershipStatus: PersonMergeSideSchema.optional(),
+  maritalStatus: PersonMergeSideSchema.optional(),
+  baptism: PersonMergeSideSchema.optional(),
+  joinedChurchAt: PersonMergeSideSchema.optional(),
+  address: PersonMergeSideSchema.optional(),
+  emergencyContact: PersonMergeSideSchema.optional(),
+  email: PersonMergeSideSchema.optional(),
+  phone: PersonMergeSideSchema.optional(),
+  notes: PersonMergeNotesChoiceSchema.optional(),
+  isActive: PersonMergeSideSchema.optional(),
+});
+
+export type MergePeopleFieldChoices = z.infer<typeof MergePeopleFieldChoicesSchema>;
+
+export const MergePeopleInputSchema = z
+  .object({
+    targetPersonId: z.string().uuid('Identificador do cadastro mantido inválido.'),
+    sourcePersonId: z.string().uuid('Identificador do cadastro duplicado inválido.'),
+    fieldChoices: MergePeopleFieldChoicesSchema.default({}),
+    accountChoice: PersonMergeSideSchema.optional(),
+    familyChoice: PersonMergeSideSchema.optional(),
+  })
+  .refine((data) => data.targetPersonId !== data.sourcePersonId, {
+    message: 'Selecione duas pessoas diferentes para mesclar.',
+    path: ['sourcePersonId'],
+  });
+
+export type MergePeopleInput = z.infer<typeof MergePeopleInputSchema>;
+
+export const MergePeopleDiscardedAccountAction = {
+  NONE: 'NONE',
+  CANCELLED_PRE_REGISTRATION: 'CANCELLED_PRE_REGISTRATION',
+  DEACTIVATED: 'DEACTIVATED',
+} as const;
+
+export type MergePeopleDiscardedAccountAction =
+  (typeof MergePeopleDiscardedAccountAction)[keyof typeof MergePeopleDiscardedAccountAction];
+
+export const MergePeopleDiscardedAccountActionSchema = z.enum([
+  MergePeopleDiscardedAccountAction.NONE,
+  MergePeopleDiscardedAccountAction.CANCELLED_PRE_REGISTRATION,
+  MergePeopleDiscardedAccountAction.DEACTIVATED,
+]);
+
+export const MergePeopleResponseDtoSchema = z.object({
+  person: PersonDtoSchema,
+  mergedSourcePersonId: z.string().uuid(),
+  mergedSourceFullName: z.string(),
+  discardedAccountAction: MergePeopleDiscardedAccountActionSchema,
+  discardedAccountEmail: z.string().email().nullable(),
+});
+
+export type MergePeopleResponseDto = z.infer<typeof MergePeopleResponseDtoSchema>;

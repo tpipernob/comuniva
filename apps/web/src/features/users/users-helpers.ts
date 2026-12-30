@@ -70,6 +70,7 @@ export const AUDIT_ACTION_LABELS: Record<ChurchAccessAuditAction, string> = {
   [ChurchAccessAuditAction.MINISTRY_ASSIGNED]: 'Vínculo em ministério',
   [ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED]: 'Papel no ministério alterado',
   [ChurchAccessAuditAction.MINISTRY_REMOVED]: 'Removido do ministério',
+  [ChurchAccessAuditAction.PERSON_MERGED]: 'Cadastro mesclado',
 };
 
 export const AUDIT_ACTION_BADGE_VARIANT: Record<
@@ -84,6 +85,7 @@ export const AUDIT_ACTION_BADGE_VARIANT: Record<
   [ChurchAccessAuditAction.MINISTRY_ASSIGNED]: 'success',
   [ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED]: 'warning',
   [ChurchAccessAuditAction.MINISTRY_REMOVED]: 'danger',
+  [ChurchAccessAuditAction.PERSON_MERGED]: 'primary',
 };
 
 const dateTimeFormatter = new Intl.DateTimeFormat('pt-BR', {

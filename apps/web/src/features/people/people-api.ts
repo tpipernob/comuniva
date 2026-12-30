@@ -6,6 +6,7 @@ import {
   FamilyInvitationCodePreviewDtoSchema,
   FamilyInvitationDtoSchema,
   LinkableUsersResponseSchema,
+  MergePeopleResponseDtoSchema,
   MyDependentDtoSchema,
   MyDependentsResponseSchema,
   MyFamilyHubResponseDtoSchema,
@@ -19,6 +20,7 @@ import {
   PersonFamilyDetailResponseSchema,
   PersonGuardianDtoSchema,
   PersonGuardiansResponseSchema,
+  PersonMergePreviewResponseDtoSchema,
   PersonRelationshipDtoSchema,
   PersonRelationshipsResponseSchema,
   RelationshipCandidatesResponseSchema,
@@ -43,6 +45,8 @@ import {
   type LinkableUsersResponseDto,
   type ListFamiliesQuery,
   type ListPeopleQuery,
+  type MergePeopleInput,
+  type MergePeopleResponseDto,
   type MyDependentDto,
   type MyDependentsResponseDto,
   type MyFamilyHubResponseDto,
@@ -56,6 +60,8 @@ import {
   type PersonFamilyDetailResponseDto,
   type PersonGuardianDto,
   type PersonGuardiansResponseDto,
+  type PersonMergePreviewQuery,
+  type PersonMergePreviewResponseDto,
   type PersonRelationshipDto,
   type PersonRelationshipsResponseDto,
   type RelationshipCandidatesResponseDto,
@@ -491,4 +497,22 @@ export function rejectDependentLinkRequestByAdmin(
   requestId: string,
 ): Promise<void> {
   return apiClient.post(`/people/dependent-link-requests/${requestId}/reject`, {});
+}
+
+export function getPersonMergePreview(
+  apiClient: ApiClient,
+  query: PersonMergePreviewQuery,
+): Promise<PersonMergePreviewResponseDto> {
+  const params = new URLSearchParams({
+    targetPersonId: query.targetPersonId,
+    sourcePersonId: query.sourcePersonId,
+  });
+  return apiClient.get(`/people/merge-preview?${params.toString()}`, PersonMergePreviewResponseDtoSchema);
+}
+
+export function mergePeople(
+  apiClient: ApiClient,
+  input: MergePeopleInput,
+): Promise<MergePeopleResponseDto> {
+  return apiClient.post('/people/merge', input, MergePeopleResponseDtoSchema);
 }

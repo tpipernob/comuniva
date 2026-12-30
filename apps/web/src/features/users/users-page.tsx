@@ -617,6 +617,7 @@ export function UsersPage() {
                 <option value={ChurchAccessAuditAction.PRE_REGISTRATION_CANCELLED}>
                   Pré-cadastro cancelado
                 </option>
+                <option value={ChurchAccessAuditAction.PERSON_MERGED}>Cadastro mesclado</option>
               </select>
             </div>
           </Card>

@@ -103,6 +103,7 @@ export const ChurchAccessAuditAction = {
   MINISTRY_ASSIGNED: 'MINISTRY_ASSIGNED',
   MINISTRY_ROLE_CHANGED: 'MINISTRY_ROLE_CHANGED',
   MINISTRY_REMOVED: 'MINISTRY_REMOVED',
+  PERSON_MERGED: 'PERSON_MERGED',
 } as const;
 
 export type ChurchAccessAuditAction =
@@ -117,6 +118,7 @@ export const ChurchAccessAuditActionSchema = z.enum([
   ChurchAccessAuditAction.MINISTRY_ASSIGNED,
   ChurchAccessAuditAction.MINISTRY_ROLE_CHANGED,
   ChurchAccessAuditAction.MINISTRY_REMOVED,
+  ChurchAccessAuditAction.PERSON_MERGED,
 ]);
 
 export function normalizeEmail(email: string): string {

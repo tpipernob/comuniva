@@ -18,6 +18,7 @@ import {
   Copy,
   Download,
   Eye,
+  GitMerge,
   Home,
   Link2,
   Mail,
@@ -64,6 +65,7 @@ import {
 } from './people-hooks';
 import { PersonFamilySheet } from './person-family-sheet';
 import { PersonFormSheet } from './person-form-sheet';
+import { PersonMergeSheet } from './person-merge-sheet';
 
 type PeopleTab = 'people' | 'families';
 type StatusFilter = 'active' | 'inactive' | 'all';
@@ -121,6 +123,7 @@ export function PeoplePage() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [editingPerson, setEditingPerson] = useState<PersonDto | null>(null);
   const [familySheetPerson, setFamilySheetPerson] = useState<PersonDto | null>(null);
+  const [mergeSheetPerson, setMergeSheetPerson] = useState<PersonDto | null>(null);
   const [detailPersonId, setDetailPersonId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     variant: 'success' | 'warning' | 'danger';
@@ -859,6 +862,14 @@ export function PeoplePage() {
                           Editar
                         </Button>
                         <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setMergeSheetPerson(person)}
+                        >
+                          <GitMerge className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Mesclar</span>
+                        </Button>
+                        <Button
                           variant="ghost"
                           size="sm"
                           disabled={updatePersonMutation.isPending}
@@ -922,6 +933,16 @@ export function PeoplePage() {
             onClose={() => setDetailPersonId(null)}
             onEdit={(person) => openEditSheet(person)}
             onManageFamily={(person) => setFamilySheetPerson(person)}
+            onMerge={(person) => setMergeSheetPerson(person)}
+          />
+
+          <PersonMergeSheet
+            person={mergeSheetPerson}
+            onClose={() => setMergeSheetPerson(null)}
+            onMerged={(message) => {
+              setMergeSheetPerson(null);
+              setFeedback({ variant: 'success', message });
+            }}
           />
         </>
       )}
