@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildPrintablePlaquesHtml,
+  printAllCheckinPlaques,
   renderCheckinPlaqueToCanvas,
   type CheckinPlaqueItem,
 } from './checkin-plaque-exporter';
@@ -84,5 +85,57 @@ describe('checkin-plaque-exporter', () => {
     expect(html).toContain('comuniva.app/checkin/bercario');
     expect(html.match(/<svg /g)?.length).toBe(2);
     expect(html).toContain('@media print');
+  });
+
+  it('prints all plaques via a hidden iframe without relying on window.open popups and cleans up on afterprint', () => {
+    const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
+    const focusMock = vi.fn();
+    const printMock = vi.fn();
+    const afterPrintHandlers: Array<() => void> = [];
+
+    const origCreateElement = document.createElement.bind(document);
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+    ) => {
+      const el = origCreateElement(tagName);
+      if (tagName.toLowerCase() === 'iframe') {
+        const fakeDoc = {
+          open: vi.fn(),
+          write: vi.fn(),
+          close: vi.fn(),
+        };
+        const fakeWin = {
+          document: fakeDoc,
+          focus: focusMock,
+          print: printMock,
+          addEventListener: vi.fn((event: string, cb: () => void) => {
+            if (event === 'afterprint') {
+              afterPrintHandlers.push(cb);
+            }
+          }),
+        };
+        Object.defineProperty(el, 'contentWindow', { value: fakeWin, configurable: true });
+        Object.defineProperty(el, 'contentDocument', { value: fakeDoc, configurable: true });
+      }
+      return el;
+    }) as typeof document.createElement);
+
+    const result = printAllCheckinPlaques('Igreja Missionária', SAMPLE_ITEMS);
+
+    expect(result).toBe(true);
+    expect(openSpy).not.toHaveBeenCalled();
+    expect(focusMock).toHaveBeenCalledTimes(1);
+    expect(printMock).toHaveBeenCalledTimes(1);
+
+    const iframe = document.querySelector('iframe[data-comuniva-print-frame="true"]');
+    expect(iframe).not.toBeNull();
+    expect(afterPrintHandlers).toHaveLength(1);
+
+    // Cleanup on afterprint
+    afterPrintHandlers.forEach((cb) => cb());
+    expect(document.querySelector('iframe[data-comuniva-print-frame="true"]')).toBeNull();
+
+    createElementSpy.mockRestore();
+    openSpy.mockRestore();
   });
 });

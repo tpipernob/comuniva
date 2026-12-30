@@ -446,6 +446,10 @@ export function buildPrintablePlaquesHtml(
       word-break: break-all;
     }
     @media print {
+      * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
       body { background: #ffffff; padding: 8mm; }
     }
   </style>
@@ -462,18 +466,63 @@ export function printAllCheckinPlaques(
   churchName: string,
   items: ReadonlyArray<CheckinPlaqueItem>,
 ): boolean {
-  if (typeof window === 'undefined' || items.length === 0) {
+  if (typeof window === 'undefined' || typeof document === 'undefined' || items.length === 0) {
     return false;
   }
-  const printWindow = window.open('', '_blank', 'noopener,noreferrer');
-  if (!printWindow) {
-    return false;
-  }
+
   const html = buildPrintablePlaquesHtml(churchName, items);
-  printWindow.document.open();
-  printWindow.document.write(html);
-  printWindow.document.close();
-  printWindow.focus();
-  printWindow.print();
-  return true;
+
+  // Clean up any leftover print iframe from a previous attempt
+  document
+    .querySelectorAll('iframe[data-comuniva-print-frame="true"]')
+    .forEach((node) => node.remove());
+
+  const iframe = document.createElement('iframe');
+  iframe.setAttribute('data-comuniva-print-frame', 'true');
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.style.position = 'fixed';
+  iframe.style.right = '0';
+  iframe.style.bottom = '0';
+  iframe.style.width = '0';
+  iframe.style.height = '0';
+  iframe.style.border = '0';
+  iframe.style.visibility = 'hidden';
+
+  document.body.appendChild(iframe);
+
+  const frameWindow = iframe.contentWindow;
+  const frameDoc = iframe.contentDocument ?? frameWindow?.document;
+
+  if (!frameWindow || !frameDoc) {
+    iframe.remove();
+    return false;
+  }
+
+  let cleaned = false;
+  const fallbackTimer = window.setTimeout(() => {
+    cleanup();
+  }, 60_000);
+
+  function cleanup() {
+    if (cleaned) {
+      return;
+    }
+    cleaned = true;
+    window.clearTimeout(fallbackTimer);
+    iframe.remove();
+  }
+
+  frameWindow.addEventListener?.('afterprint', cleanup, { once: true });
+
+  try {
+    frameDoc.open();
+    frameDoc.write(html);
+    frameDoc.close();
+    frameWindow.focus();
+    frameWindow.print();
+    return true;
+  } catch {
+    cleanup();
+    return false;
+  }
 }

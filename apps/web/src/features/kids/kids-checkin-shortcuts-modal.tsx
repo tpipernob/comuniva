@@ -143,7 +143,7 @@ export function KidsCheckinShortcutsModal({
     const opened = printAllCheckinPlaques(churchName, items);
     if (!opened) {
       setErrorMessage(
-        'O navegador bloqueou a janela de impressão. Libere pop-ups para este site ou baixe as placas em PNG.',
+        'Não foi possível abrir a impressão neste navegador. Você pode baixar as placas individualmente em PNG.',
       );
     }
   }
