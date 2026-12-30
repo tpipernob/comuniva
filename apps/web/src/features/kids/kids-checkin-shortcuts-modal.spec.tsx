@@ -118,6 +118,26 @@ describe('KidsCheckinShortcutsModal', () => {
     expect(printSpy).toHaveBeenCalledWith('Igreja Missionária', expect.any(Array));
     expect(printSpy.mock.calls[0]?.[1]).toHaveLength(3);
 
+    // Send all links in one WhatsApp message
+    const shareAllLink = within(dialog).getByRole('link', {
+      name: 'Enviar todos no WhatsApp',
+    });
+    const shareAllHref = shareAllLink.getAttribute('href') ?? '';
+    expect(shareAllHref).toMatch(/^https:\/\/wa\.me\/\?text=/);
+    const decodedAllMsg = decodeURIComponent(shareAllHref.replace('https://wa.me/?text=', ''));
+    expect(decodedAllMsg).toContain('Igreja Missionária');
+    expect(decodedAllMsg).toContain('/checkin');
+    expect(decodedAllMsg).toContain('Berçário');
+    expect(decodedAllMsg).toContain('/checkin/bercario');
+    expect(decodedAllMsg).toContain('Juniores');
+    expect(decodedAllMsg).toContain('/checkin/juniores');
+    expect(decodedAllMsg).not.toContain('Sala Desativada');
+
+    // Copy all links in one message
+    await user.click(within(dialog).getByRole('button', { name: 'Copiar todos os links' }));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('/checkin/bercario'));
+    expect(writeText).toHaveBeenLastCalledWith(expect.stringContaining('/checkin/juniores'));
+
     printSpy.mockRestore();
     downloadSpy.mockRestore();
   });

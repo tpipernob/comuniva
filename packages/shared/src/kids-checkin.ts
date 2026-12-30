@@ -455,6 +455,37 @@ export function formatKidsCheckinShortcutWhatsAppMessage(input: {
   ].join('\n');
 }
 
+export function formatAllKidsCheckinShortcutsWhatsAppMessage(input: {
+  churchName: string;
+  generalUrl: string;
+  rooms: ReadonlyArray<{
+    name: string;
+    ageRange?: string | null;
+    url: string;
+  }>;
+}): string {
+  const church = input.churchName.trim();
+  const lines: string[] = [
+    `*${church} — Atalhos de Check-in do Ministério Infantil*`,
+    '',
+    '*Recepção Geral (todas as salas):*',
+    input.generalUrl.trim(),
+  ];
+
+  if (input.rooms.length > 0) {
+    lines.push('', '*Salas:*');
+    for (const room of input.rooms) {
+      const name = room.name.trim();
+      const age = room.ageRange?.trim();
+      const label = age ? `*${name}* (${age})` : `*${name}*`;
+      lines.push(`• ${label}: ${room.url.trim()}`);
+    }
+  }
+
+  lines.push('', 'Salve esta mensagem ou abra o link da sua sala ao chegar no culto!');
+  return lines.join('\n');
+}
+
 // --- Timezone & automatic session schedule helpers ---
 
 const WEEKDAY_SHORT_TO_INDEX: Record<string, number> = {

@@ -2,6 +2,7 @@ import {
   KidsRoomCheckinMode,
   buildKidsCheckinShortcutPath,
   buildWhatsAppTextShareUrl,
+  formatAllKidsCheckinShortcutsWhatsAppMessage,
   formatKidsCheckinShortcutWhatsAppMessage,
   type KidsRoomDto,
 } from '@comuniva/shared';
@@ -101,27 +102,54 @@ export function KidsCheckinShortcutsModal({
     ];
   }, [origin, rooms]);
 
+  const allLinksMessage = useMemo(() => {
+    const generalItem = items[0];
+    const roomItems = items.slice(1);
+    return formatAllKidsCheckinShortcutsWhatsAppMessage({
+      churchName,
+      generalUrl: generalItem?.displayUrl ?? `${origin}${buildKidsCheckinShortcutPath()}`,
+      rooms: roomItems.map((item) => ({
+        name: item.title,
+        ageRange: item.subtitle,
+        url: item.displayUrl,
+      })),
+    });
+  }, [churchName, items, origin]);
+
+  const allLinksWhatsAppHref = useMemo(
+    () => buildWhatsAppTextShareUrl(allLinksMessage),
+    [allLinksMessage],
+  );
+
   if (!isOpen) {
     return null;
   }
 
-  async function handleCopyLink(item: CheckinPlaqueItem) {
+  async function copyTextWithFeedback(key: string, text: string) {
     setErrorMessage(null);
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(item.displayUrl);
+        await navigator.clipboard.writeText(text);
       } else {
         throw new Error('Clipboard indisponível');
       }
-      setCopiedKey(item.key);
+      setCopiedKey(key);
       window.setTimeout(() => {
-        setCopiedKey((current) => (current === item.key ? null : current));
+        setCopiedKey((current) => (current === key ? null : current));
       }, 2000);
     } catch {
       setErrorMessage(
         'Não foi possível copiar automaticamente. Selecione e copie o link exibido no cartão.',
       );
     }
+  }
+
+  async function handleCopyLink(item: CheckinPlaqueItem) {
+    await copyTextWithFeedback(item.key, item.displayUrl);
+  }
+
+  async function handleCopyAllLinks() {
+    await copyTextWithFeedback('all-links', allLinksMessage);
   }
 
   async function handleDownloadPlaque(item: CheckinPlaqueItem) {
@@ -190,15 +218,46 @@ export function KidsCheckinShortcutsModal({
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-5 py-4">
           {errorMessage ? <Alert variant="warning">{errorMessage}</Alert> : null}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-surface-muted/50 px-3.5 py-2.5">
+          <div className="flex flex-col gap-2.5 rounded-lg border border-border bg-surface-muted/50 px-3.5 py-3">
             <p className="text-xs text-muted">
-              Imprima todas as placas de uma vez em folha A4 ou baixe individualmente em alta
-              resolução (PNG).
+              Envie todos os links juntos no grupo do WhatsApp da equipe ou imprima todas as placas
+              em folha A4.
             </p>
-            <Button type="button" size="sm" variant="primary" onClick={handlePrintAll}>
-              <Printer className="h-4 w-4" aria-hidden="true" />
-              <span>Imprimir todas as placas</span>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <a
+                href={allLinksWhatsAppHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={cn(buttonVariants({ variant: 'primary', size: 'sm' }))}
+              >
+                <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                <span>Enviar todos no WhatsApp</span>
+              </a>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void handleCopyAllLinks();
+                }}
+              >
+                {copiedKey === 'all-links' ? (
+                  <>
+                    <Check className="h-3.5 w-3.5 text-success" aria-hidden="true" />
+                    <span>Links copiados!</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Copiar todos os links</span>
+                  </>
+                )}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={handlePrintAll}>
+                <Printer className="h-4 w-4" aria-hidden="true" />
+                <span>Imprimir todas as placas</span>
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3">

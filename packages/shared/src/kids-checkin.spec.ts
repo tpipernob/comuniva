@@ -32,6 +32,7 @@ import {
   computeNextScheduledKidsSession,
   evaluateKidsRoomAgeMatch,
   extractChildFirstName,
+  formatAllKidsCheckinShortcutsWhatsAppMessage,
   formatCheckinReceiptForWhatsApp,
   formatKidsAlertDisplayMessage,
   formatKidsCheckinShortcutWhatsAppMessage,
@@ -1035,5 +1036,29 @@ describe('kids-checkin arrival shortcut helpers', () => {
     expect(roomMsg).toContain('https://comuniva.app/checkin/juniores');
 
     expect(buildWhatsAppTextShareUrl('Olá equipe!')).toBe('https://wa.me/?text=Ol%C3%A1%20equipe!');
+
+    const allMsg = formatAllKidsCheckinShortcutsWhatsAppMessage({
+      churchName: 'Igreja Missionária',
+      generalUrl: 'https://comuniva.app/checkin',
+      rooms: [
+        { name: 'Berçário', ageRange: '0–2 anos', url: 'https://comuniva.app/checkin/bercario' },
+        { name: 'Juniores', ageRange: '9–11 anos', url: 'https://comuniva.app/checkin/juniores' },
+      ],
+    });
+    expect(allMsg).toContain('Igreja Missionária');
+    expect(allMsg).toContain('https://comuniva.app/checkin');
+    expect(allMsg).toContain('Berçário');
+    expect(allMsg).toContain('0–2 anos');
+    expect(allMsg).toContain('https://comuniva.app/checkin/bercario');
+    expect(allMsg).toContain('Juniores');
+    expect(allMsg).toContain('https://comuniva.app/checkin/juniores');
+
+    const onlyGeneralMsg = formatAllKidsCheckinShortcutsWhatsAppMessage({
+      churchName: 'Igreja Missionária',
+      generalUrl: 'https://comuniva.app/checkin',
+      rooms: [],
+    });
+    expect(onlyGeneralMsg).toContain('https://comuniva.app/checkin');
+    expect(onlyGeneralMsg).not.toContain('*Salas:*');
   });
 });
