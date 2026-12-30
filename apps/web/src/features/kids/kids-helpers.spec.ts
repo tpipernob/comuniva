@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildGuardianCallUrl, buildGuardianWhatsAppUrl } from './kids-helpers';
+import {
+  buildGuardianCallUrl,
+  buildGuardianWhatsAppUrl,
+  formatChildAgeLabel,
+} from './kids-helpers';
 
 describe('buildGuardianCallUrl', () => {
   it('builds tel: URLs for 10/11-digit Brazilian phones (raw and formatted)', () => {
@@ -48,5 +52,13 @@ describe('buildGuardianWhatsAppUrl', () => {
     expect(buildGuardianWhatsAppUrl('12345')).toBeNull();
     expect(buildGuardianWhatsAppUrl(null)).toBeNull();
     expect(buildGuardianWhatsAppUrl(undefined)).toBeNull();
+  });
+});
+
+describe('formatChildAgeLabel', () => {
+  it('formats infant, singular, and plural ages in Portuguese', () => {
+    expect(formatChildAgeLabel(0)).toBe('< 1 ano');
+    expect(formatChildAgeLabel(1)).toBe('1 ano');
+    expect(formatChildAgeLabel(4)).toBe('4 anos');
   });
 });

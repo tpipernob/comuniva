@@ -1,5 +1,5 @@
 import { KidsAlertReason, type KidsCheckinDto } from '@comuniva/shared';
-import { X } from 'lucide-react';
+import { Monitor, X } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -65,8 +65,8 @@ function InnerTriggerAlert({
       </div>
 
       <Alert variant="neutral">
-        Por privacidade, o motivo interno e o sobrenome da criança nunca aparecem no telão da
-        igreja.
+        Envia um aviso de chamada para o telão da igreja e a Central de Avisos. Por privacidade, o
+        motivo interno e o sobrenome da criança nunca aparecem no telão.
       </Alert>
 
       <div className="flex flex-col gap-1.5">
@@ -137,9 +137,12 @@ export function TriggerAlertSheet({ isOpen, checkin, onClose, onSaved }: Trigger
         className="flex max-h-[92dvh] w-full max-w-lg flex-col rounded-t-xl border border-border bg-surface shadow-lg sm:rounded-xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-          <h2 id="trigger-alert-title" className="text-base font-semibold text-ink">
-            Chamar pais
-          </h2>
+          <div className="flex items-center gap-2">
+            <Monitor className="h-4 w-4 text-primary" aria-hidden="true" />
+            <h2 id="trigger-alert-title" className="text-base font-semibold text-ink">
+              Chamar pais no telão da igreja
+            </h2>
+          </div>
           <Button
             type="button"
             variant="ghost"

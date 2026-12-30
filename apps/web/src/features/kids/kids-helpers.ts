@@ -147,3 +147,13 @@ export function buildGuardianWhatsAppUrl(phone: string | null | undefined): stri
   }
   return `https://wa.me/${digits}`;
 }
+
+export function formatChildAgeLabel(ageYears: number): string {
+  if (ageYears <= 0) {
+    return '< 1 ano';
+  }
+  if (ageYears === 1) {
+    return '1 ano';
+  }
+  return `${ageYears} anos`;
+}

@@ -277,8 +277,11 @@ describe('KidsPage (/kids)', () => {
     expect(screen.getByText(/Alergia: Amendoim/)).toBeInTheDocument();
 
     // Trigger alert
-    await user.click(screen.getByRole('button', { name: 'Chamar pais' }));
+    await user.click(screen.getByRole('button', { name: 'Chamar pais no telão' }));
     const alertDialog = await screen.findByRole('dialog');
+    expect(
+      within(alertDialog).getByRole('heading', { name: 'Chamar pais no telão da igreja' }),
+    ).toBeInTheDocument();
     await user.click(within(alertDialog).getByRole('button', { name: 'Chamar pais no telão' }));
     expect(await screen.findByText(/Aviso enviado para o telão/)).toBeInTheDocument();
 
@@ -495,7 +498,7 @@ describe('KidsPage (/kids)', () => {
     expect(screen.getAllByText('#04').length).toBeGreaterThan(0);
     expect(screen.getByText('A equipe do Infantil está chamando você!')).toBeInTheDocument();
     expect(screen.getByText(/Alergia: Amendoim/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Chamar pais' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Chamar pais/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Registrar retirada' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Central de Avisos' })).not.toBeInTheDocument();
   });
@@ -1820,5 +1823,112 @@ describe('KidsPage (/kids)', () => {
     expect(screen.getByText('Ana')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Ligar para Ana Silva' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'WhatsApp de Ana Silva' })).not.toBeInTheDocument();
+  });
+
+  it('surfaces active alert, notes, nickname, age pluralization, Sem retirada badge, empty guardians state, and clearer secondary labels', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const checkinWithAlertAndNotes: KidsCheckinDto = {
+      ...CHECKIN,
+      id: '550e8400-e29b-41d4-a716-446655440071',
+      childFullName: 'Pedro Henrique Silva',
+      childDisplayName: 'Pedrinho',
+      childAgeYears: 1,
+      checkinNotes: 'Mamadeira na mochila azul',
+      internalNotes: 'Prefere sentar perto da porta',
+      guardians: [
+        {
+          linkId: '550e8400-e29b-41d4-a716-446655440095',
+          guardianPersonId: PARENT_ID,
+          fullName: 'Carlos Silva',
+          displayName: 'Carlos',
+          phone: '11999990000',
+          relationship: GuardianRelationship.PARENT,
+          isPrimary: true,
+          canPickup: false,
+        },
+      ],
+      activeAlert: {
+        id: '550e8400-e29b-41d4-a716-446655440061',
+        churchId: CHURCH_ID,
+        sessionId: SESSION_ID,
+        checkinId: '550e8400-e29b-41d4-a716-446655440071',
+        roomId: ROOM_ID,
+        roomName: 'Jardim',
+        pickupCode: '01',
+        reason: KidsAlertReason.CRYING,
+        internalNote: null,
+        displayMessage: 'Ministério Infantil (Jardim) — Código #01, favor comparecer',
+        displayModeSnapshot: KidsAlertDisplayMode.CODE_ONLY,
+        durationSeconds: 20,
+        status: KidsAlertStatus.DISPLAYED,
+        triggeredAt: '2026-12-20T12:40:00.000Z',
+        displayedAt: '2026-12-20T12:40:10.000Z',
+        displayedBySource: 'manual',
+        resolvedAt: null,
+      },
+    };
+
+    const checkinWithoutGuardians: KidsCheckinDto = {
+      ...CHECKIN,
+      id: '550e8400-e29b-41d4-a716-446655440072',
+      childPersonId: '550e8400-e29b-41d4-a716-446655440025',
+      childFullName: 'Bebê Lucas',
+      childDisplayName: null,
+      childAgeYears: 0,
+      pickupNumber: 2,
+      pickupCode: '02',
+      care: { allergies: null, medicalNotes: null, specialNeeds: null },
+      guardians: [],
+      activeAlert: null,
+    };
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: true,
+            canOperateKids: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true') {
+          return { data: [SESSION] } as never;
+        }
+        if (path === '/kids/rooms') return { data: [ROOM] } as never;
+        if (path === `/kids/sessions/${SESSION_ID}`) {
+          return {
+            ...DETAIL,
+            checkins: [checkinWithAlertAndNotes, checkinWithoutGuardians],
+          } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Chamado(a) de Pedrinho')).toBeInTheDocument();
+    expect(screen.queryByText(/Entrada às/)).not.toBeInTheDocument();
+    expect(screen.getByText('1 ano')).toBeInTheDocument();
+    expect(screen.getByText('< 1 ano')).toBeInTheDocument();
+    expect(screen.getByText(/Chamando pais no telão/)).toBeInTheDocument();
+    expect(screen.getByText(/Choro \/ Saudade/)).toBeInTheDocument();
+    expect(screen.getByText('Exibido')).toBeInTheDocument();
+    expect(screen.getByText('Mamadeira na mochila azul')).toBeInTheDocument();
+    expect(screen.getByText('Prefere sentar perto da porta')).toBeInTheDocument();
+    expect(screen.getByText('Sem retirada')).toBeInTheDocument();
+    expect(screen.getByText('Nenhum responsável vinculado a esta criança.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vincular agora' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Alergias e cuidados' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Vincular responsável' })).not.toBeInTheDocument();
   });
 });

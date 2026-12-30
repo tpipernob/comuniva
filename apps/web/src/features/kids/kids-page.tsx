@@ -4,27 +4,13 @@ import {
   KidsRoomCheckinMode,
   KidsSessionCloseReason,
   KidsSessionStatus,
-  PersonAffiliation,
-  evaluateKidsRoomAgeMatch,
   resolveKidsCheckinShortcutRoom,
   type KidsCheckinDto,
   type KidsServiceScheduleDto,
   type KidsSessionSummaryDto,
   type NextScheduledKidsSessionDto,
 } from '@comuniva/shared';
-import {
-  AlertTriangle,
-  Bell,
-  CalendarClock,
-  Clock,
-  MessageCircle,
-  Pencil,
-  Phone,
-  Plus,
-  QrCode,
-  UserPlus,
-  XCircle,
-} from 'lucide-react';
+import { Bell, CalendarClock, Clock, Plus, QrCode } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -36,15 +22,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
 import { formatRelationshipLabel, getTodayIsoLocal } from '@/features/people/people-helpers';
-import { ChildCareSheet } from './child-care-sheet';
 import { CheckoutSheet } from './checkout-sheet';
 import { EditVisitorCheckinSheet } from './edit-visitor-checkin-sheet';
 import {
   KIDS_SESSION_CLOSE_REASON_LABELS,
   KIDS_SESSION_STATUS_LABELS,
   KIDS_WEEKDAY_LABELS,
-  buildGuardianCallUrl,
-  buildGuardianWhatsAppUrl,
   formatKidsDate,
   formatKidsTime,
   getKidsErrorMessage,
@@ -69,17 +52,16 @@ import {
   useRejectKidsDependentLinkRequestMutation,
   useUpdateKidsScheduleMutation,
 } from './kids-hooks';
+import { KidsCheckinCard } from './kids-checkin-card';
 import { KidsSubNav } from './kids-subnav';
 import { KidsScheduleSheet } from './kids-schedule-sheet';
 import type { KidsArrivalLocationState } from './kids-checkin-shortcut-page';
-import { LinkChildGuardianSheet } from './link-child-guardian-sheet';
 import { ParentKidsView } from './parent-kids-view';
 import {
   PickupReceiptContent,
   QuickCheckinSheet,
   type QuickCheckinMode,
 } from './quick-checkin-sheet';
-import { RoomAgeMismatchNotice } from './room-age-mismatch-notice';
 import { TriggerAlertSheet } from './trigger-alert-sheet';
 
 const KidsCheckinShortcutsModal = lazy(() =>
@@ -149,9 +131,7 @@ export function KidsPage() {
   const [movedCodeReceipt, setMovedCodeReceipt] = useState<KidsCheckinDto | null>(null);
   const [checkoutTarget, setCheckoutTarget] = useState<KidsCheckinDto | null>(null);
   const [alertTarget, setAlertTarget] = useState<KidsCheckinDto | null>(null);
-  const [careTarget, setCareTarget] = useState<KidsCheckinDto | null>(null);
   const [editVisitorTarget, setEditVisitorTarget] = useState<KidsCheckinDto | null>(null);
-  const [linkGuardianTarget, setLinkGuardianTarget] = useState<KidsCheckinDto | null>(null);
   const [cancelTarget, setCancelTarget] = useState<KidsCheckinDto | null>(null);
   const [pendingRoomMove, setPendingRoomMove] = useState<{
     checkinId: string;
@@ -1055,269 +1035,38 @@ export function KidsPage() {
                     </Card>
                   ) : (
                     <div className="flex flex-col gap-3">
-                      {filteredCheckins.map((checkin) => {
-                        const hasCare = Boolean(
-                          checkin.care.allergies ||
-                          checkin.care.medicalNotes ||
-                          checkin.care.specialNeeds,
-                        );
-                        const currentRoomEval = evaluateKidsRoomAgeMatch({
-                          rooms,
-                          selectedRoomId: checkin.roomId,
-                          ageYears: checkin.childAgeYears,
-                          defaultRoomId: checkin.defaultRoomId,
-                        });
-                        const pendingMoveTargetId =
-                          pendingRoomMove?.checkinId === checkin.id
-                            ? pendingRoomMove.targetRoomId
-                            : null;
-                        const pendingMoveEval = pendingMoveTargetId
-                          ? evaluateKidsRoomAgeMatch({
-                              rooms: activeRooms,
-                              selectedRoomId: pendingMoveTargetId,
-                              ageYears: checkin.childAgeYears,
-                              defaultRoomId: checkin.defaultRoomId,
-                            })
-                          : null;
-                        const suggestedMoveRoom =
-                          pendingMoveEval?.ageSuggestedRoom &&
-                          pendingMoveEval.ageSuggestedRoom.id !== checkin.roomId
-                            ? pendingMoveEval.ageSuggestedRoom
-                            : null;
-                        return (
-                          <Card key={checkin.id} className={hasCare ? 'border-warning-border' : ''}>
-                            <CardContent className="flex flex-col gap-3 pt-4">
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0 space-y-1">
-                                  <div className="flex flex-wrap items-center gap-2">
-                                    {checkin.pickupCode ? (
-                                      <span className="inline-flex h-8 items-center rounded-md bg-primary px-2.5 text-sm font-bold text-primary-fg">
-                                        #{checkin.pickupCode}
-                                      </span>
-                                    ) : null}
-                                    <h3 className="text-base font-semibold text-ink">
-                                      {checkin.childFullName}
-                                    </h3>
-                                    <Badge variant="outline">{checkin.roomName}</Badge>
-                                    {currentRoomEval.isOutsideRoomRange ? (
-                                      <Badge
-                                        variant="warning"
-                                        title={
-                                          currentRoomEval.selectedRoom
-                                            ? `${checkin.childAgeYears} anos em ${currentRoomEval.selectedRoom.name} (${currentRoomEval.selectedRoom.minAgeYears}–${currentRoomEval.selectedRoom.maxAgeYears} anos)`
-                                            : undefined
-                                        }
-                                      >
-                                        Fora da faixa
-                                      </Badge>
-                                    ) : null}
-                                    {checkin.childAffiliation === PersonAffiliation.VISITOR ? (
-                                      <Badge variant="warning">Visitante</Badge>
-                                    ) : null}
-                                    {checkin.childAgeYears !== null ? (
-                                      <Badge variant="secondary">
-                                        {checkin.childAgeYears} anos
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-
-                                  {hasCare ? (
-                                    <div className="flex flex-wrap items-center gap-1.5 rounded bg-warning-bg px-2.5 py-1.5 text-xs text-warning">
-                                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                                      <span>
-                                        {checkin.care.allergies
-                                          ? `Alergia: ${checkin.care.allergies}. `
-                                          : ''}
-                                        {checkin.care.medicalNotes
-                                          ? `Médico: ${checkin.care.medicalNotes}. `
-                                          : ''}
-                                        {checkin.care.specialNeeds ?? ''}
-                                      </span>
-                                    </div>
-                                  ) : null}
-
-                                  {checkin.guardians.length > 0 ? (
-                                    <div className="flex flex-col gap-1.5 pt-0.5">
-                                      {checkin.guardians.map((g) => {
-                                        const guardianLabel = g.displayName || g.fullName;
-                                        const callUrl = buildGuardianCallUrl(g.phone);
-                                        const whatsappUrl = buildGuardianWhatsAppUrl(g.phone);
-                                        return (
-                                          <div
-                                            key={g.linkId}
-                                            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted"
-                                          >
-                                            <span className="font-medium text-ink">
-                                              {guardianLabel}
-                                            </span>
-                                            {g.phone ? (
-                                              <span className="tabular-nums text-muted">
-                                                {g.phone}
-                                              </span>
-                                            ) : null}
-                                            {callUrl || whatsappUrl ? (
-                                              <div className="inline-flex flex-wrap items-center gap-1.5">
-                                                {callUrl ? (
-                                                  <a
-                                                    href={callUrl}
-                                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                                                    aria-label={`Ligar para ${g.fullName}`}
-                                                  >
-                                                    <Phone
-                                                      className="h-3.5 w-3.5 text-primary"
-                                                      aria-hidden="true"
-                                                    />
-                                                    <span>Ligar</span>
-                                                  </a>
-                                                ) : null}
-                                                {whatsappUrl ? (
-                                                  <a
-                                                    href={whatsappUrl}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-success-border bg-success-bg px-2.5 py-1 text-xs font-medium text-success transition-colors hover:bg-success-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
-                                                    aria-label={`WhatsApp de ${g.fullName}`}
-                                                  >
-                                                    <MessageCircle
-                                                      className="h-3.5 w-3.5"
-                                                      aria-hidden="true"
-                                                    />
-                                                    <span>WhatsApp</span>
-                                                  </a>
-                                                ) : null}
-                                              </div>
-                                            ) : null}
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  ) : null}
-                                </div>
-
-                                <select
-                                  aria-label={`Trocar sala de ${checkin.childFullName}`}
-                                  value={pendingMoveTargetId ?? checkin.roomId}
-                                  onChange={(e) => {
-                                    const nextRoomId = e.target.value;
-                                    if (nextRoomId === checkin.roomId) {
-                                      setPendingRoomMove(null);
-                                      return;
-                                    }
-                                    const moveEval = evaluateKidsRoomAgeMatch({
-                                      rooms: activeRooms,
-                                      selectedRoomId: nextRoomId,
-                                      ageYears: checkin.childAgeYears,
-                                      defaultRoomId: checkin.defaultRoomId,
-                                    });
-                                    if (moveEval.requiresConfirmation) {
-                                      setPendingRoomMove({
-                                        checkinId: checkin.id,
-                                        targetRoomId: nextRoomId,
-                                      });
-                                      return;
-                                    }
-                                    setPendingRoomMove(null);
-                                    void handleMoveRoom(checkin.id, nextRoomId);
-                                  }}
-                                  className="h-10 rounded-md border border-border bg-surface px-2.5 text-base text-ink md:h-8 md:px-2 md:text-xs"
-                                >
-                                  {activeRooms.map((r) => (
-                                    <option key={r.id} value={r.id}>
-                                      {r.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              {pendingMoveEval?.selectedRoom && checkin.childAgeYears !== null ? (
-                                <RoomAgeMismatchNotice
-                                  childName={checkin.childDisplayName || checkin.childFullName}
-                                  ageYears={checkin.childAgeYears}
-                                  selectedRoom={pendingMoveEval.selectedRoom}
-                                  suggestedRoom={suggestedMoveRoom}
-                                  confirmLabel={`Mover para ${pendingMoveEval.selectedRoom.name} mesmo assim`}
-                                  isPending={changeRoomMutation.isPending}
-                                  onUseSuggestedRoom={
-                                    suggestedMoveRoom
-                                      ? () => {
-                                          setPendingRoomMove(null);
-                                          void handleMoveRoom(checkin.id, suggestedMoveRoom.id);
-                                        }
-                                      : undefined
-                                  }
-                                  onConfirmOverride={() => {
-                                    const targetId = pendingMoveEval.selectedRoom!.id;
-                                    setPendingRoomMove(null);
-                                    void handleMoveRoom(checkin.id, targetId);
-                                  }}
-                                  onCancel={() => setPendingRoomMove(null)}
-                                />
-                              ) : null}
-
-                              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setAlertTarget(checkin)}
-                                >
-                                  <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Chamar pais</span>
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => setCareTarget(checkin)}
-                                >
-                                  Cuidados
-                                </Button>
-                                {canManage ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setLinkGuardianTarget(checkin)}
-                                  >
-                                    <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Responsáveis</span>
-                                  </Button>
-                                ) : null}
-                                {checkin.childAffiliation === PersonAffiliation.VISITOR ? (
-                                  <Button
-                                    size="sm"
-                                    variant="outline"
-                                    onClick={() => setEditVisitorTarget(checkin)}
-                                  >
-                                    <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                    <span>Editar visitante</span>
-                                  </Button>
-                                ) : null}
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => setCancelTarget(checkin)}
-                                >
-                                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                                  <span>Cancelar check-in</span>
-                                </Button>
-                                {checkin.checkinMode === KidsRoomCheckinMode.ATTENDANCE ? (
-                                  <Button
-                                    size="sm"
-                                    disabled={checkoutMutation.isPending}
-                                    onClick={() => {
-                                      void handleQuickExit(checkin);
-                                    }}
-                                  >
-                                    Registrar saída
-                                  </Button>
-                                ) : (
-                                  <Button size="sm" onClick={() => setCheckoutTarget(checkin)}>
-                                    Registrar retirada
-                                  </Button>
-                                )}
-                              </div>
-                            </CardContent>
-                          </Card>
-                        );
-                      })}
+                      {filteredCheckins.map((checkin) => (
+                        <KidsCheckinCard
+                          key={checkin.id}
+                          checkin={checkin}
+                          rooms={rooms}
+                          activeRooms={activeRooms}
+                          pendingMoveTargetId={
+                            pendingRoomMove?.checkinId === checkin.id
+                              ? pendingRoomMove.targetRoomId
+                              : null
+                          }
+                          isMovingRoom={changeRoomMutation.isPending}
+                          isCheckoutPending={checkoutMutation.isPending}
+                          onPendingMoveChange={(targetRoomId) => {
+                            if (targetRoomId === null) {
+                              setPendingRoomMove(null);
+                              return;
+                            }
+                            setPendingRoomMove({ checkinId: checkin.id, targetRoomId });
+                          }}
+                          onMoveRoom={(checkinId, targetRoomId) => {
+                            void handleMoveRoom(checkinId, targetRoomId);
+                          }}
+                          onTriggerAlert={setAlertTarget}
+                          onEditVisitor={setEditVisitorTarget}
+                          onCancelCheckin={setCancelTarget}
+                          onCheckout={setCheckoutTarget}
+                          onQuickExit={(target) => {
+                            void handleQuickExit(target);
+                          }}
+                        />
+                      ))}
                     </div>
                   )}
                 </>
@@ -1577,24 +1326,6 @@ export function KidsPage() {
         }}
       />
 
-      <ChildCareSheet
-        isOpen={careTarget !== null}
-        mode="team"
-        childPersonId={careTarget?.childPersonId ?? null}
-        childName={careTarget?.childFullName ?? ''}
-        initialAllergies={careTarget?.care.allergies}
-        initialMedicalNotes={careTarget?.care.medicalNotes}
-        initialSpecialNeeds={careTarget?.care.specialNeeds}
-        initialDefaultRoomId={careTarget?.defaultRoomId}
-        initialInternalNotes={careTarget?.internalNotes}
-        rooms={rooms}
-        onClose={() => setCareTarget(null)}
-        onSaved={(message) => {
-          setCareTarget(null);
-          setFeedback({ variant: 'success', message });
-        }}
-      />
-
       <KidsScheduleSheet
         isOpen={scheduleSheetOpen}
         schedule={editingSchedule}
@@ -1612,15 +1343,6 @@ export function KidsPage() {
         onClose={() => setEditVisitorTarget(null)}
         onSaved={(message) => {
           setEditVisitorTarget(null);
-          setFeedback({ variant: 'success', message });
-        }}
-      />
-
-      <LinkChildGuardianSheet
-        target={linkGuardianTarget}
-        onClose={() => setLinkGuardianTarget(null)}
-        onLinked={(message) => {
-          setLinkGuardianTarget(null);
           setFeedback({ variant: 'success', message });
         }}
       />
