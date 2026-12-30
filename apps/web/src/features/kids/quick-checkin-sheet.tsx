@@ -12,7 +12,17 @@ import {
   type KidsChildSearchItemDto,
   type KidsRoomDto,
 } from '@comuniva/shared';
-import { AlertTriangle, Check, Copy, ExternalLink, Search, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  ClipboardCheck,
+  Copy,
+  ExternalLink,
+  Search,
+  UserPlus,
+  Users,
+  X,
+} from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -502,46 +512,61 @@ function InnerQuickCheckin({
   return (
     <div className="flex flex-col gap-4">
       <div
-        className={`grid gap-2 rounded-md border border-border bg-surface-muted/40 p-1 ${
-          attendanceRooms.length > 0 ? 'grid-cols-3' : 'grid-cols-2'
-        }`}
+        role="group"
+        aria-label="Tipo de check-in"
+        className={`grid gap-2 ${attendanceRooms.length > 0 ? 'grid-cols-3' : 'grid-cols-2'}`}
       >
         {attendanceRooms.length > 0 ? (
-          <Button
+          <button
             type="button"
-            size="sm"
-            variant={mode === 'batch' ? 'primary' : 'ghost'}
+            aria-pressed={mode === 'batch'}
             onClick={() => {
               setMode('batch');
               setErrorMessage(null);
               setPendingBatchMismatchChildren([]);
             }}
+            className={`flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] ${
+              mode === 'batch'
+                ? 'border-primary bg-primary text-primary-fg shadow-xs'
+                : 'border-border bg-surface text-ink hover:border-primary/40 hover:bg-surface-muted'
+            }`}
           >
-            Chamada (em lote)
-          </Button>
+            <ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="whitespace-normal">Chamada (em lote)</span>
+          </button>
         ) : null}
-        <Button
+        <button
           type="button"
-          size="sm"
-          variant={mode === 'registered' ? 'primary' : 'ghost'}
+          aria-pressed={mode === 'registered'}
           onClick={() => {
             setMode('registered');
             setErrorMessage(null);
           }}
+          className={`flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] ${
+            mode === 'registered'
+              ? 'border-primary bg-primary text-primary-fg shadow-xs'
+              : 'border-border bg-surface text-ink hover:border-primary/40 hover:bg-surface-muted'
+          }`}
         >
-          Cadastrados
-        </Button>
-        <Button
+          <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="whitespace-normal">Cadastrados</span>
+        </button>
+        <button
           type="button"
-          size="sm"
-          variant={mode === 'visitor' ? 'primary' : 'ghost'}
+          aria-pressed={mode === 'visitor'}
           onClick={() => {
             setMode('visitor');
             setErrorMessage(null);
           }}
+          className={`flex min-h-11 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border px-2 py-2 text-center text-xs font-semibold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 sm:flex-row sm:gap-1.5 sm:px-3 sm:text-[13px] ${
+            mode === 'visitor'
+              ? 'border-primary bg-primary text-primary-fg shadow-xs'
+              : 'border-border bg-surface text-ink hover:border-primary/40 hover:bg-surface-muted'
+          }`}
         >
-          Visitante expresso
-        </Button>
+          <UserPlus className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="whitespace-normal">Visitante expresso</span>
+        </button>
       </div>
 
       {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
