@@ -10,7 +10,6 @@ import {
   Calendar,
   ChevronRight,
   ListMusic,
-  Music,
   Shield,
   UserCircle,
   Users,
@@ -691,7 +690,7 @@ export function HomePage() {
                   to="/worship/team"
                   className="flex items-center gap-2.5 rounded-lg border border-border bg-surface p-3 text-sm font-semibold text-ink transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                 >
-                  <Music className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+                  <Users className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                   <span className="truncate">Equipe</span>
                 </Link>
               ) : null}

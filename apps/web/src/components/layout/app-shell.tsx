@@ -113,7 +113,7 @@ export function AppShell({ children }: AppShellProps) {
             items: [
               { to: '/worship/schedules', label: 'Escalas', icon: Calendar },
               { to: '/worship/repertoire', label: 'Repertório', icon: ListMusic },
-              { to: '/worship/team', label: 'Equipe', icon: Music },
+              { to: '/worship/team', label: 'Equipe', icon: Users },
             ],
           },
         ]

@@ -6,7 +6,7 @@ import {
   type WorshipTeamMemberListItemDto,
   type WorshipTeamMemberPublicDto,
 } from '@comuniva/shared';
-import { ArrowDown, ArrowUp, Music, Plus, Search, UserCircle } from 'lucide-react';
+import { ArrowDown, ArrowUp, Music, Plus, Search, UserCircle, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AppShell } from '@/components/layout/app-shell';
@@ -269,7 +269,7 @@ export function WorshipTeamPage() {
             <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <CardTitle className="flex items-center gap-2">
-                  <Music className="h-5 w-5 text-primary" aria-hidden="true" />
+                  <Users className="h-5 w-5 text-primary" aria-hidden="true" />
                   <span>Equipe de Louvor</span>
                 </CardTitle>
                 <CardDescription>
