@@ -17,8 +17,9 @@ import {
   Bell,
   CalendarClock,
   Clock,
-  ExternalLink,
+  MessageCircle,
   Pencil,
+  Phone,
   Plus,
   QrCode,
   UserPlus,
@@ -42,6 +43,8 @@ import {
   KIDS_SESSION_CLOSE_REASON_LABELS,
   KIDS_SESSION_STATUS_LABELS,
   KIDS_WEEKDAY_LABELS,
+  buildGuardianCallUrl,
+  buildGuardianWhatsAppUrl,
   formatKidsDate,
   formatKidsTime,
   getKidsErrorMessage,
@@ -1134,29 +1137,59 @@ export function KidsPage() {
                                   ) : null}
 
                                   {checkin.guardians.length > 0 ? (
-                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
-                                      {checkin.guardians.map((g) => (
-                                        <span
-                                          key={g.linkId}
-                                          className="inline-flex items-center gap-1"
-                                        >
-                                          <span>
-                                            {g.displayName || g.fullName}
-                                            {g.phone ? ` (${g.phone})` : ''}
-                                          </span>
-                                          {g.phone ? (
-                                            <a
-                                              href={`https://wa.me/${g.phone.replace(/\D/g, '').length <= 11 ? '55' : ''}${g.phone.replace(/\D/g, '')}`}
-                                              target="_blank"
-                                              rel="noopener noreferrer"
-                                              className="text-primary"
-                                              aria-label={`WhatsApp de ${g.fullName}`}
-                                            >
-                                              <ExternalLink className="h-3 w-3" />
-                                            </a>
-                                          ) : null}
-                                        </span>
-                                      ))}
+                                    <div className="flex flex-col gap-1.5 pt-0.5">
+                                      {checkin.guardians.map((g) => {
+                                        const guardianLabel = g.displayName || g.fullName;
+                                        const callUrl = buildGuardianCallUrl(g.phone);
+                                        const whatsappUrl = buildGuardianWhatsAppUrl(g.phone);
+                                        return (
+                                          <div
+                                            key={g.linkId}
+                                            className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-muted"
+                                          >
+                                            <span className="font-medium text-ink">
+                                              {guardianLabel}
+                                            </span>
+                                            {g.phone ? (
+                                              <span className="tabular-nums text-muted">
+                                                {g.phone}
+                                              </span>
+                                            ) : null}
+                                            {callUrl || whatsappUrl ? (
+                                              <div className="inline-flex flex-wrap items-center gap-1.5">
+                                                {callUrl ? (
+                                                  <a
+                                                    href={callUrl}
+                                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                                                    aria-label={`Ligar para ${g.fullName}`}
+                                                  >
+                                                    <Phone
+                                                      className="h-3.5 w-3.5 text-primary"
+                                                      aria-hidden="true"
+                                                    />
+                                                    <span>Ligar</span>
+                                                  </a>
+                                                ) : null}
+                                                {whatsappUrl ? (
+                                                  <a
+                                                    href={whatsappUrl}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex min-h-8 items-center gap-1 rounded-md border border-success-border bg-success-bg px-2.5 py-1 text-xs font-medium text-success transition-colors hover:bg-success-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1"
+                                                    aria-label={`WhatsApp de ${g.fullName}`}
+                                                  >
+                                                    <MessageCircle
+                                                      className="h-3.5 w-3.5"
+                                                      aria-hidden="true"
+                                                    />
+                                                    <span>WhatsApp</span>
+                                                  </a>
+                                                ) : null}
+                                              </div>
+                                            ) : null}
+                                          </div>
+                                        );
+                                      })}
                                     </div>
                                   ) : null}
                                 </div>

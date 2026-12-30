@@ -115,3 +115,35 @@ export function getKidsConflictDetails(error: unknown): Record<string, unknown> 
   }
   return null;
 }
+
+export function buildGuardianCallUrl(phone: string | null | undefined): string | null {
+  if (!phone) {
+    return null;
+  }
+  const trimmed = phone.trim();
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length < 8) {
+    return null;
+  }
+  if (trimmed.startsWith('+')) {
+    return `tel:+${digits}`;
+  }
+  if ((digits.length === 12 || digits.length === 13) && digits.startsWith('55')) {
+    return `tel:+${digits}`;
+  }
+  return `tel:${digits}`;
+}
+
+export function buildGuardianWhatsAppUrl(phone: string | null | undefined): string | null {
+  if (!phone) {
+    return null;
+  }
+  let digits = phone.replace(/\D/g, '');
+  if (digits.length < 10) {
+    return null;
+  }
+  if (digits.length === 10 || digits.length === 11) {
+    digits = `55${digits}`;
+  }
+  return `https://wa.me/${digits}`;
+}

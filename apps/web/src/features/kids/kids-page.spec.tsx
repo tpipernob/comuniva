@@ -1743,4 +1743,82 @@ describe('KidsPage (/kids)', () => {
       expect(screen.getByText('Recepção — Check-in Infantil')).toBeInTheDocument();
     });
   });
+
+  it('renders clear Ligar and WhatsApp links for guardian with phone and hides them when phone is missing', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession('admin@igreja.com'));
+    const sessionDto = createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+
+    const checkinWithTwoGuardians: KidsCheckinDto = {
+      ...CHECKIN,
+      guardians: [
+        {
+          linkId: '550e8400-e29b-41d4-a716-446655440090',
+          guardianPersonId: PARENT_ID,
+          fullName: 'Carlos Silva',
+          displayName: 'Carlos',
+          phone: '11999990000',
+          relationship: GuardianRelationship.PARENT,
+          isPrimary: true,
+          canPickup: true,
+        },
+        {
+          linkId: '550e8400-e29b-41d4-a716-446655440092',
+          guardianPersonId: '550e8400-e29b-41d4-a716-446655440024',
+          fullName: 'Ana Silva',
+          displayName: 'Ana',
+          phone: null,
+          relationship: GuardianRelationship.PARENT,
+          isPrimary: false,
+          canPickup: true,
+        },
+      ],
+    };
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (path: string) => {
+        if (path === '/auth/me') return sessionDto as never;
+        if (path === '/kids/me/access') {
+          return {
+            canManageKids: true,
+            canOperateKids: true,
+            canViewAlerts: true,
+            canEditAlertSettings: true,
+            role: null,
+          } as never;
+        }
+        if (path === '/kids/sessions' || path === '/kids/sessions?includeActiveDetail=true') {
+          return { data: [SESSION] } as never;
+        }
+        if (path === '/kids/rooms') return { data: [ROOM] } as never;
+        if (path === `/kids/sessions/${SESSION_ID}`) {
+          return { ...DETAIL, checkins: [checkinWithTwoGuardians] } as never;
+        }
+        throw new Error(`Unexpected GET ${path}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({ initialEntries: ['/kids'], authClient: fakeAuth.authClient, apiClient });
+
+    expect(await screen.findByText('Carlos')).toBeInTheDocument();
+    expect(screen.getByText('11999990000')).toBeInTheDocument();
+
+    const callLink = screen.getByRole('link', { name: 'Ligar para Carlos Silva' });
+    expect(callLink).toHaveAttribute('href', 'tel:11999990000');
+    expect(callLink).not.toHaveAttribute('target');
+    expect(callLink).toHaveTextContent('Ligar');
+
+    const whatsappLink = screen.getByRole('link', { name: 'WhatsApp de Carlos Silva' });
+    expect(whatsappLink).toHaveAttribute('href', 'https://wa.me/5511999990000');
+    expect(whatsappLink).toHaveAttribute('target', '_blank');
+    expect(whatsappLink).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(whatsappLink).toHaveTextContent('WhatsApp');
+
+    expect(screen.getByText('Ana')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ligar para Ana Silva' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'WhatsApp de Ana Silva' })).not.toBeInTheDocument();
+  });
 });
