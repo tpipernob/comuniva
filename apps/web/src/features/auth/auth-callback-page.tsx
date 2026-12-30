@@ -1,3 +1,4 @@
+import { APP_BRAND } from '@comuniva/shared';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
@@ -102,7 +103,7 @@ export function AuthCallbackPage() {
       <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
         <Card className="w-full max-w-sm">
           <CardHeader>
-            <CardTitle>Comuniva</CardTitle>
+            <CardTitle>{APP_BRAND.name}</CardTitle>
             <CardDescription>Não foi possível concluir o seu acesso</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">

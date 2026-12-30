@@ -90,7 +90,12 @@ export function loadBridgeConfig(
   env: Record<string, string | undefined> = process.env,
   agentVersion = '0.1.1',
 ): BridgeConfig {
-  const parsed = BridgeConfigSchema.parse(env);
+  const normalizedEnv: Record<string, string | undefined> = {
+    ...env,
+    COMUNIVA_API_URL: env.COMUNAR_API_URL ?? env.COMUNIVA_API_URL,
+    COMUNIVA_BRIDGE_TOKEN: env.COMUNAR_BRIDGE_TOKEN ?? env.COMUNIVA_BRIDGE_TOKEN,
+  };
+  const parsed = BridgeConfigSchema.parse(normalizedEnv);
   return {
     comunivaApiUrl: parsed.COMUNIVA_API_URL,
     comunivaBridgeToken: parsed.COMUNIVA_BRIDGE_TOKEN,

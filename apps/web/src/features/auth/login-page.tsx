@@ -1,4 +1,4 @@
-import { normalizeEmail } from '@comuniva/shared';
+import { APP_BRAND, normalizeEmail } from '@comuniva/shared';
 import { Loader2, Mail } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
@@ -220,7 +220,7 @@ export function LoginPage() {
           <BrandMark size="lg" />
           <div className="flex flex-col gap-1.5">
             <h1 className="font-display text-[34px] font-semibold leading-tight tracking-[-0.02em] text-ink">
-              Comuniva
+              {APP_BRAND.name}
             </h1>
             <p className="text-[15px] leading-relaxed text-muted">
               Entre para acessar a área da sua igreja

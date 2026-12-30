@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
-title Comuniva - Ponte Holyrics Local
-echo Iniciando ponte local Comuniva -> Holyrics...
+title Comunar - Ponte Holyrics Local
+echo Iniciando ponte local Comunar -> Holyrics...
 cd /d "%~dp0\.."
 
 if not exist ".env" (

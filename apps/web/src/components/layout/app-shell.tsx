@@ -1,4 +1,4 @@
-import { ChurchRole } from '@comuniva/shared';
+import { APP_BRAND, ChurchRole } from '@comuniva/shared';
 import {
   Baby,
   Bell,
@@ -150,7 +150,7 @@ export function AppShell({ children }: AppShellProps) {
           <BrandMark size="sm" />
           <div className="min-w-0">
             <p className="truncate font-display text-lg font-semibold leading-tight text-ink">
-              Comuniva
+              {APP_BRAND.name}
             </p>
             {church ? <p className="truncate text-xs text-muted">{church.name}</p> : null}
           </div>
@@ -255,7 +255,7 @@ export function AppShell({ children }: AppShellProps) {
             <BrandMark size="sm" />
             <div className="min-w-0">
               <p className="truncate font-display text-base font-semibold leading-tight text-ink">
-                Comuniva
+                {APP_BRAND.name}
               </p>
               {church ? <p className="truncate text-xs text-muted">{church.name}</p> : null}
             </div>

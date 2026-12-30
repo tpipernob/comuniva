@@ -1,9 +1,11 @@
+import { APP_BRAND } from '@comuniva/shared';
 import { Link } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { getPublicAppOrigin } from '@/lib/env';
 
 export function PrivacyPolicyPage() {
   const publicOrigin = getPublicAppOrigin('https://comuniva.vercel.app');
+
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
       <Card className="w-full max-w-2xl">
@@ -17,23 +19,24 @@ export function PrivacyPolicyPage() {
             </span>
             <div>
               <CardTitle>Política de Privacidade</CardTitle>
-              <CardDescription>Comuniva — Igreja Missionária de Paranavaí</CardDescription>
+              <CardDescription>
+                {APP_BRAND.name} — Gestão de ministérios e vida em comunidade
+              </CardDescription>
             </div>
           </div>
         </CardHeader>
 
         <CardContent className="flex flex-col gap-5 text-sm leading-relaxed text-ink">
           <p className="text-xs text-muted">
-            Última atualização: 18 de dezembro de 2026 · Aplicação:{' '}
+            Última atualização: 30 de dezembro de 2026 · Aplicação:{' '}
             <span className="font-medium text-ink">{publicOrigin}</span>
           </p>
 
           <section className="flex flex-col gap-1.5">
             <h2 className="text-base font-semibold text-ink">1. Dados coletados</h2>
             <p>
-              Para viabilizar o acesso e a organização das escalas do Ministério de Louvor da Igreja
-              Missionária de Paranavaí, o Comuniva coleta apenas os dados necessários ao cadastro e
-              à operação ministerial:
+              Para viabilizar o acesso e a organização dos ministérios e rotinas da igreja local, o{' '}
+              {APP_BRAND.name} coleta apenas os dados necessários ao cadastro e à operação:
             </p>
             <ul className="list-disc space-y-1 pl-5 text-muted">
               <li>
@@ -42,9 +45,20 @@ export function PrivacyPolicyPage() {
                 Magic Link/OTP).
               </li>
               <li>
-                <span className="font-medium text-ink">Perfil e ministério:</span> apelido de
-                exibição, telefone de contato, gênero vocal, funções/instrumentos e
-                indisponibilidades ou preferências de escala.
+                <span className="font-medium text-ink">Pessoas, membros e família:</span> nome
+                completo, apelido de exibição, telefone de contato, data de nascimento, vínculo com
+                a igreja, composição familiar e responsáveis autorizados.
+              </li>
+              <li>
+                <span className="font-medium text-ink">Ministério de Louvor:</span> funções e
+                instrumentos, gênero vocal, disponibilidades ou preferências de escala, repertório e
+                preferências pessoais de leitura de cifras.
+              </li>
+              <li>
+                <span className="font-medium text-ink">Ministério Infantil:</span> cadastro de
+                crianças (inclusive visitantes), alergias, cuidados médicos ou necessidades
+                especiais, registros de check-in/check-out, histórico de presença e avisos aos
+                responsáveis exibidos no telão da igreja.
               </li>
             </ul>
           </section>
@@ -52,10 +66,11 @@ export function PrivacyPolicyPage() {
           <section className="flex flex-col gap-1.5">
             <h2 className="text-base font-semibold text-ink">2. Finalidade de uso</h2>
             <p>
-              Os dados são utilizados exclusivamente para autenticação segura dos membros,
-              administração de pessoas vinculadas à igreja, geração e publicação de escalas de
-              cultos e organização do repertório musical. Não vendemos, alugamos nem compartilhamos
-              dados pessoais com terceiros para fins comerciais ou publicitários.
+              Os dados são utilizados exclusivamente para autenticação segura dos usuários, gestão
+              de membros e vínculos familiares, geração e publicação de escalas de cultos,
+              organização do repertório musical e segurança no check-in/check-out e acompanhamento
+              do Ministério Infantil. Não vendemos, alugamos nem compartilhamos dados pessoais com
+              terceiros para fins comerciais ou publicitários.
             </p>
           </section>
 
@@ -64,9 +79,10 @@ export function PrivacyPolicyPage() {
             <p>
               As informações são trafegadas exclusivamente via HTTPS e armazenadas com controle de
               acesso baseado em papéis (<code className="text-xs">ADMIN</code>,{' '}
-              <code className="text-xs">ADMIN</code> e <code className="text-xs">MEMBER</code>) na
-              infraestrutura de hospedagem utilizada pelo sistema (Supabase, Vercel e Render), com
-              Row Level Security (RLS) habilitado no banco de dados.
+              <code className="text-xs">LEADER</code> e <code className="text-xs">MEMBER</code>) na
+              infraestrutura de hospedagem utilizada pelo sistema (Supabase, Vercel e Google Cloud
+              Run), com Row Level Security (RLS) habilitado no banco de dados e isolamento lógico
+              por igreja.
             </p>
           </section>
 

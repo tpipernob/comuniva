@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   WorshipFunctionCategory,
   type WorshipScheduleDetailDto,
   type WorshipScheduleDiagnosticsDto,
@@ -575,7 +576,7 @@ function drawHeader(
   // Church eyebrow
   ctx.font = `600 15px ${SANS_FONT}`;
   ctx.fillStyle = palette.headerMuted;
-  const eyebrow = (churchName?.trim() || 'COMUNIVA').toUpperCase();
+  const eyebrow = (churchName?.trim() || APP_BRAND.name).toUpperCase();
   const eyebrowLine = wrapText(ctx, eyebrow, maxTextWidth)[0] ?? eyebrow;
   ctx.fillText(eyebrowLine, textX, 26);
 
@@ -615,7 +616,7 @@ function drawFooter(
   ctx.fillStyle = palette.footerText;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.fillText('Comuniva · Ministério de Louvor', paddingX, y);
+  ctx.fillText(`${APP_BRAND.name} · Ministério de Louvor`, paddingX, y);
   ctx.textAlign = 'right';
   ctx.fillText(label, width - paddingX, y);
   ctx.textAlign = 'left';

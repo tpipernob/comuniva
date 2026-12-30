@@ -23,7 +23,7 @@ export interface SafeFetchOptions {
 const DEFAULT_TIMEOUT_MS = 8_000;
 const DEFAULT_MAX_BYTES = 1_048_576; // 1 MB
 const DEFAULT_MAX_REDIRECTS = 3;
-const DEFAULT_USER_AGENT = 'ComunivaChordImporter/1.0 (+https://comuniva.app)';
+const DEFAULT_USER_AGENT = 'ComunarChordImporter/1.0 (+https://comuniva.vercel.app)';
 
 const BLOCKED_HOSTNAMES = new Set([
   'localhost',

@@ -622,7 +622,7 @@ describe('HomePage (/)', () => {
 
     renderAuthApp({ initialEntries: ['/'], authClient: fakeAuth.authClient, apiClient });
 
-    expect(await screen.findByText('Bem-vindo(a) ao Comuniva')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo(a) ao Comunar')).toBeInTheDocument();
     expect(screen.queryByText('Ministério Infantil')).not.toBeInTheDocument();
     expect(screen.queryByText('Escalas de Louvor')).not.toBeInTheDocument();
     expect(screen.queryByText('Check-in')).not.toBeInTheDocument();

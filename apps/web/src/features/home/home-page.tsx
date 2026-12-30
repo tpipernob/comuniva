@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   ChurchRole,
   KidsSessionStatus,
   WorshipScheduleStatus,
@@ -323,7 +324,7 @@ export function HomePage() {
                       : 'Ministério Infantil'
                     : hasKidsDependents
                       ? 'Acompanhe seus filhos'
-                      : 'Bem-vindo(a) ao Comuniva'}
+                      : `Bem-vindo(a) ao ${APP_BRAND.name}`}
                 </h2>
                 <p className="text-sm text-primary-muted">
                   {canOperateKids

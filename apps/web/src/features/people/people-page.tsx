@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   MEMBERS_EXPORT_MAX_ITEMS,
   MinistryFilter,
   PersonAffiliation,
@@ -255,7 +256,7 @@ export function PeoplePage() {
     try {
       const result = await exportMutation.mutateAsync(filterParams);
       const csv = buildMembersCsv(result.data);
-      triggerCsvDownload(csv, `pessoas-comuniva-${getTodayIsoLocal()}.csv`);
+      triggerCsvDownload(csv, `pessoas-${APP_BRAND.slug}-${getTodayIsoLocal()}.csv`);
       if (result.truncated) {
         setFeedback({
           variant: 'warning',

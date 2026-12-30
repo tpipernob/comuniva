@@ -20,7 +20,7 @@ describe('LoginPage', () => {
       apiClient: fakeApi,
     });
 
-    expect(await screen.findByRole('heading', { name: 'Comuniva' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Comunar' })).toBeInTheDocument();
     expect(screen.getByText('Entre para acessar a área da sua igreja')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entrar com Google' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Entrar com Microsoft' })).toBeInTheDocument();

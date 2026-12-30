@@ -1,3 +1,4 @@
+import { APP_BRAND } from '@comuniva/shared';
 import { Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -64,7 +65,7 @@ export function AuthBlockedCard({ onSignedOut }: AuthStatusActionProps) {
     <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Comuniva</CardTitle>
+          <CardTitle>{APP_BRAND.name}</CardTitle>
           <CardDescription>Não foi possível liberar o acesso desta conta</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
@@ -121,7 +122,7 @@ export function AuthErrorCard({ onSignedOut }: AuthStatusActionProps) {
     <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Comuniva</CardTitle>
+          <CardTitle>{APP_BRAND.name}</CardTitle>
           <CardDescription>Erro ao carregar dados da sua igreja</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">

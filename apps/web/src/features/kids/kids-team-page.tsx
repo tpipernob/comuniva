@@ -1,4 +1,10 @@
-import { ChurchRole, KidsRoomCheckinMode, KidsTeamRole, type KidsRoomDto } from '@comuniva/shared';
+import {
+  APP_BRAND,
+  ChurchRole,
+  KidsRoomCheckinMode,
+  KidsTeamRole,
+  type KidsRoomDto,
+} from '@comuniva/shared';
 import { Calendar, Plus, QrCode, Search, Sparkles, UserPlus } from 'lucide-react';
 import { lazy, Suspense, useMemo, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
@@ -494,7 +500,7 @@ export function KidsTeamPage() {
         <Suspense fallback={null}>
           <KidsCheckinShortcutsModal
             isOpen={shortcutsModalOpen}
-            churchName={church?.name ?? 'Comuniva'}
+            churchName={church?.name ?? APP_BRAND.name}
             rooms={rooms}
             onClose={() => setShortcutsModalOpen(false)}
           />

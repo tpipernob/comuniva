@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   FamilyInvitationKind,
   FamilyMemberRole,
   GuardianRelationship,
@@ -85,8 +86,8 @@ export function FamilyInviteSheet({ mode, onClose, onCreated }: FamilyInviteShee
     : '';
   const whatsappText = generatedInvite?.code
     ? isFamilyMode
-      ? `Olá! Te convidei para entrar na minha família no Comuniva. Use o código ${generatedInvite.code} ou acesse: ${shareUrl}`
-      : `Olá! Autorizei você como responsável por ${mode.dependentName} no Ministério Infantil (Comuniva). Use o código ${generatedInvite.code} ou acesse: ${shareUrl}`
+      ? `Olá! Te convidei para entrar na minha família no ${APP_BRAND.name}. Use o código ${generatedInvite.code} ou acesse: ${shareUrl}`
+      : `Olá! Autorizei você como responsável por ${mode.dependentName} no Ministério Infantil (${APP_BRAND.name}). Use o código ${generatedInvite.code} ou acesse: ${shareUrl}`
     : '';
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {

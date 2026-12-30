@@ -33,6 +33,8 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-016](#bl-016--permitir-fazer-check-in-de-várias-crianças-ao-mesmo-tempo)                                    | 2026-12-29 | `kids-checkin`       | Melhoria            | Permitir fazer check-in de várias crianças ao mesmo tempo                                    | A definir  | Concluído    |
 | [BL-017](#bl-017--facilitar-a-chegada-do-voluntário-ao-check-in-com-links-curtos-qr-codes-e-atalho-na-home)     | 2026-12-29 | `kids-checkin`       | Melhoria            | Facilitar a chegada do voluntário ao check-in com links curtos, QR Codes e atalho na Home    | A definir  | Concluído |
 | [BL-018](#bl-018--alterar-nome-da-plataforma-de-comuniva-para-comunar-rebrand)                                   | 2026-12-30 | `geral`              | Ajuste              | Alterar nome da plataforma de Comuniva para Comunar (rebrand)                                | Alta       | Em andamento |
+| [BL-019](#bl-019--permitir-ao-admin-personalizar-metadados-públicos-prévia-de-link-e-fotos-da-igreja)           | 2026-12-30 | `identity` / `web`   | Nova funcionalidade | Permitir ao ADMIN personalizar metadados públicos, prévia de link e fotos da igreja          | Alta       | Novo         |
+| [BL-019](#bl-019--integrar-escalas-louvor-e-infantil-e-eventos-da-igreja-com-o-google-agenda)                   | 2026-12-30 | `events` / `escalas` | Nova funcionalidade | Integrar escalas (Louvor e Infantil) e eventos da igreja com o Google Agenda                 | A definir  | Novo         |
 
 ---
 
@@ -243,7 +245,34 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
   - Endpoints `GET/PATCH /api/v1/worship-charts/preferences` escopados ao próprio usuário autenticado.
   - Helper `getPublicAppOrigin()` (`VITE_PUBLIC_URL` opcional) centralizando geração de links públicos (convites, repertório WhatsApp, QR Codes e Política de Privacidade) e preparando para app mobile e futura troca de domínio.
   - Constantes centralizadas `APP_BRAND` em `packages/shared/src/brand.ts`.
-- **Etapa B — Rebrand visual `Comuniva` → `Comunar` (Próxima, sem troca de domínio):**
-  - Atualizar `APP_BRAND`, textos da UI, `index.html`, `site.webmanifest`, `og-image.png`, exportações PNG/WhatsApp/QR, Swagger/`User-Agent`, rótulos visíveis da ponte Holyrics (mantendo compatibilidade de env vars) e revisão completa da Política de Privacidade (todos os módulos, `LEADER`, Google Cloud Run e URL dinâmica). *(Monograma "C" + Cruz criado em `BL-010` segue compatível com **Comunar**).*
+- **Etapa B — Rebrand visual `Comuniva` → `Comunar` (Concluída em 2026-12-30, sem troca de domínio):**
+  - Atualizados `APP_BRAND` (`Comunar`/`comunar`), textos da UI, `index.html`, `site.webmanifest`, novo `og-image.png` (1200×630 genérico), exportações PNG/WhatsApp/QR, Swagger (`Comunar API`), `User-Agent` do importador de cifras, rótulos visíveis e `README.md` da ponte Holyrics (mantendo `COMUNIVA_*` 100% compatível e aceitando `COMUNAR_*` como alias) e revisão completa da Política de Privacidade (todos os módulos, `LEADER`, Google Cloud Run e URL dinâmica). *(Monograma "C" + Cruz criado em `BL-010` segue compatível com **Comunar**).*
 - **Etapa C — Domínio e marca (Futura):**
   - Registrar `comunar.com.br`, apontar DNS na virada, atualizar callbacks/branding OAuth (Google/Microsoft/Supabase) e avaliar registro da marca no INPI (classes NCL 09 e 42).
+
+### BL-019 — Permitir ao ADMIN personalizar metadados públicos, prévia de link e fotos da igreja
+
+- **Data:** 2026-12-30
+- **Solicitante:** A informar
+- **Módulo:** `identity` / `web`
+- **Tipo:** Nova funcionalidade
+- **Prioridade:** Alta
+- **Status:** Novo
+- **Descrição:** Permitir que o administrador (`ADMIN`) personalize os metadados públicos, a prévia de compartilhamento de link (WhatsApp/Telegram/redes) e as imagens institucionais da própria igreja (capa 1200×630 para Open Graph e logo quadrado opcional), evitando depender de textos/imagens estáticos da plataforma.
+- **Escopo inicial acordado:**
+  - **Tela "Configurações da Igreja" (apenas `ADMIN`):** UI consumindo/expandindo `GET/PATCH /api/v1/churches/current` para editar nome da igreja, título público, descrição pública, capa de prévia de link e logo opcional (com prévia visual ao vivo estilo card de WhatsApp).
+  - **Upload otimizado em CDN:** redimensionamento automático no navegador (`1200×630` para capa OG e quadrado para logo) com upload para bucket público no **Supabase Storage** (sempre quente, evitando *cold start* para crawlers).
+  - **Prévia dinâmica na Vercel:** handler/middleware leve na Vercel para injetar `<meta property="og:*">` dinamicamente para crawlers (WhatsApp, Telegram, Twitter, iMessage), com cache e fallback automático para os metadados padrão do **Comunar**.
+
+### BL-019 — Integrar escalas (Louvor e Infantil) e eventos da igreja com o Google Agenda
+
+- **Data:** 2026-12-30
+- **Solicitante:** A informar
+- **Módulo:** `events` / `worship-scheduling` / `kids-scheduling`
+- **Tipo:** Nova funcionalidade
+- **Prioridade:** A definir
+- **Status:** Novo
+- **Descrição:** Integrar a plataforma com o Google Agenda para manter compromissos da igreja e dos ministérios sincronizados automaticamente no calendário dos usuários e/ou da igreja, cobrindo duas frentes principais:
+  - **Escalas (Ministério de Louvor e Ministério Infantil):** permitir que membros e voluntários tenham suas escalas publicadas (cultos, horários, funções/salas e eventuais atualizações) refletidas no Google Agenda.
+  - **Central de Eventos / Agenda geral da igreja:** complementar o [BL-009](#bl-009--criar-central-de-eventos-para-visualização-da-agenda-da-igreja), integrando a agenda geral de eventos da igreja ao Google Agenda (ex.: sincronização ou importação/exportação de eventos entre a Central de Eventos e o Google Agenda da igreja).
+- **Pontos para triagem futura:** definir o mecanismo de integração (ex.: assinatura via feed iCal/ICS por usuário/igreja, botão "Adicionar ao Google Agenda" e/ou sincronização direta via Google Calendar API com OAuth), direção da sincronização (unidirecional vs. bidirecional) e escopo de permissões/privacidade.

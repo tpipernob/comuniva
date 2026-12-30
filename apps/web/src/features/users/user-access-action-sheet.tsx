@@ -1,4 +1,4 @@
-import { ChurchRole, type ChurchUserDto } from '@comuniva/shared';
+import { APP_BRAND, ChurchRole, type ChurchUserDto } from '@comuniva/shared';
 import { X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Alert } from '@/components/ui/alert';
@@ -167,7 +167,7 @@ export function UserAccessActionSheet({
 
           {action.type === 'reactivate' ? (
             <Alert variant="neutral" title="Reativação segura">
-              A conta voltará a conseguir entrar no Comuniva com o papel atual (
+              A conta voltará a conseguir entrar no {APP_BRAND.name} com o papel atual (
               <strong>{CHURCH_ROLE_LABELS[action.user.role]}</strong>). Se precisar elevar o papel,
               altere após reativar.
             </Alert>

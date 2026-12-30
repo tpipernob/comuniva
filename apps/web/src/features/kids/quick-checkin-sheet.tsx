@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   GuardianRelationship,
   KidsRoomCheckinMode,
   PersonAffiliation,
@@ -89,7 +90,7 @@ export function PickupReceiptContent({
   const pickupCode = checkin.pickupCode ?? '';
 
   const message = formatCheckinReceiptForWhatsApp({
-    churchName: church?.name ?? 'Comuniva',
+    churchName: church?.name ?? APP_BRAND.name,
     sessionTitle,
     childName: checkin.childDisplayName || checkin.childFullName,
     roomName: checkin.roomName,

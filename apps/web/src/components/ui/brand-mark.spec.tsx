@@ -27,8 +27,8 @@ describe('BrandMark', () => {
   });
 
   it('exposes role="img" and aria-label when label is provided', () => {
-    render(<BrandMark label="Logotipo do Comuniva" />);
-    const img = screen.getByRole('img', { name: 'Logotipo do Comuniva' });
+    render(<BrandMark label="Logotipo do Comunar" />);
+    const img = screen.getByRole('img', { name: 'Logotipo do Comunar' });
     expect(img).toBeInTheDocument();
     expect(img).not.toHaveAttribute('aria-hidden');
   });

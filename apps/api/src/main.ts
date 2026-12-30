@@ -21,8 +21,8 @@ async function bootstrap(): Promise<void> {
 
   if (configService.get('ENABLE_SWAGGER', { infer: true })) {
     const swaggerConfig = new DocumentBuilder()
-      .setTitle('Comuniva API')
-      .setDescription('API REST modular do sistema de gestão Comuniva')
+      .setTitle('Comunar API')
+      .setDescription('API REST modular do sistema de gestão Comunar')
       .setVersion('1.0')
       .addBearerAuth()
       .build();

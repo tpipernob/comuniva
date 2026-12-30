@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   KidsLessonMaterialStatus,
   KidsRotationOccurrenceStatus,
   type KidsAnnualScheduleDetailDto,
@@ -297,7 +298,7 @@ function drawAnnualCalendarCanvas(
   ctx.fillStyle = palette.muted;
   ctx.font = '600 14px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'left';
-  ctx.fillText((options.churchName ?? 'COMUNIVA').toUpperCase(), padX, 46);
+  ctx.fillText((options.churchName ?? APP_BRAND.name).toUpperCase(), padX, 46);
 
   ctx.fillStyle = palette.ink;
   ctx.font = '700 44px Georgia, serif';
@@ -454,7 +455,7 @@ function drawRoomLessonsCanvas(
   ctx.textAlign = 'left';
   ctx.fillStyle = palette.muted;
   ctx.font = '600 13px system-ui, -apple-system, sans-serif';
-  ctx.fillText((options.churchName ?? 'COMUNIVA').toUpperCase(), padX, 42);
+  ctx.fillText((options.churchName ?? APP_BRAND.name).toUpperCase(), padX, 42);
 
   ctx.fillStyle = palette.ink;
   ctx.font = '700 28px Georgia, serif';

@@ -1,3 +1,4 @@
+import { APP_BRAND } from '@comuniva/shared';
 import { encodeQrCodeMatrix, qrMatrixToSvgMarkup } from './qr-code-matrix';
 
 export interface CheckinPlaqueItem {
@@ -167,7 +168,7 @@ export function renderCheckinPlaqueToCanvas(
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#ffffff';
   ctx.font = '700 44px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Comuniva', cardX + 190, cardY + 114);
+  ctx.fillText(APP_BRAND.name, cardX + 190, cardY + 114);
 
   ctx.fillStyle = '#cbd5e1';
   ctx.font = '500 28px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -256,7 +257,7 @@ export function renderCheckinPlaqueToCanvas(
 
   ctx.fillStyle = MUTED_COLOR;
   ctx.font = '500 30px system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('para abrir direto o check-in no Comuniva', centerX, footerBaseY + 46);
+  ctx.fillText(`para abrir direto o check-in no ${APP_BRAND.name}`, centerX, footerBaseY + 46);
 
   // Readable short URL box
   const displayUrlText = options.item.displayUrl.replace(/^https?:\/\//, '');
@@ -333,7 +334,7 @@ export function buildPrintablePlaquesHtml(
           <header class="plaque-header">
             <div class="brand-dot" aria-hidden="true">C</div>
             <div>
-              <div class="brand-title">Comuniva · ${escapeHtml(churchName)}</div>
+              <div class="brand-title">${APP_BRAND.name} · ${escapeHtml(churchName)}</div>
               <div class="brand-sub">Ministério Infantil · Check-in</div>
             </div>
           </header>

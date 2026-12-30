@@ -1,5 +1,5 @@
 @echo off
-title Comuniva - Logs da Ponte Holyrics
+title Comunar - Logs da Ponte Holyrics
 cd /d "%~dp0\.."
 echo === ULTIMAS LINHAS: logs\bridge.log ===
 if exist "logs\bridge.log" (

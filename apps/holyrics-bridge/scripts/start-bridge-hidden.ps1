@@ -9,7 +9,7 @@ $WatchdogScript = Join-Path $PSScriptRoot "bridge-watchdog.ps1"
 
 function Show-Popup([string]$Message, [int]$Icon) {
   $shell = New-Object -ComObject WScript.Shell
-  [void]$shell.Popup($Message, 6, "Comuniva - Ponte Holyrics", $Icon)
+  [void]$shell.Popup($Message, 6, "Comunar - Ponte Holyrics", $Icon)
 }
 
 if (-not (Test-Path $EnvFile)) {
@@ -44,7 +44,7 @@ $alive = Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" | Where-Objec
 
 if ($Notify) {
   if ($alive) {
-    Show-Popup "Ponte Comuniva -> Holyrics ativa em segundo plano!`n`nNenhuma janela ficara aberta. Para verificar o status, abra /kids/alerts no Comuniva." 64
+    Show-Popup "Ponte Comunar -> Holyrics ativa em segundo plano!`n`nNenhuma janela ficara aberta. Para verificar o status, abra /kids/alerts no Comunar." 64
   } else {
     Show-Popup "Nao foi possivel iniciar a ponte. Verifique o arquivo .env e logs\bridge-error.log." 16
     exit 1

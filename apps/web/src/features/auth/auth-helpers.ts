@@ -1,4 +1,4 @@
-import { ChurchRole, ErrorCode } from '@comuniva/shared';
+import { APP_BRAND, ChurchRole, ErrorCode } from '@comuniva/shared';
 import { ApiClientError } from '@/lib/api-client';
 
 export const CHURCH_ROLE_LABELS: Record<ChurchRole, string> = {
@@ -20,7 +20,7 @@ export function mapApiAuthError(error: unknown): AuthErrorInfo {
         code: ErrorCode.USER_INACTIVE,
         title: 'Conta desativada',
         description:
-          'Sua conta no Comuniva está desativada no momento. Fale com um líder ou administrador da sua igreja para reativar o acesso ou entre com outra conta.',
+          `Sua conta no ${APP_BRAND.name} está desativada no momento. Fale com um líder ou administrador da sua igreja para reativar o acesso ou entre com outra conta.`,
         message: error.message,
       };
     }
@@ -30,7 +30,7 @@ export function mapApiAuthError(error: unknown): AuthErrorInfo {
         code: ErrorCode.EMAIL_NOT_VERIFIED,
         title: 'E-mail ainda não verificado',
         description:
-          'Confirme o seu endereço de e-mail antes de acessar o Comuniva. Verifique sua caixa de entrada (ou spam) ou entre com outra conta.',
+          `Confirme o seu endereço de e-mail antes de acessar o ${APP_BRAND.name}. Verifique sua caixa de entrada (ou spam) ou entre com outra conta.`,
         message: error.message,
       };
     }

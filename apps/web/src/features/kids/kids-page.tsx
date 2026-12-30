@@ -1,4 +1,5 @@
 import {
+  APP_BRAND,
   ChurchRole,
   KidsCheckinStatus,
   KidsRoomCheckinMode,
@@ -1593,7 +1594,7 @@ export function KidsPage() {
         <Suspense fallback={null}>
           <KidsCheckinShortcutsModal
             isOpen={shortcutsModalOpen}
-            churchName={church?.name ?? 'Comuniva'}
+            churchName={church?.name ?? APP_BRAND.name}
             rooms={rooms}
             onClose={() => setShortcutsModalOpen(false)}
           />
