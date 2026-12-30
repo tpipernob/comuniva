@@ -33,6 +33,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
+import { getPublicAppOrigin } from '@/lib/env';
 import { useMyWorshipTeamQuery } from '@/features/worship-team/worship-team-hooks';
 import { WorshipSubNav } from '@/features/worship-team/worship-subnav';
 import { RepertoireItemSheet } from './repertoire-item-sheet';
@@ -179,7 +180,7 @@ export function WorshipRepertoirePage() {
   async function handleCopyWhatsApp() {
     const detail = serviceDetailQuery.data;
     if (!detail) return;
-    const text = formatRepertoireForWhatsApp(detail, window.location.origin);
+    const text = formatRepertoireForWhatsApp(detail, getPublicAppOrigin());
     try {
       await navigator.clipboard.writeText(text);
       setCopiedServiceId(detail.serviceId);

@@ -25,6 +25,10 @@ const MEMBER_ACTOR: AuthenticatedContext = {
 
 function createMocks() {
   const tx = {
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ preferences: {} }),
+      update: jest.fn().mockResolvedValue({}),
+    },
     worshipSong: {
       findFirst: jest.fn(),
       update: jest.fn(),
@@ -48,6 +52,9 @@ function createMocks() {
   };
 
   const prisma = {
+    user: {
+      findUnique: jest.fn().mockResolvedValue({ preferences: {} }),
+    },
     worshipSong: {
       findFirst: jest.fn(),
     },
@@ -461,5 +468,63 @@ describe('WorshipChordEditorService', () => {
     expect(prisma.worshipSongChartCustomization.findMany).toHaveBeenCalledTimes(1);
     expect(res.items[0]?.customization?.isOutdated).toBe(true);
     expect(res.items[0]?.customization?.config.sections['verso#1']?.hidden).toBe(true);
+  });
+
+  it('returns default chart preferences and hasStoredPreferences=false when user preferences are empty', async () => {
+    const { service, prisma } = createMocks();
+    prisma.user.findUnique.mockResolvedValueOnce({ preferences: {} });
+
+    const res = await service.getChartPreferences(MEMBER_ACTOR);
+
+    expect(prisma.user.findUnique).toHaveBeenCalledWith({
+      where: { id: USER_ID },
+      select: { preferences: true },
+    });
+    expect(res.hasStoredPreferences).toBe(false);
+    expect(res.preferences.accidental).toBe('sharp');
+    expect(res.preferences.layouts).toEqual({
+      compact: { fontSize: 15, columns: 1 },
+      wide: { fontSize: 15, columns: 1 },
+    });
+  });
+
+  it('partially updates chart preferences preserving sibling viewport layout and unrelated preference keys', async () => {
+    const { service, tx } = createMocks();
+    tx.user.findUnique.mockResolvedValueOnce({
+      preferences: {
+        futureFlag: 'keep-me',
+        worshipCharts: {
+          accidental: 'flat',
+          viewMode: 'compact',
+          layouts: {
+            wide: { fontSize: 14, columns: 2 },
+            compact: { fontSize: 17, columns: 1 },
+          },
+        },
+      },
+    });
+
+    const res = await service.updateChartPreferences(MEMBER_ACTOR, {
+      layouts: {
+        compact: { fontSize: 20 },
+      },
+    });
+
+    expect(res.hasStoredPreferences).toBe(true);
+    expect(res.preferences.accidental).toBe('flat');
+    expect(res.preferences.viewMode).toBe('compact');
+    expect(res.preferences.layouts).toEqual({
+      wide: { fontSize: 14, columns: 2 },
+      compact: { fontSize: 20, columns: 1 },
+    });
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: USER_ID },
+      data: {
+        preferences: {
+          futureFlag: 'keep-me',
+          worshipCharts: res.preferences,
+        },
+      },
+    });
   });
 });

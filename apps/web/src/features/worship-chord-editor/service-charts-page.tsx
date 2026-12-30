@@ -9,11 +9,7 @@ import { cn } from '@/lib/cn';
 import { ChartViewer } from './chart-viewer';
 import { PdfExportPopover } from './pdf-export-popover';
 import { exportServiceChartsPdf } from './pdf-exporter';
-import {
-  loadChartPreferences,
-  saveChartPreferences,
-  type ChartReadingPreferences,
-} from './preferences';
+import { useChartPreferences } from './preferences';
 import { StageModeView } from './stage-mode-view';
 import {
   useDeleteSongChartCustomizationMutation,
@@ -26,7 +22,7 @@ export function ServiceChartsPage() {
   const serviceQuery = useServiceChartsQuery(serviceId);
   const saveCustomizationMutation = useUpsertSongChartCustomizationMutation();
   const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
-  const [prefs, setPrefs] = useState<ChartReadingPreferences>(() => loadChartPreferences());
+  const { prefs, updatePref } = useChartPreferences();
   const [activeIndex, setActiveIndex] = useState(0);
   const [stageModeOpen, setStageModeOpen] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
@@ -35,19 +31,8 @@ export function ServiceChartsPage() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
-    saveChartPreferences(prefs);
-  }, [prefs]);
-
-  useEffect(() => {
     setIsCustomizing(false);
   }, [activeIndex]);
-
-  const updatePref = <K extends keyof ChartReadingPreferences>(
-    key: K,
-    value: ChartReadingPreferences[K],
-  ) => {
-    setPrefs((prev) => ({ ...prev, [key]: value }));
-  };
 
   if (serviceQuery.isLoading) {
     return (

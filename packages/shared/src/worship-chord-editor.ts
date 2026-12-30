@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import {
+  type AccidentalPreference,
   type ChartCustomizationConfig,
   type ChartHighlightColor,
   type ChartLineCustomization,
   type ChartSectionCustomization,
+  type ChordChartViewMode,
 } from './worship-chord-engine';
 import { WorshipScheduleStatusSchema } from './worship-scheduling';
 import { MusicalKeySchema, WorshipRepertoireMinisterDtoSchema } from './worship-repertoire';
@@ -17,6 +19,10 @@ export const CHART_MAX_CONTENT_LENGTH = 50_000;
 export const CHART_CUSTOMIZATION_MAX_SECTIONS = 100;
 export const CHART_CUSTOMIZATION_MAX_LINES_PER_SECTION = 100;
 export const CHART_CUSTOMIZATION_MAX_NOTE_LENGTH = 160;
+export const CHART_FONT_SIZE_MIN = 12;
+export const CHART_FONT_SIZE_MAX = 28;
+export const CHART_AUTOSCROLL_MIN = 1;
+export const CHART_AUTOSCROLL_MAX = 10;
 
 function emptyToNull(value: unknown): unknown {
   if (typeof value !== 'string') {
@@ -345,3 +351,204 @@ export const ImportChordChartUrlResponseSchema = z.object({
 });
 
 export type ImportChordChartUrlResponseDto = z.infer<typeof ImportChordChartUrlResponseSchema>;
+
+// --- Worship Chart Reading Preferences (per-user, multi-device sync) ---
+
+export const ChartViewportProfileSchema = z.enum(['compact', 'wide']);
+export type ChartViewportProfile = z.infer<typeof ChartViewportProfileSchema>;
+
+export const ChartAccidentalPreferenceSchema: z.ZodType<AccidentalPreference> = z.enum([
+  'sharp',
+  'flat',
+]);
+
+export const ChartViewModeSchema: z.ZodType<ChordChartViewMode> = z.enum([
+  'full',
+  'compact',
+  'lyrics',
+]);
+
+export const ChartColumnsSchema = z.union([z.literal(1), z.literal(2)]);
+export type ChartColumns = z.infer<typeof ChartColumnsSchema>;
+
+export const ChartViewportLayoutSchema = z.object({
+  fontSize: z.number().int().min(CHART_FONT_SIZE_MIN).max(CHART_FONT_SIZE_MAX),
+  columns: ChartColumnsSchema,
+});
+
+export type ChartViewportLayout = z.infer<typeof ChartViewportLayoutSchema>;
+
+export const WorshipChartPreferencesSchema = z.object({
+  pdfColumns: ChartColumnsSchema,
+  showTabs: z.boolean(),
+  accidental: ChartAccidentalPreferenceSchema,
+  viewMode: ChartViewModeSchema,
+  stageDark: z.boolean(),
+  autoScrollSpeed: z.number().int().min(CHART_AUTOSCROLL_MIN).max(CHART_AUTOSCROLL_MAX),
+  layouts: z.object({
+    compact: ChartViewportLayoutSchema,
+    wide: ChartViewportLayoutSchema,
+  }),
+});
+
+export type WorshipChartPreferences = z.infer<typeof WorshipChartPreferencesSchema>;
+
+export const DEFAULT_WORSHIP_CHART_PREFERENCES: WorshipChartPreferences = {
+  pdfColumns: 1,
+  showTabs: true,
+  accidental: 'sharp',
+  viewMode: 'full',
+  stageDark: true,
+  autoScrollSpeed: 3,
+  layouts: {
+    compact: { fontSize: 15, columns: 1 },
+    wide: { fontSize: 15, columns: 1 },
+  },
+};
+
+export const UpdateWorshipChartPreferencesSchema = z.object({
+  pdfColumns: ChartColumnsSchema.optional(),
+  showTabs: z.boolean().optional(),
+  accidental: ChartAccidentalPreferenceSchema.optional(),
+  viewMode: ChartViewModeSchema.optional(),
+  stageDark: z.boolean().optional(),
+  autoScrollSpeed: z.number().int().min(CHART_AUTOSCROLL_MIN).max(CHART_AUTOSCROLL_MAX).optional(),
+  layouts: z
+    .object({
+      compact: ChartViewportLayoutSchema.partial().optional(),
+      wide: ChartViewportLayoutSchema.partial().optional(),
+    })
+    .optional(),
+});
+
+export type UpdateWorshipChartPreferencesInput = z.infer<
+  typeof UpdateWorshipChartPreferencesSchema
+>;
+
+export const WorshipChartPreferencesResponseSchema = z.object({
+  preferences: WorshipChartPreferencesSchema,
+  hasStoredPreferences: z.boolean(),
+});
+
+export type WorshipChartPreferencesResponseDto = z.infer<
+  typeof WorshipChartPreferencesResponseSchema
+>;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeIntInRange(value: unknown, min: number, max: number): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return undefined;
+  }
+  const rounded = Math.round(value);
+  return rounded >= min && rounded <= max ? rounded : undefined;
+}
+
+function normalizeColumns(value: unknown): ChartColumns | undefined {
+  return value === 1 || value === 2 ? value : undefined;
+}
+
+function normalizeLayout(
+  raw: unknown,
+  fallback: ChartViewportLayout,
+): { layout: ChartViewportLayout; hasValidField: boolean } {
+  if (!isPlainObject(raw)) {
+    return { layout: { ...fallback }, hasValidField: false };
+  }
+  const fontSize = normalizeIntInRange(raw.fontSize, CHART_FONT_SIZE_MIN, CHART_FONT_SIZE_MAX);
+  const columns = normalizeColumns(raw.columns);
+  return {
+    layout: {
+      fontSize: fontSize ?? fallback.fontSize,
+      columns: columns ?? fallback.columns,
+    },
+    hasValidField: fontSize !== undefined || columns !== undefined,
+  };
+}
+
+export function normalizeWorshipChartPreferences(raw: unknown): WorshipChartPreferencesResponseDto {
+  const defaults = DEFAULT_WORSHIP_CHART_PREFERENCES;
+  if (!isPlainObject(raw)) {
+    return {
+      preferences: {
+        ...defaults,
+        layouts: {
+          compact: { ...defaults.layouts.compact },
+          wide: { ...defaults.layouts.wide },
+        },
+      },
+      hasStoredPreferences: false,
+    };
+  }
+
+  const pdfColumns = normalizeColumns(raw.pdfColumns);
+  const showTabs = typeof raw.showTabs === 'boolean' ? raw.showTabs : undefined;
+  const accidental: AccidentalPreference | undefined =
+    raw.accidental === 'sharp' || raw.accidental === 'flat' ? raw.accidental : undefined;
+  const viewMode: ChordChartViewMode | undefined =
+    raw.viewMode === 'full' || raw.viewMode === 'compact' || raw.viewMode === 'lyrics'
+      ? raw.viewMode
+      : undefined;
+  const stageDark = typeof raw.stageDark === 'boolean' ? raw.stageDark : undefined;
+  const autoScrollSpeed = normalizeIntInRange(
+    raw.autoScrollSpeed,
+    CHART_AUTOSCROLL_MIN,
+    CHART_AUTOSCROLL_MAX,
+  );
+
+  const rawLayouts = isPlainObject(raw.layouts) ? raw.layouts : undefined;
+  const compactResult = normalizeLayout(rawLayouts?.compact, defaults.layouts.compact);
+  const wideResult = normalizeLayout(rawLayouts?.wide, defaults.layouts.wide);
+
+  const hasStoredPreferences =
+    pdfColumns !== undefined ||
+    showTabs !== undefined ||
+    accidental !== undefined ||
+    viewMode !== undefined ||
+    stageDark !== undefined ||
+    autoScrollSpeed !== undefined ||
+    compactResult.hasValidField ||
+    wideResult.hasValidField;
+
+  return {
+    preferences: {
+      pdfColumns: pdfColumns ?? defaults.pdfColumns,
+      showTabs: showTabs ?? defaults.showTabs,
+      accidental: accidental ?? defaults.accidental,
+      viewMode: viewMode ?? defaults.viewMode,
+      stageDark: stageDark ?? defaults.stageDark,
+      autoScrollSpeed: autoScrollSpeed ?? defaults.autoScrollSpeed,
+      layouts: {
+        compact: compactResult.layout,
+        wide: wideResult.layout,
+      },
+    },
+    hasStoredPreferences,
+  };
+}
+
+export function mergeWorshipChartPreferences(
+  base: WorshipChartPreferences,
+  patch: UpdateWorshipChartPreferencesInput,
+): WorshipChartPreferences {
+  return {
+    pdfColumns: patch.pdfColumns ?? base.pdfColumns,
+    showTabs: patch.showTabs ?? base.showTabs,
+    accidental: patch.accidental ?? base.accidental,
+    viewMode: patch.viewMode ?? base.viewMode,
+    stageDark: patch.stageDark ?? base.stageDark,
+    autoScrollSpeed: patch.autoScrollSpeed ?? base.autoScrollSpeed,
+    layouts: {
+      compact: {
+        fontSize: patch.layouts?.compact?.fontSize ?? base.layouts.compact.fontSize,
+        columns: patch.layouts?.compact?.columns ?? base.layouts.compact.columns,
+      },
+      wide: {
+        fontSize: patch.layouts?.wide?.fontSize ?? base.layouts.wide.fontSize,
+        columns: patch.layouts?.wide?.columns ?? base.layouts.wide.columns,
+      },
+    },
+  };
+}

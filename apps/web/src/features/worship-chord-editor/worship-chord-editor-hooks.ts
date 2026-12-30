@@ -1,6 +1,7 @@
 import type {
   ImportChordChartUrlInput,
   RestoreWorshipSongChartRevisionInput,
+  UpdateWorshipChartPreferencesInput,
   UpsertWorshipSongChartCustomizationInput,
   UpsertWorshipSongChartInput,
   WorshipSongChartDetailResponseDto,
@@ -11,11 +12,33 @@ import { worshipChordEditorApi } from './worship-chord-editor-api';
 
 export const worshipChordEditorKeys = {
   all: ['worship-charts'] as const,
+  preferences: () => [...worshipChordEditorKeys.all, 'preferences'] as const,
   songChart: (songId: string) => [...worshipChordEditorKeys.all, 'song', songId] as const,
   revisions: (songId: string) => [...worshipChordEditorKeys.all, 'revisions', songId] as const,
   serviceCharts: (serviceId: string) =>
     [...worshipChordEditorKeys.all, 'service', serviceId] as const,
 };
+
+export function useWorshipChartPreferencesQuery(enabled = true) {
+  return useQuery({
+    queryKey: worshipChordEditorKeys.preferences(),
+    queryFn: () => worshipChordEditorApi.getChartPreferences(),
+    staleTime: 5 * 60_000,
+    retry: 1,
+    enabled,
+  });
+}
+
+export function useUpdateWorshipChartPreferencesMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateWorshipChartPreferencesInput) =>
+      worshipChordEditorApi.updateChartPreferences(input),
+    onSuccess: (data) => {
+      queryClient.setQueryData(worshipChordEditorKeys.preferences(), data);
+    },
+  });
+}
 
 export function useSongChartQuery(songId: string | undefined, enabled = true) {
   return useQuery({

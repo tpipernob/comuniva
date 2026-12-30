@@ -3,6 +3,7 @@ import { defineConfig } from 'tsup';
 export default defineConfig({
   entry: [
     'src/index.ts',
+    'src/brand.ts',
     'src/errors.ts',
     'src/identity.ts',
     'src/pagination.ts',

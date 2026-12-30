@@ -4,14 +4,18 @@ import {
   CHART_CUSTOMIZATION_MAX_NOTE_LENGTH,
   CHART_CUSTOMIZATION_MAX_SECTIONS,
   ChartCustomizationConfigSchema,
+  DEFAULT_WORSHIP_CHART_PREFERENCES,
   ImportChordChartUrlSchema,
   MAX_CHART_REVISIONS,
   RestoreWorshipSongChartRevisionSchema,
   TimeSignatureSchema,
+  UpdateWorshipChartPreferencesSchema,
   UpsertWorshipSongChartCustomizationSchema,
   UpsertWorshipSongChartSchema,
   WorshipServiceChartItemDtoSchema,
   WorshipSongChartDetailResponseSchema,
+  mergeWorshipChartPreferences,
+  normalizeWorshipChartPreferences,
 } from './worship-chord-editor';
 
 describe('worship-chord-editor schemas', () => {
@@ -161,5 +165,76 @@ describe('worship-chord-editor schemas', () => {
     });
     expect(serviceItem.customization).toBeNull();
     expect(serviceItem.referenceUrl).toBeNull();
+  });
+
+  it('normalizes worship chart preferences defensively and reports hasStoredPreferences', () => {
+    expect(normalizeWorshipChartPreferences(undefined)).toEqual({
+      preferences: DEFAULT_WORSHIP_CHART_PREFERENCES,
+      hasStoredPreferences: false,
+    });
+
+    expect(normalizeWorshipChartPreferences({ fontSize: 999, unknownKey: true })).toEqual({
+      preferences: DEFAULT_WORSHIP_CHART_PREFERENCES,
+      hasStoredPreferences: false,
+    });
+
+    expect(
+      normalizeWorshipChartPreferences({
+        accidental: 'flat',
+        viewMode: 'compact',
+        autoScrollSpeed: 6,
+        layouts: {
+          compact: { fontSize: 18, columns: 1 },
+          wide: { fontSize: 999, columns: 2 },
+        },
+      }),
+    ).toEqual({
+      preferences: {
+        ...DEFAULT_WORSHIP_CHART_PREFERENCES,
+        accidental: 'flat',
+        viewMode: 'compact',
+        autoScrollSpeed: 6,
+        layouts: {
+          compact: { fontSize: 18, columns: 1 },
+          wide: { fontSize: DEFAULT_WORSHIP_CHART_PREFERENCES.layouts.wide.fontSize, columns: 2 },
+        },
+      },
+      hasStoredPreferences: true,
+    });
+  });
+
+  it('merges partial chart preference patches without clobbering sibling viewport layout', () => {
+    const first = mergeWorshipChartPreferences(DEFAULT_WORSHIP_CHART_PREFERENCES, {
+      accidental: 'flat',
+      layouts: {
+        wide: { fontSize: 14, columns: 2 },
+      },
+    });
+
+    const second = mergeWorshipChartPreferences(first, {
+      layouts: {
+        compact: { fontSize: 19 },
+      },
+    });
+
+    expect(second).toEqual({
+      ...DEFAULT_WORSHIP_CHART_PREFERENCES,
+      accidental: 'flat',
+      layouts: {
+        compact: { fontSize: 19, columns: 1 },
+        wide: { fontSize: 14, columns: 2 },
+      },
+    });
+
+    expect(
+      UpdateWorshipChartPreferencesSchema.safeParse({
+        autoScrollSpeed: 11,
+      }).success,
+    ).toBe(false);
+    expect(
+      UpdateWorshipChartPreferencesSchema.safeParse({
+        layouts: { compact: { fontSize: 10 } },
+      }).success,
+    ).toBe(false);
   });
 });

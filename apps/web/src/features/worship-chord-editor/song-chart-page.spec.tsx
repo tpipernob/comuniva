@@ -6,6 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SongChartPage } from './song-chart-page';
 
 const mockApi = vi.hoisted(() => ({
+  getChartPreferences: vi.fn(),
+  updateChartPreferences: vi.fn(),
   getSongChart: vi.fn(),
   upsertSongChart: vi.fn(),
   listSongChartRevisions: vi.fn(),
@@ -41,6 +43,36 @@ describe('SongChartPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage?.clear();
+    mockApi.getChartPreferences.mockResolvedValue({
+      preferences: {
+        pdfColumns: 1,
+        showTabs: true,
+        accidental: 'sharp',
+        viewMode: 'full',
+        stageDark: true,
+        autoScrollSpeed: 3,
+        layouts: {
+          compact: { fontSize: 15, columns: 1 },
+          wide: { fontSize: 15, columns: 1 },
+        },
+      },
+      hasStoredPreferences: false,
+    });
+    mockApi.updateChartPreferences.mockImplementation(async (patch) => ({
+      preferences: {
+        pdfColumns: patch.pdfColumns ?? 1,
+        showTabs: patch.showTabs ?? true,
+        accidental: patch.accidental ?? 'sharp',
+        viewMode: patch.viewMode ?? 'full',
+        stageDark: patch.stageDark ?? true,
+        autoScrollSpeed: patch.autoScrollSpeed ?? 3,
+        layouts: {
+          compact: { fontSize: 15, columns: 1, ...patch.layouts?.compact },
+          wide: { fontSize: 15, columns: 1, ...patch.layouts?.wide },
+        },
+      },
+      hasStoredPreferences: true,
+    }));
   });
 
   it('shows empty state with creation/import options when song has no chart yet', async () => {

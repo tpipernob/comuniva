@@ -41,6 +41,7 @@ function makeUser(overrides: Partial<User> = {}): User {
     name: 'João Pedro',
     avatarUrl: null,
     isActive: true,
+    preferences: {},
     createdAt: now,
     updatedAt: now,
     ...overrides,

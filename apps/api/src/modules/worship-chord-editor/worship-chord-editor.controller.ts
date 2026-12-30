@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Put,
 } from '@nestjs/common';
@@ -16,13 +17,16 @@ import {
   ChartSongIdParamSchema,
   ImportChordChartUrlSchema,
   RestoreWorshipSongChartRevisionSchema,
+  UpdateWorshipChartPreferencesSchema,
   UpsertWorshipSongChartCustomizationSchema,
   UpsertWorshipSongChartSchema,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type RestoreWorshipSongChartRevisionInput,
+  type UpdateWorshipChartPreferencesInput,
   type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
+  type WorshipChartPreferencesResponseDto,
   type WorshipServiceChartsResponseDto,
   type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
@@ -38,6 +42,30 @@ import { WorshipChordEditorService } from './worship-chord-editor.service';
 @Controller('worship-charts')
 export class WorshipChordEditorController {
   constructor(private readonly worshipChordEditorService: WorshipChordEditorService) {}
+
+  @Get('preferences')
+  @ApiOperation({
+    summary: 'Obtém as preferências pessoais de leitura de cifras do usuário autenticado',
+  })
+  @ApiResponse({ status: 200, description: 'Preferências retornadas com sucesso' })
+  async getChartPreferences(
+    @CurrentUser() actor: AuthenticatedContext,
+  ): Promise<WorshipChartPreferencesResponseDto> {
+    return this.worshipChordEditorService.getChartPreferences(actor);
+  }
+
+  @Patch('preferences')
+  @ApiOperation({
+    summary: 'Atualiza parcialmente as preferências pessoais de leitura de cifras',
+  })
+  @ApiResponse({ status: 200, description: 'Preferências atualizadas com sucesso' })
+  async updateChartPreferences(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Body(new ZodValidationPipe(UpdateWorshipChartPreferencesSchema))
+    input: UpdateWorshipChartPreferencesInput,
+  ): Promise<WorshipChartPreferencesResponseDto> {
+    return this.worshipChordEditorService.updateChartPreferences(actor, input);
+  }
 
   @Post('import-url')
   @HttpCode(HttpStatus.OK)

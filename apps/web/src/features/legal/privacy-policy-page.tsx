@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { getPublicAppOrigin } from '@/lib/env';
 
 export function PrivacyPolicyPage() {
+  const publicOrigin = getPublicAppOrigin('https://comuniva.vercel.app');
   return (
     <main className="flex min-h-dvh items-center justify-center bg-bg px-4 py-8">
       <Card className="w-full max-w-2xl">
@@ -23,7 +25,7 @@ export function PrivacyPolicyPage() {
         <CardContent className="flex flex-col gap-5 text-sm leading-relaxed text-ink">
           <p className="text-xs text-muted">
             Última atualização: 18 de dezembro de 2026 · Aplicação:{' '}
-            <span className="font-medium text-ink">https://comuniva.vercel.app</span>
+            <span className="font-medium text-ink">{publicOrigin}</span>
           </p>
 
           <section className="flex flex-col gap-1.5">

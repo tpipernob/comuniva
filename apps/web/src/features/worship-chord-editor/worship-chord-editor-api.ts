@@ -1,5 +1,6 @@
 import {
   ImportChordChartUrlResponseSchema,
+  WorshipChartPreferencesResponseSchema,
   WorshipServiceChartsResponseSchema,
   WorshipSongChartCustomizationDtoSchema,
   WorshipSongChartDetailResponseSchema,
@@ -7,8 +8,10 @@ import {
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type RestoreWorshipSongChartRevisionInput,
+  type UpdateWorshipChartPreferencesInput,
   type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
+  type WorshipChartPreferencesResponseDto,
   type WorshipServiceChartsResponseDto,
   type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
@@ -18,6 +21,20 @@ import { getApiClient, type ApiClient } from '@/lib/api-client';
 
 export function createWorshipChordEditorApi(client: ApiClient = getApiClient()) {
   return {
+    getChartPreferences(): Promise<WorshipChartPreferencesResponseDto> {
+      return client.get('/worship-charts/preferences', WorshipChartPreferencesResponseSchema);
+    },
+
+    updateChartPreferences(
+      input: UpdateWorshipChartPreferencesInput,
+    ): Promise<WorshipChartPreferencesResponseDto> {
+      return client.patch(
+        '/worship-charts/preferences',
+        input,
+        WorshipChartPreferencesResponseSchema,
+      );
+    },
+
     getSongChart(songId: string): Promise<WorshipSongChartDetailResponseDto> {
       return client.get(`/worship-charts/songs/${songId}`, WorshipSongChartDetailResponseSchema);
     },

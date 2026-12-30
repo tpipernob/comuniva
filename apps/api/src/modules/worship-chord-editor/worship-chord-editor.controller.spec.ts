@@ -13,8 +13,10 @@ const ACTOR: AuthenticatedContext = {
 };
 
 describe('WorshipChordEditorController', () => {
-  it('delegates all 8 routes to WorshipChordEditorService', async () => {
+  it('delegates all 10 routes to WorshipChordEditorService', async () => {
     const mockService = {
+      getChartPreferences: jest.fn().mockResolvedValue({ hasStoredPreferences: false }),
+      updateChartPreferences: jest.fn().mockResolvedValue({ hasStoredPreferences: true }),
       importFromUrl: jest.fn().mockResolvedValue({ provider: 'cifraclub' }),
       getSongChart: jest.fn().mockResolvedValue({ chart: null, customization: null }),
       upsertSongChart: jest.fn().mockResolvedValue({ chart: { version: 1 }, customization: null }),
@@ -31,6 +33,8 @@ describe('WorshipChordEditorController', () => {
       mockService as unknown as WorshipChordEditorService,
     );
 
+    await controller.getChartPreferences(ACTOR);
+    await controller.updateChartPreferences(ACTOR, { accidental: 'flat' });
     await controller.importFromUrl(ACTOR, { url: 'https://www.cifraclub.com.br/a/b/' });
     await controller.getSongChart(ACTOR, { songId: 'song-1' });
     await controller.upsertSongChart(ACTOR, { songId: 'song-1' }, { contentChordPro: '[G]Oi' });
@@ -48,6 +52,8 @@ describe('WorshipChordEditorController', () => {
     await controller.deleteSongChartCustomization(ACTOR, { songId: 'song-1' });
     await controller.getServiceCharts(ACTOR, { serviceId: 'svc-1' });
 
+    expect(mockService.getChartPreferences).toHaveBeenCalledTimes(1);
+    expect(mockService.updateChartPreferences).toHaveBeenCalledTimes(1);
     expect(mockService.importFromUrl).toHaveBeenCalledTimes(1);
     expect(mockService.getSongChart).toHaveBeenCalledTimes(1);
     expect(mockService.upsertSongChart).toHaveBeenCalledTimes(1);

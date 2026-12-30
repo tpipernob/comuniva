@@ -14,7 +14,7 @@ import {
   Maximize2,
   Music2,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -25,11 +25,7 @@ import { ChartRevisionsSheet } from './chart-revisions-sheet';
 import { ChartViewer } from './chart-viewer';
 import { PdfExportPopover } from './pdf-export-popover';
 import { exportSongChartPdf } from './pdf-exporter';
-import {
-  loadChartPreferences,
-  saveChartPreferences,
-  type ChartReadingPreferences,
-} from './preferences';
+import { useChartPreferences } from './preferences';
 import { StageModeView } from './stage-mode-view';
 import {
   useDeleteSongChartCustomizationMutation,
@@ -50,7 +46,7 @@ export function SongChartPage() {
   const chartQuery = useSongChartQuery(songId);
   const saveCustomizationMutation = useUpsertSongChartCustomizationMutation();
   const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
-  const [prefs, setPrefs] = useState<ChartReadingPreferences>(() => loadChartPreferences());
+  const { prefs, updatePref } = useChartPreferences();
   const [targetKey, setTargetKey] = useState<MusicalKey | null>(queryKeyParam);
   const [capoOverride, setCapoOverride] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -65,17 +61,6 @@ export function SongChartPage() {
   const [stageModeOpen, setStageModeOpen] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    saveChartPreferences(prefs);
-  }, [prefs]);
-
-  const updatePref = <K extends keyof ChartReadingPreferences>(
-    key: K,
-    value: ChartReadingPreferences[K],
-  ) => {
-    setPrefs((prev) => ({ ...prev, [key]: value }));
-  };
 
   if (chartQuery.isLoading) {
     return (

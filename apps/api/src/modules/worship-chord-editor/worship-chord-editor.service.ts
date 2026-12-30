@@ -4,12 +4,16 @@ import {
   ErrorCode,
   MAX_CHART_REVISIONS,
   WorshipScheduleStatus,
+  mergeWorshipChartPreferences,
+  normalizeWorshipChartPreferences,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
   type MusicalKey,
   type RestoreWorshipSongChartRevisionInput,
+  type UpdateWorshipChartPreferencesInput,
   type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
+  type WorshipChartPreferencesResponseDto,
   type WorshipServiceChartItemDto,
   type WorshipServiceChartsResponseDto,
   type WorshipSongChartCustomizationDto,
@@ -695,5 +699,54 @@ export class WorshipChordEditorService {
   ): Promise<ImportChordChartUrlResponseDto> {
     await this.requireCanViewTeam(actor);
     return this.urlImporterService.importFromUrl(input.url);
+  }
+
+  private extractPreferencesRootObject(raw: unknown): Record<string, unknown> {
+    if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
+      return { ...(raw as Record<string, unknown>) };
+    }
+    return {};
+  }
+
+  async getChartPreferences(
+    actor: AuthenticatedContext,
+  ): Promise<WorshipChartPreferencesResponseDto> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: actor.userId },
+      select: { preferences: true },
+    });
+
+    const root = this.extractPreferencesRootObject(user?.preferences);
+    return normalizeWorshipChartPreferences(root.worshipCharts);
+  }
+
+  async updateChartPreferences(
+    actor: AuthenticatedContext,
+    input: UpdateWorshipChartPreferencesInput,
+  ): Promise<WorshipChartPreferencesResponseDto> {
+    return this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: actor.userId },
+        select: { preferences: true },
+      });
+
+      const root = this.extractPreferencesRootObject(user?.preferences);
+      const current = normalizeWorshipChartPreferences(root.worshipCharts);
+      const merged = mergeWorshipChartPreferences(current.preferences, input);
+      const nextRoot = {
+        ...root,
+        worshipCharts: merged,
+      };
+
+      await tx.user.update({
+        where: { id: actor.userId },
+        data: { preferences: nextRoot as Prisma.InputJsonValue },
+      });
+
+      return {
+        preferences: merged,
+        hasStoredPreferences: true,
+      };
+    });
   }
 }

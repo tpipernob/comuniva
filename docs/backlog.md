@@ -32,6 +32,7 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
 | [BL-015](#bl-015--filtrar-e-buscar-pessoas-por-vaga-com-opção-de-exceção-e-troca-direta-na-edição-da-escala)    | 2026-12-29 | `worship-scheduling` | Melhoria            | Filtrar e buscar pessoas por vaga com opção de exceção e troca direta na edição da escala    | A definir  | Concluído    |
 | [BL-016](#bl-016--permitir-fazer-check-in-de-várias-crianças-ao-mesmo-tempo)                                    | 2026-12-29 | `kids-checkin`       | Melhoria            | Permitir fazer check-in de várias crianças ao mesmo tempo                                    | A definir  | Concluído    |
 | [BL-017](#bl-017--facilitar-a-chegada-do-voluntário-ao-check-in-com-links-curtos-qr-codes-e-atalho-na-home)     | 2026-12-29 | `kids-checkin`       | Melhoria            | Facilitar a chegada do voluntário ao check-in com links curtos, QR Codes e atalho na Home    | A definir  | Concluído |
+| [BL-018](#bl-018--alterar-nome-da-plataforma-de-comuniva-para-comunar-rebrand)                                   | 2026-12-30 | `geral`              | Ajuste              | Alterar nome da plataforma de Comuniva para Comunar (rebrand)                                | Alta       | Em andamento |
 
 ---
 
@@ -227,3 +228,22 @@ Documento central para registrar pedidos de usuários, melhorias e ajustes ident
   - **Abertura automática do check-in/chamada e casos de borda:** com culto aberto, abre automaticamente o formulário adequado (`Fazer chamada` em modo `ATTENDANCE` ou `Novo Check-in` em `PICKUP_CODE`/Recepção) com fechamento em 1 toque para ver a lista da sala; sem culto aberto ainda, destaca o botão **"Abrir [Culto de hoje] e iniciar check-in"** (ou culto avulso) abrindo o check-in logo após confirmar. Redirecionamento inteligente por perfil: `MEDIA` → `/kids/alerts`, pais → **Meus filhos**, membro sem vínculo → card amigável com atalho para `/profile`.
   - **Atalho de 1 toque na Home e PWA:** faixa de destaque no topo da Tela Inicial (visível em _Minha agenda_ e _Visão liderança_, inclusive para quem também é do Louvor) quando há culto Infantil aberto agora ou quando o voluntário está escalado hoje, além de `shortcuts` no `site.webmanifest`.
   - **Modal "QR Codes e Links" (zero novas dependências e sem migration):** acessível a toda a equipe operacional (`canOperateKids`) em `/kids` e à liderança (`canManageKids`) na aba **Salas** de `/kids/team`, com geração lazy-loaded em Canvas 2D de placa PNG pronta para impressão (Recepção geral + cada sala ativa), **Copiar link**, **Enviar no WhatsApp** e **Imprimir todas as placas**. Ver [spec/SPEC-kids-checkin-shortcuts.md](../spec/SPEC-kids-checkin-shortcuts.md).
+
+### BL-018 — Alterar nome da plataforma de Comuniva para Comunar (rebrand)
+
+- **Data:** 2026-12-30
+- **Solicitante:** A informar
+- **Módulo:** `geral`
+- **Tipo:** Ajuste
+- **Prioridade:** Alta
+- **Status:** Em andamento
+- **Descrição:** Substituir o nome da plataforma de **Comuniva** para **Comunar** devido à colidência direta no segmento de software para igrejas: o domínio `www.comuniva.com.br` pertence à **Comuniva Tecnologia Ltda** (CNPJ `68.103.507/0001-04`, ativa desde 20/07/2026), com pedidos de registro de marca no INPI protocolados em 24/08/2026 nas classes **NCL 09** (processo `944941419`) e **NCL 42** (processo `944941320`). Em verificação realizada em 30/12/2026, **`comunar.com.br`** estava disponível no Registro.br e a busca no INPI retornou 0 processos para `comunar` (todas as classes) e 0 processos para o radical `comuna` nas classes NCL 09 e 42.
+- **Etapa A — Fundação pré-rebrand (Concluída em 2026-12-30):**
+  - Preferências de leitura das cifras persistidas no banco (`users.preferences` JSONB, migration `20261230160000_add_user_preferences`), com layout (`fontSize`/`columns`) separado por perfil de tela (`compact` vs. `wide`), preferências musicais globais, cache local offline (`v2`), migração automática única do `localStorage` `v1` e sync otimista com debounce.
+  - Endpoints `GET/PATCH /api/v1/worship-charts/preferences` escopados ao próprio usuário autenticado.
+  - Helper `getPublicAppOrigin()` (`VITE_PUBLIC_URL` opcional) centralizando geração de links públicos (convites, repertório WhatsApp, QR Codes e Política de Privacidade) e preparando para app mobile e futura troca de domínio.
+  - Constantes centralizadas `APP_BRAND` em `packages/shared/src/brand.ts`.
+- **Etapa B — Rebrand visual `Comuniva` → `Comunar` (Próxima, sem troca de domínio):**
+  - Atualizar `APP_BRAND`, textos da UI, `index.html`, `site.webmanifest`, `og-image.png`, exportações PNG/WhatsApp/QR, Swagger/`User-Agent`, rótulos visíveis da ponte Holyrics (mantendo compatibilidade de env vars) e revisão completa da Política de Privacidade (todos os módulos, `LEADER`, Google Cloud Run e URL dinâmica). *(Monograma "C" + Cruz criado em `BL-010` segue compatível com **Comunar**).*
+- **Etapa C — Domínio e marca (Futura):**
+  - Registrar `comunar.com.br`, apontar DNS na virada, atualizar callbacks/branding OAuth (Google/Microsoft/Supabase) e avaliar registro da marca no INPI (classes NCL 09 e 42).

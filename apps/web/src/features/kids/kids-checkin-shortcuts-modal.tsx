@@ -12,6 +12,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
+import { getPublicAppOrigin } from '@/lib/env';
 import {
   downloadCheckinPlaquePng,
   printAllCheckinPlaques,
@@ -67,7 +68,7 @@ export function KidsCheckinShortcutsModal({
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const origin = getPublicAppOrigin();
 
   const items = useMemo<CheckinPlaqueItem[]>(() => {
     const generalUrl = `${origin}${buildKidsCheckinShortcutPath()}`;

@@ -9,6 +9,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Alert } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { getPublicAppOrigin } from '@/lib/env';
 import {
   FAMILY_MEMBER_ROLE_LABELS,
   GUARDIAN_RELATIONSHIP_LABELS,
@@ -80,7 +81,7 @@ export function FamilyInviteSheet({ mode, onClose, onCreated }: FamilyInviteShee
   const isFamilyMode = mode.kind === FamilyInvitationKind.FAMILY_MEMBER;
   const candidates = candidatesQuery.data?.data ?? [];
   const shareUrl = generatedInvite?.code
-    ? `${window.location.origin}/profile?familyInvite=${generatedInvite.code}`
+    ? `${getPublicAppOrigin()}/profile?familyInvite=${generatedInvite.code}`
     : '';
   const whatsappText = generatedInvite?.code
     ? isFamilyMode
