@@ -1288,7 +1288,7 @@ export function KidsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="moved-code-receipt-title"
-            className="flex w-full max-w-md flex-col gap-3 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-3 overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
           >
             <div className="space-y-1 text-center">
               <h2 id="moved-code-receipt-title" className="text-base font-semibold text-ink">
@@ -1361,7 +1361,7 @@ export function KidsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-open-schedule-title"
-            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
           >
             <div className="space-y-1.5">
               <h2 id="confirm-open-schedule-title" className="text-base font-semibold text-ink">
@@ -1414,7 +1414,7 @@ export function KidsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-cancel-opening-title"
-            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
           >
             <div className="space-y-1.5">
               <h2 id="confirm-cancel-opening-title" className="text-base font-semibold text-ink">
@@ -1470,7 +1470,7 @@ export function KidsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="confirm-close-session-title"
-            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
           >
             <div className="space-y-2">
               <h2 id="confirm-close-session-title" className="text-base font-semibold text-ink">
@@ -1516,6 +1516,7 @@ export function KidsPage() {
               </Button>
               <Button
                 type="button"
+                className="whitespace-normal text-center"
                 disabled={closeSessionMutation.isPending}
                 onClick={() => {
                   void handleCloseSession(
@@ -1548,7 +1549,7 @@ export function KidsPage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="cancel-checkin-title"
-            className="flex w-full max-w-md flex-col gap-4 rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
+            className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-xl border border-border bg-surface p-5 shadow-lg sm:rounded-xl"
           >
             <div className="space-y-1">
               <h2 id="cancel-checkin-title" className="text-base font-semibold text-ink">

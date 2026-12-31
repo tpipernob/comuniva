@@ -78,7 +78,7 @@ export function KidsGenerateOccurrencesSheet({
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="flex w-full max-w-md flex-col gap-4 rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-semibold text-ink">Gerar rodízio</h2>
@@ -89,7 +89,7 @@ export function KidsGenerateOccurrencesSheet({
 
         {errorMessage ? <Alert variant="danger">{errorMessage}</Alert> : null}
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="gen-start" className="text-xs font-semibold text-muted">
               Data inicial
@@ -116,7 +116,7 @@ export function KidsGenerateOccurrencesSheet({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="gen-day" className="text-xs font-semibold text-muted">
               Dia da semana

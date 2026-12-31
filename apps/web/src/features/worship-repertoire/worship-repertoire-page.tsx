@@ -305,7 +305,10 @@ export function WorshipRepertoirePage() {
         {feedbackMessage ? <Alert variant="success">{feedbackMessage}</Alert> : null}
         {errorBanner ? <Alert variant="danger">{errorBanner}</Alert> : null}
 
-        <div className="flex gap-2 border-b border-border pb-2" role="tablist">
+        <div
+          className="no-scrollbar flex gap-2 overflow-x-auto border-b border-border pb-2"
+          role="tablist"
+        >
           <Button
             role="tab"
             aria-selected={activeTab === 'services'}

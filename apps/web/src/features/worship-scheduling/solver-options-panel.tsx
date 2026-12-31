@@ -27,8 +27,8 @@ export function SolverOptionsPanel({
 
   return (
     <Card className="border-primary/40 bg-surface">
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div>
+      <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
           <CardTitle as="h2" className="flex items-center gap-2 text-base">
             <Sparkles className="h-4 w-4 text-primary" aria-hidden="true" />
             <span>Opções geradas pelo motor ({options.length})</span>

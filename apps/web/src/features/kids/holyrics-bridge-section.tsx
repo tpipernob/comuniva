@@ -311,7 +311,7 @@ export function HolyricsBridgeSection() {
           aria-labelledby="holyrics-token-modal-title"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
         >
-          <div className="w-full max-w-lg rounded-lg border border-border bg-surface p-5 shadow-xl">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto overscroll-contain rounded-lg border border-border bg-surface p-5 shadow-xl">
             <div className="flex items-start justify-between gap-2">
               <div className="space-y-1">
                 <h2 id="holyrics-token-modal-title" className="text-base font-semibold text-ink">
@@ -339,8 +339,8 @@ export function HolyricsBridgeSection() {
 
               <div className="space-y-1">
                 <span className="text-xs font-medium text-ink">Token gerado</span>
-                <div className="flex items-center gap-2 rounded-md border border-border bg-surface-muted px-3 py-2">
-                  <code className="flex-1 break-all font-mono text-xs text-ink">
+                <div className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-surface-muted px-3 py-2">
+                  <code className="min-w-0 flex-1 break-all font-mono text-xs text-ink">
                     {tokenModal.plainToken}
                   </code>
                   <Button

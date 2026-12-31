@@ -197,7 +197,9 @@ describe('ScheduleMemberPicker', () => {
       screen.getByText('Nenhuma pessoa habilitada encontrada para esta busca.'),
     ).toBeInTheDocument();
 
-    const toggle = screen.getByRole('button', { name: /Mostrar outras pessoas \(exceção\) \(1\)/i });
+    const toggle = screen.getByRole('button', {
+      name: /Mostrar outras pessoas \(exceção\) \(1\)/i,
+    });
     await user.click(toggle);
 
     expect(screen.getByText('Outras pessoas (exceção) (1)')).toBeInTheDocument();
@@ -398,5 +400,130 @@ describe('ScheduleMemberPicker', () => {
 
     await user.click(screen.getByRole('option', { name: /Bia/i }));
     expect(onSelect).toHaveBeenCalledWith(MEMBERS[2]!.id);
+  });
+
+  it('renders a mobile bottom-sheet dialog inside viewport on narrow screens and closes cleanly', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 375 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 667 });
+
+    try {
+      const svc1 = makeService(SVC_1, [
+        {
+          id: 'assign-current',
+          serviceId: SVC_1,
+          functionId: FN_VOCAL.id,
+          functionName: 'Vocal',
+          functionCategory: WorshipFunctionCategory.VOCAL,
+          functionDisplayOrder: 20,
+          teamMemberId: MEMBERS[1]!.id,
+          personId: MEMBERS[1]!.personId,
+          memberName: 'Ágata',
+          memberGender: PersonGender.FEMALE,
+        },
+      ]);
+
+      render(
+        <ScheduleMemberPicker
+          mode="swap"
+          ariaLabel="Trocar Ágata em Vocal"
+          teamMembers={MEMBERS}
+          allServices={[svc1]}
+          service={svc1}
+          constraints={[]}
+          targetFunction={FN_VOCAL}
+          vocalGender={WorshipSlotGender.ANY}
+          currentAssignmentId="assign-current"
+          currentAssigneeMemberId={MEMBERS[1]!.id}
+          onSelect={onSelect}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Trocar Ágata em Vocal' }));
+
+      const dialog = screen.getByRole('dialog', { name: 'Trocar Ágata em Vocal' });
+      expect(dialog).toHaveAttribute('aria-modal', 'true');
+      expect(dialog.className).toContain('max-h-[85dvh]');
+      expect(
+        within(dialog).getByRole('listbox', { name: 'Trocar Ágata em Vocal' }),
+      ).toBeInTheDocument();
+
+      await user.click(within(dialog).getByRole('button', { name: 'Fechar seleção de pessoa' }));
+      expect(
+        screen.queryByRole('dialog', { name: 'Trocar Ágata em Vocal' }),
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Trocar Ágata em Vocal' }));
+      await user.click(screen.getByRole('option', { name: /Bia/i }));
+      expect(onSelect).toHaveBeenCalledWith(MEMBERS[2]!.id);
+    } finally {
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: originalInnerWidth,
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: originalInnerHeight,
+      });
+    }
+  });
+
+  it('clamps desktop popover within horizontal bounds and flips upward near the bottom edge', async () => {
+    const user = userEvent.setup();
+    const originalInnerWidth = window.innerWidth;
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 768 });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 700 });
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 40,
+      y: 620,
+      top: 620,
+      left: 40,
+      right: 120,
+      bottom: 652,
+      width: 80,
+      height: 32,
+      toJSON: () => ({}),
+    } as DOMRect);
+
+    try {
+      const svc1 = makeService(SVC_1);
+
+      render(
+        <ScheduleMemberPicker
+          mode="swap"
+          ariaLabel="Trocar pessoa"
+          teamMembers={MEMBERS}
+          allServices={[svc1]}
+          service={svc1}
+          constraints={[]}
+          targetFunction={FN_VOCAL}
+          vocalGender={WorshipSlotGender.ANY}
+          onSelect={vi.fn()}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: 'Trocar pessoa' }));
+
+      const listbox = screen.getByRole('listbox', { name: 'Trocar pessoa' });
+      const popover = listbox.parentElement as HTMLElement;
+      expect(Number.parseFloat(popover.style.left)).toBeGreaterThanOrEqual(12);
+      expect(popover.style.bottom).not.toBe('');
+      expect(popover.style.top).toBe('');
+    } finally {
+      rectSpy.mockRestore();
+      Object.defineProperty(window, 'innerWidth', {
+        configurable: true,
+        value: originalInnerWidth,
+      });
+      Object.defineProperty(window, 'innerHeight', {
+        configurable: true,
+        value: originalInnerHeight,
+      });
+    }
   });
 });

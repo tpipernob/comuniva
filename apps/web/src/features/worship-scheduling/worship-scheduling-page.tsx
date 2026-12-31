@@ -588,7 +588,7 @@ export function WorshipSchedulingPage() {
                 <div
                   role="tablist"
                   aria-label="Etapas da escala"
-                  className="flex gap-1 border-b border-border"
+                  className="no-scrollbar flex gap-1 overflow-x-auto border-b border-border"
                 >
                   {[
                     {
@@ -607,7 +607,7 @@ export function WorshipSchedulingPage() {
                       role="tab"
                       aria-selected={activeTab === tab.key}
                       onClick={() => setActiveTab(tab.key)}
-                      className={`min-h-11 border-b-2 px-3 text-sm transition-colors ${
+                      className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm transition-colors ${
                         activeTab === tab.key
                           ? 'border-primary font-medium text-primary'
                           : 'border-transparent text-muted hover:text-ink'
@@ -641,8 +641,8 @@ export function WorshipSchedulingPage() {
                     ) : (
                       detail.services.map((service) => (
                         <Card key={service.id}>
-                          <CardHeader className="flex flex-row items-start justify-between gap-2">
-                            <div>
+                          <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                            <div className="min-w-0">
                               <CardTitle as="h3" className="text-base">
                                 {service.title}
                               </CardTitle>
@@ -944,8 +944,8 @@ export function WorshipSchedulingPage() {
               /* Member view */
               <div className="flex flex-col gap-4">
                 <Card>
-                  <CardHeader className="flex flex-row items-center justify-between gap-3">
-                    <div>
+                  <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
                       <CardTitle as="h2" className="text-base">
                         Minhas restrições e preferências
                       </CardTitle>

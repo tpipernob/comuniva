@@ -53,7 +53,11 @@ export function PdfExportPopover({
     if (mobile || !triggerRef.current) return;
 
     const rect = triggerRef.current.getBoundingClientRect();
-    const top = Math.min(rect.bottom + 8, Math.max(VIEWPORT_PADDING, window.innerHeight - 220));
+    const estimatedHeight = panelRef.current?.offsetHeight || 260;
+    const top = Math.min(
+      rect.bottom + 8,
+      Math.max(VIEWPORT_PADDING, window.innerHeight - estimatedHeight - VIEWPORT_PADDING),
+    );
     const left = Math.max(
       VIEWPORT_PADDING,
       Math.min(rect.right - POPOVER_WIDTH, window.innerWidth - POPOVER_WIDTH - VIEWPORT_PADDING),
@@ -128,10 +132,10 @@ export function PdfExportPopover({
                 aria-label="Opções de exportação PDF"
                 style={isMobile ? undefined : { top: coords.top, left: coords.left }}
                 className={cn(
-                  'z-50 flex flex-col gap-3 border border-border bg-surface shadow-xl',
+                  'z-50 flex flex-col gap-3 overflow-y-auto overscroll-contain border border-border bg-surface shadow-xl',
                   isMobile
-                    ? 'fixed inset-x-4 bottom-4 mx-auto max-w-sm rounded-xl p-4'
-                    : 'fixed w-64 rounded-lg p-3',
+                    ? 'fixed inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] mx-auto max-h-[85dvh] max-w-sm rounded-xl p-4'
+                    : 'fixed max-h-[calc(100dvh-24px)] w-64 rounded-lg p-3',
                 )}
               >
                 {isMobile ? (

@@ -85,7 +85,7 @@ export function KidsYearCreateSheet({
     >
       <form
         onSubmit={(e) => void handleSubmit(e)}
-        className="flex w-full max-w-md flex-col gap-4 rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col gap-4 overflow-y-auto overscroll-contain rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl"
       >
         <div className="flex items-center justify-between">
           <h2 className="font-display text-xl font-semibold text-ink">Novo ciclo anual</h2>
