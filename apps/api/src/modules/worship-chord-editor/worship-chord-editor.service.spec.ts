@@ -49,6 +49,13 @@ function createMocks() {
       upsert: jest.fn(),
       deleteMany: jest.fn(),
     },
+    worshipSongTablature: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
   };
 
   const prisma = {
@@ -65,6 +72,13 @@ function createMocks() {
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
       upsert: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    worshipSongTablature: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      update: jest.fn(),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     worshipServiceRepertoireItem: {
@@ -525,6 +539,96 @@ describe('WorshipChordEditorService', () => {
           worshipCharts: res.preferences,
         },
       },
+    });
+  });
+
+  it('creates, updates, reorders, and deletes song tablatures while enforcing limits and invariants', async () => {
+    const { service, tx, prisma } = createMocks();
+    const now = new Date('2026-12-31T10:00:00.000Z');
+    const tabId1 = '77777777-7777-4777-8777-777777777771';
+    const tabId2 = '77777777-7777-4777-8777-777777777772';
+
+    // Create first tablature
+    tx.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID });
+    tx.worshipSongTablature.findMany.mockResolvedValueOnce([]);
+    tx.worshipSongTablature.create.mockResolvedValueOnce({
+      id: tabId1,
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      instrument: 'GUITAR_6',
+      tuning: 'STANDARD',
+      part: 'INTRO',
+      partLabel: null,
+      baseKey: 'G',
+      notes: 'Delay 1/8',
+      displayOrder: 0,
+      content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 5 } } }] },
+      createdByUserId: USER_ID,
+      updatedByUserId: USER_ID,
+      updatedByUser: { id: USER_ID, name: 'Membro Louvor' },
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const created = await service.createSongTablature(MEMBER_ACTOR, SONG_ID, {
+      instrument: 'GUITAR_6',
+      tuning: 'STANDARD',
+      part: 'INTRO',
+      baseKey: 'G',
+      notes: 'Delay 1/8',
+      content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 5 } } }] },
+    });
+    expect(created.id).toBe(tabId1);
+    expect(created.displayOrder).toBe(0);
+    expect(created.updatedByName).toBe('Membro Louvor');
+
+    // Enforce MAX_TABLATURES_PER_SONG = 20
+    tx.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID });
+    tx.worshipSongTablature.findMany.mockResolvedValueOnce(
+      Array.from({ length: 20 }, (_, i) => ({ id: `id-${i}`, displayOrder: i })),
+    );
+    await expect(
+      service.createSongTablature(MEMBER_ACTOR, SONG_ID, {
+        instrument: 'GUITAR_6',
+        tuning: 'STANDARD',
+        part: 'SOLO',
+        content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 7 } } }] },
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
+
+    // Reject PATCH switching to BASS_4 when existing content has string index 5
+    tx.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID });
+    tx.worshipSongTablature.findFirst.mockResolvedValueOnce({
+      id: tabId1,
+      churchId: CHURCH_ID,
+      songId: SONG_ID,
+      instrument: 'GUITAR_6',
+      tuning: 'STANDARD',
+      part: 'INTRO',
+      partLabel: null,
+      baseKey: 'G',
+      notes: null,
+      displayOrder: 0,
+      content: { version: 1, columns: [{ type: 'step', notes: { '5': { fret: 3 } } }] },
+    });
+    await expect(
+      service.updateSongTablature(MEMBER_ACTOR, SONG_ID, tabId1, {
+        instrument: 'BASS_4',
+      }),
+    ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
+
+    // Reorder requires exact set of current IDs
+    tx.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID });
+    tx.worshipSongTablature.findMany.mockResolvedValueOnce([{ id: tabId1 }, { id: tabId2 }]);
+    await expect(
+      service.reorderSongTablatures(MEMBER_ACTOR, SONG_ID, { tablatureIds: [tabId1] }),
+    ).rejects.toMatchObject({ status: HttpStatus.BAD_REQUEST });
+
+    // Delete returns 404 when not found
+    prisma.worshipSong.findFirst.mockResolvedValueOnce({ id: SONG_ID });
+    prisma.worshipSongTablature.deleteMany.mockResolvedValueOnce({ count: 0 });
+    await expect(service.deleteSongTablature(MEMBER_ACTOR, SONG_ID, tabId2)).rejects.toMatchObject({
+      status: HttpStatus.NOT_FOUND,
     });
   });
 });

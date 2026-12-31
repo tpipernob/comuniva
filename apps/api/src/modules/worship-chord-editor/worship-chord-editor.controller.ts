@@ -15,15 +15,22 @@ import {
   ChartRevisionParamsSchema,
   ChartServiceIdParamSchema,
   ChartSongIdParamSchema,
+  ChartTablatureParamsSchema,
+  CreateWorshipSongTablatureSchema,
   ImportChordChartUrlSchema,
+  ReorderWorshipSongTablaturesSchema,
   RestoreWorshipSongChartRevisionSchema,
   UpdateWorshipChartPreferencesSchema,
+  UpdateWorshipSongTablatureSchema,
   UpsertWorshipSongChartCustomizationSchema,
   UpsertWorshipSongChartSchema,
+  type CreateWorshipSongTablatureInput,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
+  type ReorderWorshipSongTablaturesInput,
   type RestoreWorshipSongChartRevisionInput,
   type UpdateWorshipChartPreferencesInput,
+  type UpdateWorshipSongTablatureInput,
   type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
   type WorshipChartPreferencesResponseDto,
@@ -31,6 +38,8 @@ import {
   type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
   type WorshipSongChartRevisionsResponseDto,
+  type WorshipSongTablatureDto,
+  type WorshipSongTablaturesResponseDto,
 } from '@comuniva/shared';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
@@ -173,6 +182,84 @@ export class WorshipChordEditorController {
     @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
   ): Promise<void> {
     await this.worshipChordEditorService.deleteSongChartCustomization(actor, params.songId);
+  }
+
+  @Post('songs/:songId/tablatures')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Cria uma nova tablatura estruturada vinculada à música',
+  })
+  @ApiResponse({ status: 201, description: 'Tablatura criada com sucesso' })
+  @ApiResponse({ status: 400, description: 'Dados inválidos ou limite por música atingido' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música não encontrada nesta igreja' })
+  async createSongTablature(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+    @Body(new ZodValidationPipe(CreateWorshipSongTablatureSchema))
+    input: CreateWorshipSongTablatureInput,
+  ): Promise<WorshipSongTablatureDto> {
+    return this.worshipChordEditorService.createSongTablature(actor, params.songId, input);
+  }
+
+  @Put('songs/:songId/tablatures/reorder')
+  @ApiOperation({
+    summary: 'Reordena as tablaturas de uma música',
+  })
+  @ApiResponse({ status: 200, description: 'Tablaturas reordenadas com sucesso' })
+  @ApiResponse({ status: 400, description: 'Lista de ordenação inválida' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música não encontrada nesta igreja' })
+  async reorderSongTablatures(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartSongIdParamSchema)) params: { songId: string },
+    @Body(new ZodValidationPipe(ReorderWorshipSongTablaturesSchema))
+    input: ReorderWorshipSongTablaturesInput,
+  ): Promise<WorshipSongTablaturesResponseDto> {
+    return this.worshipChordEditorService.reorderSongTablatures(actor, params.songId, input);
+  }
+
+  @Patch('songs/:songId/tablatures/:tablatureId')
+  @ApiOperation({
+    summary: 'Atualiza metadados ou conteúdo de uma tablatura da música',
+  })
+  @ApiResponse({ status: 200, description: 'Tablatura atualizada com sucesso' })
+  @ApiResponse({ status: 400, description: 'Combinação de instrumento/afinação/conteúdo inválida' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música ou tablatura não encontrada' })
+  async updateSongTablature(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartTablatureParamsSchema))
+    params: { songId: string; tablatureId: string },
+    @Body(new ZodValidationPipe(UpdateWorshipSongTablatureSchema))
+    input: UpdateWorshipSongTablatureInput,
+  ): Promise<WorshipSongTablatureDto> {
+    return this.worshipChordEditorService.updateSongTablature(
+      actor,
+      params.songId,
+      params.tablatureId,
+      input,
+    );
+  }
+
+  @Delete('songs/:songId/tablatures/:tablatureId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Remove uma tablatura da música',
+  })
+  @ApiResponse({ status: 204, description: 'Tablatura removida com sucesso' })
+  @ApiResponse({ status: 403, description: 'Usuário não faz parte da equipe de louvor' })
+  @ApiResponse({ status: 404, description: 'Música ou tablatura não encontrada' })
+  async deleteSongTablature(
+    @CurrentUser() actor: AuthenticatedContext,
+    @Param(new ZodValidationPipe(ChartTablatureParamsSchema))
+    params: { songId: string; tablatureId: string },
+  ): Promise<void> {
+    await this.worshipChordEditorService.deleteSongTablature(
+      actor,
+      params.songId,
+      params.tablatureId,
+    );
   }
 
   @Get('services/:serviceId')

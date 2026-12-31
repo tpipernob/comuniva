@@ -150,6 +150,7 @@ model Church {
   worshipSongCharts                WorshipSongChart[]
   worshipSongChartRevisions        WorshipSongChartRevision[]
   worshipSongChartCustomizations   WorshipSongChartCustomization[]
+  worshipSongTablatures            WorshipSongTablature[]
   kidsChurchSettings               KidsChurchSettings?
   kidsTeamMembers                  KidsTeamMember[]
   kidsRooms                        KidsRoom[]
@@ -189,6 +190,8 @@ model User {
   updatedWorshipSongCharts       WorshipSongChart[]          @relation("ChartUpdatedByUser")
   editedWorshipSongChartRevisions WorshipSongChartRevision[] @relation("ChartRevisionEditedByUser")
   worshipSongChartCustomizations WorshipSongChartCustomization[] @relation("ChartCustomizationUser")
+  createdWorshipSongTablatures   WorshipSongTablature[]          @relation("TablatureCreatedByUser")
+  updatedWorshipSongTablatures   WorshipSongTablature[]          @relation("TablatureUpdatedByUser")
   openedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionOpenedByUser")
   closedKidsSessions        KidsCheckinSession[]             @relation("KidsSessionClosedByUser")
   checkedInKids             KidsCheckin[]                    @relation("KidsCheckinCheckedInByUser")
@@ -788,6 +791,7 @@ model WorshipSong {
   repertoireItems WorshipServiceRepertoireItem[]
   chordChart      WorshipSongChart?
   chartCustomizations WorshipSongChartCustomization[]
+  tablatures      WorshipSongTablature[]
 
   @@index([churchId, isActive, title])
   @@index([createdByUserId])
@@ -931,6 +935,69 @@ model WorshipSongChartCustomization {
   @@index([songId])
   @@index([userId])
   @@map("worship_song_chart_customizations")
+}
+
+enum WorshipTablatureInstrument {
+  GUITAR_6
+  ACOUSTIC_GUITAR_6
+  BASS_4
+  BASS_5
+  UKULELE_4
+
+  @@map("worship_tablature_instrument")
+}
+
+enum WorshipTablatureTuning {
+  STANDARD
+  DROP_D
+  HALF_STEP_DOWN
+  FULL_STEP_DOWN
+
+  @@map("worship_tablature_tuning")
+}
+
+enum WorshipTablaturePart {
+  INTRO
+  RIFF
+  VERSE
+  PRE_CHORUS
+  CHORUS
+  BRIDGE
+  SOLO
+  INTERLUDE
+  OUTRO
+  CUSTOM
+
+  @@map("worship_tablature_part")
+}
+
+model WorshipSongTablature {
+  id              String                     @id @default(uuid()) @db.Uuid
+  churchId        String                     @map("church_id") @db.Uuid
+  songId          String                     @map("song_id") @db.Uuid
+  instrument      WorshipTablatureInstrument
+  tuning          WorshipTablatureTuning     @default(STANDARD)
+  part            WorshipTablaturePart
+  partLabel       String?                    @map("part_label") @db.VarChar(60)
+  baseKey         String?                    @map("base_key") @db.VarChar(6)
+  notes           String?                    @db.VarChar(300)
+  displayOrder    Int                        @default(0) @map("display_order")
+  content         Json                       @db.JsonB
+  createdByUserId String?                    @map("created_by_user_id") @db.Uuid
+  updatedByUserId String?                    @map("updated_by_user_id") @db.Uuid
+  createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  church        Church      @relation(fields: [churchId], references: [id], onDelete: Restrict)
+  song          WorshipSong @relation(fields: [songId], references: [id], onDelete: Cascade)
+  createdByUser User?       @relation("TablatureCreatedByUser", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  updatedByUser User?       @relation("TablatureUpdatedByUser", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([churchId, songId, displayOrder, createdAt])
+  @@index([songId])
+  @@index([createdByUserId])
+  @@index([updatedByUserId])
+  @@map("worship_song_tablatures")
 }
 
 // --- Kids Check-in Module ---

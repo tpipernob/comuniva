@@ -13,19 +13,27 @@ const ACTOR: AuthenticatedContext = {
 };
 
 describe('WorshipChordEditorController', () => {
-  it('delegates all 10 routes to WorshipChordEditorService', async () => {
+  it('delegates all 14 routes to WorshipChordEditorService', async () => {
     const mockService = {
       getChartPreferences: jest.fn().mockResolvedValue({ hasStoredPreferences: false }),
       updateChartPreferences: jest.fn().mockResolvedValue({ hasStoredPreferences: true }),
       importFromUrl: jest.fn().mockResolvedValue({ provider: 'cifraclub' }),
-      getSongChart: jest.fn().mockResolvedValue({ chart: null, customization: null }),
-      upsertSongChart: jest.fn().mockResolvedValue({ chart: { version: 1 }, customization: null }),
+      getSongChart: jest
+        .fn()
+        .mockResolvedValue({ chart: null, customization: null, tablatures: [] }),
+      upsertSongChart: jest
+        .fn()
+        .mockResolvedValue({ chart: { version: 1 }, customization: null, tablatures: [] }),
       listSongChartRevisions: jest.fn().mockResolvedValue({ data: [] }),
       restoreSongChartRevision: jest
         .fn()
-        .mockResolvedValue({ chart: { version: 2 }, customization: null }),
+        .mockResolvedValue({ chart: { version: 2 }, customization: null, tablatures: [] }),
       upsertSongChartCustomization: jest.fn().mockResolvedValue({ isOutdated: false }),
       deleteSongChartCustomization: jest.fn().mockResolvedValue(undefined),
+      createSongTablature: jest.fn().mockResolvedValue({ id: 'tab-1' }),
+      updateSongTablature: jest.fn().mockResolvedValue({ id: 'tab-1' }),
+      deleteSongTablature: jest.fn().mockResolvedValue(undefined),
+      reorderSongTablatures: jest.fn().mockResolvedValue({ data: [] }),
       getServiceCharts: jest.fn().mockResolvedValue({ items: [] }),
     };
 
@@ -50,6 +58,27 @@ describe('WorshipChordEditorController', () => {
       { config: { sectionOrder: [], sections: {} } },
     );
     await controller.deleteSongChartCustomization(ACTOR, { songId: 'song-1' });
+    await controller.createSongTablature(
+      ACTOR,
+      { songId: 'song-1' },
+      {
+        instrument: 'GUITAR_6',
+        tuning: 'STANDARD',
+        part: 'INTRO',
+        content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 5 } } }] },
+      },
+    );
+    await controller.updateSongTablature(
+      ACTOR,
+      { songId: 'song-1', tablatureId: 'tab-1' },
+      { notes: 'Delay 1/8' },
+    );
+    await controller.deleteSongTablature(ACTOR, { songId: 'song-1', tablatureId: 'tab-1' });
+    await controller.reorderSongTablatures(
+      ACTOR,
+      { songId: 'song-1' },
+      { tablatureIds: ['tab-1'] },
+    );
     await controller.getServiceCharts(ACTOR, { serviceId: 'svc-1' });
 
     expect(mockService.getChartPreferences).toHaveBeenCalledTimes(1);
@@ -61,6 +90,10 @@ describe('WorshipChordEditorController', () => {
     expect(mockService.restoreSongChartRevision).toHaveBeenCalledTimes(1);
     expect(mockService.upsertSongChartCustomization).toHaveBeenCalledTimes(1);
     expect(mockService.deleteSongChartCustomization).toHaveBeenCalledTimes(1);
+    expect(mockService.createSongTablature).toHaveBeenCalledTimes(1);
+    expect(mockService.updateSongTablature).toHaveBeenCalledTimes(1);
+    expect(mockService.deleteSongTablature).toHaveBeenCalledTimes(1);
+    expect(mockService.reorderSongTablatures).toHaveBeenCalledTimes(1);
     expect(mockService.getServiceCharts).toHaveBeenCalledTimes(1);
   });
 });

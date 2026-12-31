@@ -38,6 +38,7 @@ class InMemoryChordEditorPrisma {
   worshipSongCharts: StoredRecord[] = [];
   worshipSongChartRevisions: StoredRecord[] = [];
   worshipSongChartCustomizations: StoredRecord[] = [];
+  worshipSongTablatures: StoredRecord[] = [];
 
   private hydrateChart(chart: StoredRecord | undefined) {
     if (!chart) return null;
@@ -374,6 +375,94 @@ class InMemoryChordEditorPrisma {
           ),
       );
       return { count: before - this.worshipSongChartCustomizations.length };
+    },
+  };
+
+  private hydrateTablature(tab: StoredRecord) {
+    const updatedByUser = this.users.find((u) => u.id === tab.updatedByUserId) ?? null;
+    return {
+      ...tab,
+      updatedByUser: updatedByUser ? { id: updatedByUser.id, name: updatedByUser.name } : null,
+    };
+  }
+
+  worshipSongTablature = {
+    findFirst: async ({
+      where,
+    }: {
+      where: { id?: string; churchId?: string; songId?: string };
+    }) => {
+      const found =
+        this.worshipSongTablatures.find(
+          (t) =>
+            (!where.id || t.id === where.id) &&
+            (!where.churchId || t.churchId === where.churchId) &&
+            (!where.songId || t.songId === where.songId),
+        ) ?? null;
+      return found ? this.hydrateTablature(found) : null;
+    },
+    findMany: async ({
+      where,
+    }: {
+      where: { churchId?: string; songId?: string | { in: string[] } };
+    }) => {
+      const allowedSongs =
+        typeof where.songId === 'object' && where.songId !== null && 'in' in where.songId
+          ? new Set(where.songId.in)
+          : null;
+      const singleSongId = typeof where.songId === 'string' ? where.songId : null;
+
+      return this.worshipSongTablatures
+        .filter(
+          (t) =>
+            (!where.churchId || t.churchId === where.churchId) &&
+            (!singleSongId || t.songId === singleSongId) &&
+            (!allowedSongs || allowedSongs.has(String(t.songId))),
+        )
+        .sort((a, b) => {
+          const orderDiff = Number(a.displayOrder) - Number(b.displayOrder);
+          if (orderDiff !== 0) return orderDiff;
+          return (a.createdAt as Date).getTime() - (b.createdAt as Date).getTime();
+        })
+        .map((t) => this.hydrateTablature(t));
+    },
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      const now = new Date();
+      const record: StoredRecord = {
+        id: randomUUID(),
+        ...data,
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.worshipSongTablatures.push(record);
+      return this.hydrateTablature(record);
+    },
+    update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+      const idx = this.worshipSongTablatures.findIndex((t) => t.id === where.id);
+      if (idx === -1) throw new Error('Tablature not found');
+      const next: StoredRecord = {
+        ...this.worshipSongTablatures[idx]!,
+        ...data,
+        updatedAt: new Date(),
+      };
+      this.worshipSongTablatures[idx] = next;
+      return this.hydrateTablature(next);
+    },
+    deleteMany: async ({
+      where,
+    }: {
+      where: { id?: string; churchId?: string; songId?: string };
+    }) => {
+      const before = this.worshipSongTablatures.length;
+      this.worshipSongTablatures = this.worshipSongTablatures.filter(
+        (t) =>
+          !(
+            (!where.id || t.id === where.id) &&
+            (!where.churchId || t.churchId === where.churchId) &&
+            (!where.songId || t.songId === where.songId)
+          ),
+      );
+      return { count: before - this.worshipSongTablatures.length };
     },
   };
 
@@ -795,5 +884,111 @@ describe('WorshipChordEditorModule (e2e)', () => {
       .expect(200);
     expect(afterDelete.body.customization).toBeNull();
     expect(afterDelete.body.chart.version).toBe(14);
+  });
+
+  it('supports full tablature CRUD, reordering, batch loading on service charts, RBAC and church isolation without changing chart version', async () => {
+    const tabPayload = {
+      instrument: 'GUITAR_6',
+      tuning: 'STANDARD',
+      part: 'INTRO',
+      baseKey: 'G',
+      notes: 'Delay pontuado 1/8',
+      content: {
+        version: 1,
+        columns: [
+          { type: 'step', notes: { '0': { fret: 3 }, '1': { fret: 0 } } },
+          { type: 'bar' },
+          { type: 'step', notes: { '0': { fret: 5, technique: 'h' } } },
+        ],
+      },
+    };
+
+    // Outsider blocked
+    await request(app.getHttpServer())
+      .post(`/worship-charts/songs/${songAId}/tablatures`)
+      .set('Authorization', 'Bearer tok-outsider')
+      .send(tabPayload)
+      .expect(403);
+
+    // Other church song returns 404
+    await request(app.getHttpServer())
+      .post(`/worship-charts/songs/${songBId}/tablatures`)
+      .set('Authorization', 'Bearer tok-leader')
+      .send(tabPayload)
+      .expect(404);
+
+    // Member creates tab 1 (Guitarra Intro)
+    const create1 = await request(app.getHttpServer())
+      .post(`/worship-charts/songs/${songAId}/tablatures`)
+      .set('Authorization', 'Bearer tok-member')
+      .send(tabPayload)
+      .expect(201);
+    expect(create1.body.instrument).toBe('GUITAR_6');
+    expect(create1.body.displayOrder).toBe(0);
+
+    // Leader creates tab 2 (Baixo 4c Riff)
+    const create2 = await request(app.getHttpServer())
+      .post(`/worship-charts/songs/${songAId}/tablatures`)
+      .set('Authorization', 'Bearer tok-leader')
+      .send({
+        instrument: 'BASS_4',
+        tuning: 'DROP_D',
+        part: 'CUSTOM',
+        partLabel: 'Groove da Ponte',
+        content: {
+          version: 1,
+          columns: [{ type: 'step', notes: { '3': { fret: 0 } } }],
+        },
+      })
+      .expect(201);
+    expect(create2.body.displayOrder).toBe(1);
+
+    // Reorder puts tab 2 first
+    const reordered = await request(app.getHttpServer())
+      .put(`/worship-charts/songs/${songAId}/tablatures/reorder`)
+      .set('Authorization', 'Bearer tok-member')
+      .send({ tablatureIds: [create2.body.id, create1.body.id] })
+      .expect(200);
+    expect(reordered.body.data.map((t: { id: string }) => t.id)).toEqual([
+      create2.body.id,
+      create1.body.id,
+    ]);
+
+    // Update tab 1 notes
+    const updated = await request(app.getHttpServer())
+      .patch(`/worship-charts/songs/${songAId}/tablatures/${create1.body.id}`)
+      .set('Authorization', 'Bearer tok-leader')
+      .send({ notes: 'Drive leve + delay' })
+      .expect(200);
+    expect(updated.body.notes).toBe('Drive leve + delay');
+
+    // Song detail returns both tabs in order AND chart version remains untouched (still 14)
+    const songRes = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(songRes.body.chart.version).toBe(14);
+    expect(songRes.body.tablatures).toHaveLength(2);
+    expect(songRes.body.tablatures[0].id).toBe(create2.body.id);
+
+    // Service charts batch-loads tablatures in the same round-trip
+    const serviceRes = await request(app.getHttpServer())
+      .get(`/worship-charts/services/${publishedServiceId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(serviceRes.body.items[0].tablatures).toHaveLength(2);
+
+    // Delete tab 2
+    await request(app.getHttpServer())
+      .delete(`/worship-charts/songs/${songAId}/tablatures/${create2.body.id}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(204);
+
+    const afterDelete = await request(app.getHttpServer())
+      .get(`/worship-charts/songs/${songAId}`)
+      .set('Authorization', 'Bearer tok-member')
+      .expect(200);
+    expect(afterDelete.body.tablatures).toHaveLength(1);
+    expect(afterDelete.body.tablatures[0].id).toBe(create1.body.id);
   });
 });
