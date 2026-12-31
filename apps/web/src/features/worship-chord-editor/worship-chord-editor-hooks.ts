@@ -1,7 +1,10 @@
 import type {
+  CreateWorshipSongTablatureInput,
   ImportChordChartUrlInput,
+  ReorderWorshipSongTablaturesInput,
   RestoreWorshipSongChartRevisionInput,
   UpdateWorshipChartPreferencesInput,
+  UpdateWorshipSongTablatureInput,
   UpsertWorshipSongChartCustomizationInput,
   UpsertWorshipSongChartInput,
   WorshipSongChartDetailResponseDto,
@@ -132,6 +135,95 @@ export function useDeleteSongChartCustomizationMutation() {
       queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
         worshipChordEditorKeys.songChart(songId),
         (prev) => (prev ? { ...prev, customization: null } : prev),
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
+  });
+}
+
+export function useCreateSongTablatureMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: CreateWorshipSongTablatureInput) =>
+      worshipChordEditorApi.createSongTablature(songId, input),
+    onSuccess: (created) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) => (prev ? { ...prev, tablatures: [...prev.tablatures, created] } : prev),
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
+  });
+}
+
+export function useUpdateSongTablatureMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      tablatureId,
+      input,
+    }: {
+      tablatureId: string;
+      input: UpdateWorshipSongTablatureInput;
+    }) => worshipChordEditorApi.updateSongTablature(songId, tablatureId, input),
+    onSuccess: (updated) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                tablatures: prev.tablatures.map((tab) => (tab.id === updated.id ? updated : tab)),
+              }
+            : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
+  });
+}
+
+export function useDeleteSongTablatureMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (tablatureId: string) =>
+      worshipChordEditorApi.deleteSongTablature(songId, tablatureId),
+    onSuccess: (_data, tablatureId) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) =>
+          prev
+            ? {
+                ...prev,
+                tablatures: prev.tablatures.filter((tab) => tab.id !== tablatureId),
+              }
+            : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
+      void queryClient.invalidateQueries({
+        queryKey: [...worshipChordEditorKeys.all, 'service'],
+      });
+    },
+  });
+}
+
+export function useReorderSongTablaturesMutation(songId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: ReorderWorshipSongTablaturesInput) =>
+      worshipChordEditorApi.reorderSongTablatures(songId, input),
+    onSuccess: ({ data }) => {
+      queryClient.setQueryData<WorshipSongChartDetailResponseDto | undefined>(
+        worshipChordEditorKeys.songChart(songId),
+        (prev) => (prev ? { ...prev, tablatures: data } : prev),
       );
       void queryClient.invalidateQueries({ queryKey: worshipChordEditorKeys.songChart(songId) });
       void queryClient.invalidateQueries({

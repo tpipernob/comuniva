@@ -18,6 +18,7 @@ import {
   type ChartLine,
   type ChordChartViewMode,
   type MusicalKey,
+  type WorshipSongTablatureDto,
 } from '@comuniva/shared';
 import {
   ArrowDown,
@@ -36,6 +37,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 import { CHART_HIGHLIGHT_OPTIONS, getHighlightStyle } from './chart-customization-styles';
+import { TablatureViewer } from './tablature-viewer';
+
+export type ChartViewerActiveTab = 'chart' | 'tabs';
 
 export interface ChartViewerProps {
   contentChordPro: string;
@@ -46,6 +50,16 @@ export interface ChartViewerProps {
   onCapoChange?: (nextCapo: number) => void;
   viewMode: ChordChartViewMode;
   onViewModeChange?: (mode: ChordChartViewMode) => void;
+  activeTab?: ChartViewerActiveTab;
+  onActiveTabChange?: (tab: ChartViewerActiveTab) => void;
+  tablatures?: WorshipSongTablatureDto[];
+  tablatureReadOnly?: boolean;
+  tablatureManageLinkTo?: string;
+  onAddTablature?: () => void;
+  onEditTablature?: (tablature: WorshipSongTablatureDto) => void;
+  onDeleteTablature?: (tablature: WorshipSongTablatureDto) => Promise<void> | void;
+  onReorderTablatures?: (orderedIds: string[]) => Promise<void> | void;
+  isMutatingTablature?: boolean;
   columns: 1 | 2;
   onColumnsChange?: (columns: 1 | 2) => void;
   fontSize: number;
@@ -151,6 +165,16 @@ export function ChartViewer({
   onCapoChange,
   viewMode,
   onViewModeChange,
+  activeTab = 'chart',
+  onActiveTabChange,
+  tablatures = [],
+  tablatureReadOnly = false,
+  tablatureManageLinkTo,
+  onAddTablature,
+  onEditTablature,
+  onDeleteTablature,
+  onReorderTablatures,
+  isMutatingTablature = false,
   columns,
   onColumnsChange,
   fontSize,
@@ -345,42 +369,66 @@ export function ChartViewer({
     });
   }
 
+  const isTabsTab = activeTab === 'tabs';
   const showOutdatedBanner =
-    !isCustomizing && isOutdatedCustomization && hasActiveCustom && useCustomVersion;
+    !isTabsTab && !isCustomizing && isOutdatedCustomization && hasActiveCustom && useCustomVersion;
 
   return (
     <div className="flex flex-col gap-4">
       {!hideToolbar ? (
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2.5">
           {/* View modes */}
-          {onViewModeChange ? (
+          {onViewModeChange || onActiveTabChange ? (
             <div className="flex items-center rounded-md border border-border bg-surface-muted p-0.5">
-              {(
-                [
-                  { id: 'full', label: 'Completa' },
-                  { id: 'compact', label: 'Compacta' },
-                  { id: 'lyrics', label: 'Letra' },
-                ] as const
-              ).map((option) => (
+              {onViewModeChange
+                ? (
+                    [
+                      { id: 'full', label: 'Completa' },
+                      { id: 'compact', label: 'Compacta' },
+                      { id: 'lyrics', label: 'Letra' },
+                    ] as const
+                  ).map((option) => {
+                    const isActive = !isTabsTab && viewMode === option.id;
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        onClick={() => {
+                          onActiveTabChange?.('chart');
+                          onViewModeChange(option.id);
+                        }}
+                        className={cn(
+                          'rounded px-2.5 py-1 text-xs font-medium transition-colors',
+                          isActive ? 'bg-primary text-primary-fg' : 'text-ink hover:bg-surface',
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })
+                : null}
+              {onActiveTabChange ? (
                 <button
-                  key={option.id}
                   type="button"
-                  onClick={() => onViewModeChange(option.id)}
+                  onClick={() => {
+                    if (isCustomizing) {
+                      onCancelCustomizing?.();
+                    }
+                    onActiveTabChange('tabs');
+                  }}
                   className={cn(
                     'rounded px-2.5 py-1 text-xs font-medium transition-colors',
-                    viewMode === option.id
-                      ? 'bg-primary text-primary-fg'
-                      : 'text-ink hover:bg-surface',
+                    isTabsTab ? 'bg-primary text-primary-fg' : 'text-ink hover:bg-surface',
                   )}
                 >
-                  {option.label}
+                  Tablaturas{tablatures.length > 0 ? ` (${tablatures.length})` : ''}
                 </button>
-              ))}
+              ) : null}
             </div>
           ) : null}
 
           {/* Key transposition controls */}
-          {viewMode !== 'lyrics' && onTargetKeyChange ? (
+          {(isTabsTab || viewMode !== 'lyrics') && onTargetKeyChange ? (
             <div className="flex items-center gap-1">
               <Button
                 type="button"
@@ -417,7 +465,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Sharp / Flat toggle */}
-          {viewMode !== 'lyrics' && onAccidentalChange ? (
+          {(isTabsTab || viewMode !== 'lyrics') && onAccidentalChange ? (
             <div className="flex items-center rounded-md border border-border bg-surface-muted p-0.5">
               {(['sharp', 'flat'] as const).map((pref) => (
                 <button
@@ -438,7 +486,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Capo selector */}
-          {viewMode !== 'lyrics' && onCapoChange ? (
+          {(isTabsTab || viewMode !== 'lyrics') && onCapoChange ? (
             <label className="flex items-center gap-1.5 text-xs text-muted">
               <span>Capo</span>
               <select
@@ -484,7 +532,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Columns (tablet/desktop only; mobile always renders 1 column) */}
-          {onColumnsChange && viewMode !== 'lyrics' ? (
+          {!isTabsTab && onColumnsChange && viewMode !== 'lyrics' ? (
             <div
               role="group"
               aria-label="Colunas na tela"
@@ -508,7 +556,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Tabs toggle */}
-          {hasTabs && onShowTabsChange && viewMode === 'full' ? (
+          {!isTabsTab && hasTabs && onShowTabsChange && viewMode === 'full' ? (
             <Button
               type="button"
               variant={showTabs ? 'secondary' : 'outline'}
@@ -520,7 +568,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Copy clean lyrics button */}
-          {!isCustomizing && viewMode === 'lyrics' && lyricSections.length > 0 ? (
+          {!isTabsTab && !isCustomizing && viewMode === 'lyrics' && lyricSections.length > 0 ? (
             <Button
               type="button"
               variant="outline"
@@ -539,7 +587,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Personal version / Original toggle */}
-          {!isCustomizing && hasActiveCustom && onUseCustomVersionChange ? (
+          {!isTabsTab && !isCustomizing && hasActiveCustom && onUseCustomVersionChange ? (
             <div
               role="group"
               aria-label="Versão exibida"
@@ -569,7 +617,7 @@ export function ChartViewer({
           ) : null}
 
           {/* Customize button */}
-          {onStartCustomizing && !isCustomizing ? (
+          {!isTabsTab && onStartCustomizing && !isCustomizing ? (
             <Button
               type="button"
               variant={hasActiveCustom ? 'secondary' : 'outline'}
@@ -581,7 +629,7 @@ export function ChartViewer({
             </Button>
           ) : null}
 
-          {shapeKey ? (
+          {!isTabsTab && shapeKey ? (
             <Badge variant="secondary" className="ml-auto">
               Soando em {effectiveKey} (forma de {shapeKey} no capo {capo})
             </Badge>
@@ -728,7 +776,24 @@ export function ChartViewer({
       ) : null}
 
       {/* Content */}
-      {isCustomizing ? (
+      {isTabsTab ? (
+        <TablatureViewer
+          tablatures={tablatures}
+          songOriginalKey={originalKey}
+          targetKey={effectiveKey}
+          capo={capo}
+          accidental={effectiveAccidental}
+          fontSize={fontSize}
+          dark={dark}
+          readOnly={tablatureReadOnly}
+          manageLinkTo={tablatureManageLinkTo}
+          onAddTablature={onAddTablature}
+          onEditTablature={onEditTablature}
+          onDeleteTablature={onDeleteTablature}
+          onReorderTablatures={onReorderTablatures}
+          isMutating={isMutatingTablature}
+        />
+      ) : isCustomizing ? (
         <div
           className={cn(
             'space-y-4 rounded-lg border p-4 font-mono leading-relaxed',

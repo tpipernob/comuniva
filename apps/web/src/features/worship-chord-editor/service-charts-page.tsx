@@ -6,7 +6,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
-import { ChartViewer } from './chart-viewer';
+import { ChartViewer, type ChartViewerActiveTab } from './chart-viewer';
 import { PdfExportPopover } from './pdf-export-popover';
 import { exportServiceChartsPdf } from './pdf-exporter';
 import { useChartPreferences } from './preferences';
@@ -24,10 +24,12 @@ export function ServiceChartsPage() {
   const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
   const { prefs, updatePref } = useChartPreferences();
   const [activeIndex, setActiveIndex] = useState(0);
+  const [activeTab, setActiveTab] = useState<ChartViewerActiveTab>('chart');
   const [stageModeOpen, setStageModeOpen] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [useCustomVersion, setUseCustomVersion] = useState(true);
   const [includeCustomInPdf, setIncludeCustomInPdf] = useState(true);
+  const [includeTablaturesInPdf, setIncludeTablaturesInPdf] = useState(false);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
 
   useEffect(() => {
@@ -66,6 +68,7 @@ export function ServiceChartsPage() {
   const anyItemHasCustom = service.items.some((item) =>
     hasActiveChartCustomization(item.customization?.config ?? null),
   );
+  const anyItemHasTablatures = service.items.some((item) => (item.tablatures?.length ?? 0) > 0);
   const isSavingCustom =
     saveCustomizationMutation.isPending || deleteCustomizationMutation.isPending;
 
@@ -80,6 +83,7 @@ export function ServiceChartsPage() {
       targetKey: item.musicalKey ?? item.chart!.originalKey,
       capo: item.chart!.capo,
       customization: item.customization ?? null,
+      tablatures: item.tablatures ?? [],
     }));
 
   const stageInitialIndex = activeItem
@@ -110,6 +114,7 @@ export function ServiceChartsPage() {
         accidental: prefs.accidental,
         showTabs: prefs.showTabs,
         includeCustomizations: includeCustomInPdf,
+        includeTablatures: includeTablaturesInPdf,
       });
     } finally {
       setIsExportingPdf(false);
@@ -149,6 +154,9 @@ export function ServiceChartsPage() {
               showCustomizationToggle={anyItemHasCustom}
               includeCustomizations={includeCustomInPdf}
               onIncludeCustomizationsChange={setIncludeCustomInPdf}
+              showTablaturesToggle={anyItemHasTablatures}
+              includeTablatures={includeTablaturesInPdf}
+              onIncludeTablaturesChange={setIncludeTablaturesInPdf}
               onExport={handleExportBooklet}
             />
             <Button
@@ -236,6 +244,15 @@ export function ServiceChartsPage() {
                     capo={activeItem.chart.capo}
                     viewMode={prefs.viewMode}
                     onViewModeChange={(mode) => updatePref('viewMode', mode)}
+                    activeTab={activeTab}
+                    onActiveTabChange={setActiveTab}
+                    tablatures={activeItem.tablatures ?? []}
+                    tablatureReadOnly
+                    tablatureManageLinkTo={`/worship/repertoire/songs/${activeItem.songId}/chart?tab=tabs${
+                      activeItem.musicalKey
+                        ? `&key=${encodeURIComponent(activeItem.musicalKey)}`
+                        : ''
+                    }`}
                     columns={prefs.columns}
                     onColumnsChange={(cols) => updatePref('columns', cols)}
                     fontSize={prefs.fontSize}
@@ -307,6 +324,7 @@ export function ServiceChartsPage() {
         <StageModeView
           items={stageItems}
           initialIndex={stageInitialIndex}
+          initialTab={activeTab}
           viewMode={prefs.viewMode}
           columns={prefs.columns}
           fontSize={Math.max(16, prefs.fontSize)}

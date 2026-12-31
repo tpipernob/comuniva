@@ -5,6 +5,7 @@ import {
   type ChordChartViewMode,
   type MusicalKey,
   type WorshipSongChartCustomizationDto,
+  type WorshipSongTablatureDto,
 } from '@comuniva/shared';
 import {
   ChevronLeft,
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/cn';
-import { ChartViewer } from './chart-viewer';
+import { ChartViewer, type ChartViewerActiveTab } from './chart-viewer';
 
 export interface StageModeItem {
   id: string;
@@ -29,11 +30,13 @@ export interface StageModeItem {
   targetKey: MusicalKey | null;
   capo: number;
   customization?: WorshipSongChartCustomizationDto | null;
+  tablatures?: WorshipSongTablatureDto[];
 }
 
 export interface StageModeViewProps {
   items: StageModeItem[];
   initialIndex?: number;
+  initialTab?: ChartViewerActiveTab;
   viewMode: ChordChartViewMode;
   columns: 1 | 2;
   fontSize: number;
@@ -51,6 +54,7 @@ export interface StageModeViewProps {
 export function StageModeView({
   items,
   initialIndex = 0,
+  initialTab = 'chart',
   viewMode,
   columns,
   fontSize,
@@ -70,11 +74,15 @@ export function StageModeView({
   const [isScrolling, setIsScrolling] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [useCustomVersion, setUseCustomVersion] = useState(true);
+  const [stageTab, setStageTab] = useState<ChartViewerActiveTab>(initialTab);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const currentItem = items[currentIndex] ?? null;
+  const currentTablatures = currentItem?.tablatures ?? [];
   const hasActiveCustom = hasActiveChartCustomization(currentItem?.customization?.config ?? null);
+  const effectiveStageTab: ChartViewerActiveTab =
+    stageTab === 'tabs' && currentTablatures.length > 0 ? 'tabs' : 'chart';
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -206,7 +214,43 @@ export function StageModeView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {!isCustomizing && hasActiveCustom ? (
+          {!isCustomizing && currentTablatures.length > 0 ? (
+            <div
+              role="group"
+              aria-label="Alternar entre cifra e tablaturas no palco"
+              className="flex items-center rounded border border-neutral-700 bg-neutral-800 p-0.5 text-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setStageTab('chart')}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  effectiveStageTab === 'chart'
+                    ? 'bg-amber-400 text-neutral-950'
+                    : 'text-neutral-200 hover:bg-neutral-700',
+                )}
+              >
+                Cifra
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsCustomizing(false);
+                  setStageTab('tabs');
+                }}
+                className={cn(
+                  'rounded px-2 py-0.5 font-medium transition-colors',
+                  effectiveStageTab === 'tabs'
+                    ? 'bg-amber-400 text-neutral-950'
+                    : 'text-neutral-200 hover:bg-neutral-700',
+                )}
+              >
+                Tablaturas ({currentTablatures.length})
+              </button>
+            </div>
+          ) : null}
+
+          {!isCustomizing && effectiveStageTab === 'chart' && hasActiveCustom ? (
             <div
               role="group"
               aria-label="Versão exibida no palco"
@@ -239,7 +283,7 @@ export function StageModeView({
             </div>
           ) : null}
 
-          {onSaveCustomization && !isCustomizing ? (
+          {onSaveCustomization && !isCustomizing && effectiveStageTab === 'chart' ? (
             <button
               type="button"
               onClick={handleStartCustomizing}
@@ -299,6 +343,9 @@ export function StageModeView({
             targetKey={currentItem.targetKey}
             capo={currentItem.capo}
             viewMode={viewMode}
+            activeTab={effectiveStageTab}
+            tablatures={currentTablatures}
+            tablatureReadOnly
             columns={columns}
             fontSize={fontSize}
             accidental={accidental}

@@ -107,6 +107,29 @@ describe('ServiceChartsPage', () => {
             createdAt: '2026-12-26T12:00:00.000Z',
             updatedAt: '2026-12-26T12:00:00.000Z',
           },
+          tablatures: [
+            {
+              id: 'tab-1',
+              churchId: 'ch-1',
+              songId: 's-1',
+              instrument: 'GUITAR_6',
+              tuning: 'STANDARD',
+              part: 'INTRO',
+              partLabel: null,
+              baseKey: 'G',
+              notes: 'Delay pontuado',
+              displayOrder: 0,
+              content: {
+                version: 1,
+                columns: [{ type: 'step', notes: { '0': { fret: 3 } } }],
+              },
+              createdByUserId: 'u-1',
+              updatedByUserId: 'u-1',
+              updatedByName: 'Membro',
+              createdAt: '2026-12-31T10:00:00.000Z',
+              updatedAt: '2026-12-31T10:00:00.000Z',
+            },
+          ],
         },
         {
           itemId: 'i-2',
@@ -132,6 +155,7 @@ describe('ServiceChartsPage', () => {
             createdAt: '2026-12-26T12:00:00.000Z',
             updatedAt: '2026-12-26T12:00:00.000Z',
           },
+          tablatures: [],
         },
       ],
     });
@@ -146,10 +170,25 @@ describe('ServiceChartsPage', () => {
     // Auto-transposed chord from G to A for item 1
     expect(screen.getAllByText('A').length).toBeGreaterThan(0);
 
+    // Switch to Tablaturas tab in service booklet: transposed G -> A (+2): fret 3 -> 5
+    await user.click(screen.getByRole('button', { name: 'Tablaturas (1)' }));
+    expect(screen.getByText(/e\|-5--\|/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Gerenciar tablaturas/i })).toHaveAttribute(
+      'href',
+      '/worship/repertoire/songs/s-1/chart?tab=tabs&key=A',
+    );
+    await user.click(screen.getByRole('button', { name: 'Completa' }));
+
     // Enter Stage Mode
     await user.click(screen.getByRole('button', { name: 'Modo Palco' }));
-    expect(screen.getByRole('dialog', { name: 'Modo Palco' })).toBeInTheDocument();
+    const initialStageDialog = screen.getByRole('dialog', { name: 'Modo Palco' });
+    expect(initialStageDialog).toBeInTheDocument();
     expect(screen.getByText('1 / 2')).toBeInTheDocument();
+
+    // Toggle to Tablaturas inside Stage Mode
+    await user.click(within(initialStageDialog).getByRole('button', { name: 'Tablaturas (1)' }));
+    expect(within(initialStageDialog).getByText(/e\|-5--\|/)).toBeInTheDocument();
+    await user.click(within(initialStageDialog).getByRole('button', { name: 'Cifra' }));
 
     // Navigate to next song
     await user.click(screen.getByRole('button', { name: 'Próxima' }));

@@ -5,10 +5,15 @@ import {
   WorshipSongChartCustomizationDtoSchema,
   WorshipSongChartDetailResponseSchema,
   WorshipSongChartRevisionsResponseSchema,
+  WorshipSongTablatureDtoSchema,
+  WorshipSongTablaturesResponseSchema,
+  type CreateWorshipSongTablatureInput,
   type ImportChordChartUrlInput,
   type ImportChordChartUrlResponseDto,
+  type ReorderWorshipSongTablaturesInput,
   type RestoreWorshipSongChartRevisionInput,
   type UpdateWorshipChartPreferencesInput,
+  type UpdateWorshipSongTablatureInput,
   type UpsertWorshipSongChartCustomizationInput,
   type UpsertWorshipSongChartInput,
   type WorshipChartPreferencesResponseDto,
@@ -16,6 +21,8 @@ import {
   type WorshipSongChartCustomizationDto,
   type WorshipSongChartDetailResponseDto,
   type WorshipSongChartRevisionsResponseDto,
+  type WorshipSongTablatureDto,
+  type WorshipSongTablaturesResponseDto,
 } from '@comuniva/shared';
 import { getApiClient, type ApiClient } from '@/lib/api-client';
 
@@ -93,6 +100,44 @@ export function createWorshipChordEditorApi(client: ApiClient = getApiClient()) 
 
     deleteSongChartCustomization(songId: string): Promise<void> {
       return client.delete(`/worship-charts/songs/${songId}/customization`);
+    },
+
+    createSongTablature(
+      songId: string,
+      input: CreateWorshipSongTablatureInput,
+    ): Promise<WorshipSongTablatureDto> {
+      return client.post(
+        `/worship-charts/songs/${songId}/tablatures`,
+        input,
+        WorshipSongTablatureDtoSchema,
+      );
+    },
+
+    updateSongTablature(
+      songId: string,
+      tablatureId: string,
+      input: UpdateWorshipSongTablatureInput,
+    ): Promise<WorshipSongTablatureDto> {
+      return client.patch(
+        `/worship-charts/songs/${songId}/tablatures/${tablatureId}`,
+        input,
+        WorshipSongTablatureDtoSchema,
+      );
+    },
+
+    deleteSongTablature(songId: string, tablatureId: string): Promise<void> {
+      return client.delete(`/worship-charts/songs/${songId}/tablatures/${tablatureId}`);
+    },
+
+    reorderSongTablatures(
+      songId: string,
+      input: ReorderWorshipSongTablaturesInput,
+    ): Promise<WorshipSongTablaturesResponseDto> {
+      return client.put(
+        `/worship-charts/songs/${songId}/tablatures/reorder`,
+        input,
+        WorshipSongTablaturesResponseSchema,
+      );
     },
   };
 }

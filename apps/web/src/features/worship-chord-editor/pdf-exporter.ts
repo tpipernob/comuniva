@@ -1,19 +1,26 @@
 import {
+  TABLATURE_INSTRUMENT_PRESETS,
+  TABLATURE_TUNING_LABELS,
   applyChartCustomization,
+  buildTablatureAsciiBlocks,
   computeEffectiveSemitones,
   extractCompactFromCustomizedChart,
   extractPlainLyricsFromCustomizedChart,
+  formatTablaturePartLabel,
+  getTablatureStringLabels,
   parseChordPro,
   serializeLineToChordAndLyricPair,
   stripTabBlocks,
   transposeChart,
   transposeMusicalKey,
+  transposeTablature,
   type AccidentalPreference,
   type ChartCustomizationConfig,
   type ChordChartViewMode,
   type CustomizedChartSection,
   type MusicalKey,
   type WorshipServiceChartsResponseDto,
+  type WorshipSongTablatureDto,
 } from '@comuniva/shared';
 import { getHighlightStyle } from './chart-customization-styles';
 
@@ -42,6 +49,9 @@ export interface ExportSongChartPdfOptions {
   accidental: AccidentalPreference;
   showTabs: boolean;
   customizationConfig?: ChartCustomizationConfig | null;
+  tablatures?: WorshipSongTablatureDto[];
+  includeTablatures?: boolean;
+  tablaturesOnly?: boolean;
 }
 
 type JsPdfInstance = InstanceType<(typeof import('jspdf'))['jsPDF']>;
@@ -600,13 +610,160 @@ function renderSongOntoPdf(pdf: JsPdfInstance, options: ExportSongChartPdfOption
   });
 }
 
+function renderTablaturesOntoPdf(
+  pdf: JsPdfInstance,
+  tablatures: WorshipSongTablatureDto[],
+  options: {
+    title: string;
+    artist: string | null;
+    originalKey: MusicalKey | null;
+    targetKey: MusicalKey | null;
+    capo: number;
+    accidental: AccidentalPreference;
+    startOnNewPage: boolean;
+  },
+): void {
+  if (tablatures.length === 0) return;
+
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 10;
+  const maxY = pageHeight - 12;
+  const effectiveKey = options.targetKey ?? options.originalKey;
+
+  if (options.startOnNewPage) {
+    pdf.addPage();
+  }
+
+  let y = 15;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(14);
+  pdf.setTextColor(20, 24, 31);
+  pdf.text(`${options.title} — Tablaturas`, margin, y);
+  y += 6;
+
+  const subParts: string[] = [];
+  if (options.artist) subParts.push(options.artist);
+  if (effectiveKey) subParts.push(`Tom: ${effectiveKey}`);
+  if (subParts.length > 0) {
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9.5);
+    pdf.setTextColor(90, 98, 112);
+    pdf.text(subParts.join(' · '), margin, y);
+    y += 5;
+  }
+
+  pdf.setDrawColor(210, 214, 222);
+  pdf.line(margin, y, pageWidth - margin, y);
+  y += 7;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > maxY) {
+      pdf.addPage();
+      y = 15;
+    }
+  };
+
+  for (const tab of tablatures) {
+    const sourceKey = tab.baseKey ?? options.originalKey;
+    const transposed = transposeTablature(tab.content, {
+      sourceKey,
+      targetKey: effectiveKey,
+      capo: options.capo,
+      applyCapo: false,
+      accidental: options.accidental,
+    });
+    const stringLabels = getTablatureStringLabels(tab.instrument, tab.tuning);
+    const blocks = buildTablatureAsciiBlocks(transposed.content, stringLabels, {
+      maxColumnsPerLine: 22,
+    });
+
+    const headerLabel = `${formatTablaturePartLabel(tab.part, tab.partLabel)} — ${
+      TABLATURE_INSTRUMENT_PRESETS[tab.instrument].label
+    }${tab.tuning !== 'STANDARD' ? ` (${TABLATURE_TUNING_LABELS[tab.tuning]})` : ''}${
+      transposed.autoOctaveShift !== 0
+        ? transposed.autoOctaveShift > 0
+          ? ' [+1 oitava auto]'
+          : ' [-1 oitava auto]'
+        : ''
+    }`;
+
+    ensureSpace(16);
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10.5);
+    pdf.setTextColor(29, 78, 216);
+    pdf.text(headerLabel, margin, y);
+    y += 5;
+
+    if (tab.notes) {
+      pdf.setFont('helvetica', 'italic');
+      pdf.setFontSize(8.5);
+      pdf.setTextColor(90, 98, 112);
+      const wrappedNotes = pdf.splitTextToSize(tab.notes, pageWidth - margin * 2) as string[];
+      ensureSpace(wrappedNotes.length * 4 + 2);
+      for (const noteLine of wrappedNotes) {
+        pdf.text(noteLine, margin, y);
+        y += 4;
+      }
+      y += 1;
+    }
+
+    for (const block of blocks) {
+      const lineCount = block.stringLines.length + (block.annotationLine ? 1 : 0);
+      ensureSpace(lineCount * 3.8 + 4);
+      pdf.setFont('courier', 'bold');
+      pdf.setFontSize(8.5);
+      if (block.annotationLine) {
+        pdf.setTextColor(29, 78, 216);
+        pdf.text(block.annotationLine, margin, y);
+        y += 3.8;
+      }
+      pdf.setFont('courier', 'normal');
+      pdf.setTextColor(20, 24, 31);
+      for (const strLine of block.stringLines) {
+        pdf.text(strLine, margin, y);
+        y += 3.8;
+      }
+      y += 3;
+    }
+
+    y += 3;
+  }
+}
+
 export async function exportSongChartPdf(options: ExportSongChartPdfOptions): Promise<string> {
   const { jsPDF } = await import('jspdf');
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-  renderSongOntoPdf(pdf, options);
+  const tablatures = options.tablatures ?? [];
+
+  if (options.tablaturesOnly && tablatures.length > 0) {
+    renderTablaturesOntoPdf(pdf, tablatures, {
+      title: options.title,
+      artist: options.artist,
+      originalKey: options.originalKey,
+      targetKey: options.targetKey,
+      capo: options.capo,
+      accidental: options.accidental,
+      startOnNewPage: false,
+    });
+  } else {
+    renderSongOntoPdf(pdf, options);
+    if (options.includeTablatures && tablatures.length > 0) {
+      renderTablaturesOntoPdf(pdf, tablatures, {
+        title: options.title,
+        artist: options.artist,
+        originalKey: options.originalKey,
+        targetKey: options.targetKey,
+        capo: options.capo,
+        accidental: options.accidental,
+        startOnNewPage: true,
+      });
+    }
+  }
 
   const keySuffix = options.targetKey ?? options.originalKey ?? '';
-  const filename = `${sanitizeFilename(options.title)}${keySuffix ? `-${sanitizeFilename(keySuffix)}` : ''}.pdf`;
+  const tabSuffix = options.tablaturesOnly ? '-tablaturas' : '';
+  const filename = `${sanitizeFilename(options.title)}${keySuffix ? `-${sanitizeFilename(keySuffix)}` : ''}${tabSuffix}.pdf`;
   pdf.save(filename);
   return filename;
 }
@@ -618,6 +775,7 @@ export interface ExportServiceChartsPdfOptions {
   accidental: AccidentalPreference;
   showTabs: boolean;
   includeCustomizations?: boolean;
+  includeTablatures?: boolean;
 }
 
 export async function exportServiceChartsPdf(
@@ -682,6 +840,17 @@ export async function exportServiceChartsPdf(
         ? (item.customization?.config ?? null)
         : null,
     });
+    if (options.includeTablatures && item.tablatures && item.tablatures.length > 0) {
+      renderTablaturesOntoPdf(pdf, item.tablatures, {
+        title: `${item.position}. ${item.title}`,
+        artist: item.artist,
+        originalKey: item.chart.originalKey,
+        targetKey: item.musicalKey ?? item.chart.originalKey,
+        capo: item.chart.capo,
+        accidental: options.accidental,
+        startOnNewPage: true,
+      });
+    }
   }
 
   const filename = `repertorio-${options.service.serviceDate}-${sanitizeFilename(options.service.title)}.pdf`;

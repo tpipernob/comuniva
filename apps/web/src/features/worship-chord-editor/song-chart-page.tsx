@@ -2,7 +2,9 @@ import {
   MUSICAL_KEYS,
   hasActiveChartCustomization,
   type ChartCustomizationConfig,
+  type CreateWorshipSongTablatureInput,
   type MusicalKey,
+  type WorshipSongTablatureDto,
 } from '@comuniva/shared';
 import {
   ArrowLeft,
@@ -10,11 +12,12 @@ import {
   Edit3,
   ExternalLink,
   Globe,
+  Guitar,
   History,
   Maximize2,
   Music2,
 } from 'lucide-react';
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -22,16 +25,25 @@ import { Button } from '@/components/ui/button';
 import { ChartEditor } from './chart-editor';
 import { ChartImportModal, type ImportedChartDraft } from './chart-import-modal';
 import { ChartRevisionsSheet } from './chart-revisions-sheet';
-import { ChartViewer } from './chart-viewer';
+import { ChartViewer, type ChartViewerActiveTab } from './chart-viewer';
 import { PdfExportPopover } from './pdf-export-popover';
 import { exportSongChartPdf } from './pdf-exporter';
 import { useChartPreferences } from './preferences';
 import { StageModeView } from './stage-mode-view';
+import { TablatureViewer } from './tablature-viewer';
 import {
+  useCreateSongTablatureMutation,
   useDeleteSongChartCustomizationMutation,
+  useDeleteSongTablatureMutation,
+  useReorderSongTablaturesMutation,
   useSongChartQuery,
+  useUpdateSongTablatureMutation,
   useUpsertSongChartCustomizationMutation,
 } from './worship-chord-editor-hooks';
+
+const TablatureEditorModal = lazy(() =>
+  import('./tablature-editor-modal').then((m) => ({ default: m.TablatureEditorModal })),
+);
 
 function parseQueryKey(raw: string | null): MusicalKey | null {
   if (!raw) return null;
@@ -42,17 +54,27 @@ export function SongChartPage() {
   const { songId } = useParams<{ songId: string }>();
   const [searchParams] = useSearchParams();
   const queryKeyParam = parseQueryKey(searchParams.get('key'));
+  const initialTabParam: ChartViewerActiveTab =
+    searchParams.get('tab') === 'tabs' ? 'tabs' : 'chart';
 
   const chartQuery = useSongChartQuery(songId);
   const saveCustomizationMutation = useUpsertSongChartCustomizationMutation();
   const deleteCustomizationMutation = useDeleteSongChartCustomizationMutation();
+  const createTablatureMutation = useCreateSongTablatureMutation(songId ?? '');
+  const updateTablatureMutation = useUpdateSongTablatureMutation(songId ?? '');
+  const deleteTablatureMutation = useDeleteSongTablatureMutation(songId ?? '');
+  const reorderTablaturesMutation = useReorderSongTablaturesMutation(songId ?? '');
   const { prefs, updatePref } = useChartPreferences();
+  const [activeTab, setActiveTab] = useState<ChartViewerActiveTab>(initialTabParam);
   const [targetKey, setTargetKey] = useState<MusicalKey | null>(queryKeyParam);
   const [capoOverride, setCapoOverride] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const [isCustomizing, setIsCustomizing] = useState(false);
   const [useCustomVersion, setUseCustomVersion] = useState(true);
   const [includeCustomInPdf, setIncludeCustomInPdf] = useState(true);
+  const [includeTablaturesInPdf, setIncludeTablaturesInPdf] = useState(false);
+  const [tabEditorOpen, setTabEditorOpen] = useState(false);
+  const [editingTablature, setEditingTablature] = useState<WorshipSongTablatureDto | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importInitialTab, setImportInitialTab] = useState<'url' | 'paste' | 'file'>('url');
   const [importedDraft, setImportedDraft] = useState<ImportedChartDraft | null>(null);
@@ -89,12 +111,41 @@ export function SongChartPage() {
     );
   }
 
-  const { song, chart, customization } = chartQuery.data;
+  const { song, chart, customization, tablatures = [] } = chartQuery.data;
   const activeKey = targetKey ?? queryKeyParam ?? chart?.originalKey ?? song.defaultKey;
   const activeCapo = capoOverride ?? chart?.capo ?? 0;
   const hasActiveCustom = hasActiveChartCustomization(customization?.config ?? null);
   const isSavingCustom =
     saveCustomizationMutation.isPending || deleteCustomizationMutation.isPending;
+  const isMutatingTablature =
+    createTablatureMutation.isPending ||
+    updateTablatureMutation.isPending ||
+    deleteTablatureMutation.isPending ||
+    reorderTablaturesMutation.isPending;
+
+  async function handleSaveTablature(input: CreateWorshipSongTablatureInput) {
+    if (editingTablature) {
+      await updateTablatureMutation.mutateAsync({
+        tablatureId: editingTablature.id,
+        input,
+      });
+      setStatusMessage('Tablatura atualizada com sucesso.');
+    } else {
+      await createTablatureMutation.mutateAsync(input);
+      setStatusMessage('Tablatura adicionada com sucesso.');
+    }
+    setTabEditorOpen(false);
+    setEditingTablature(null);
+  }
+
+  async function handleDeleteTablature(tab: WorshipSongTablatureDto) {
+    await deleteTablatureMutation.mutateAsync(tab.id);
+    setStatusMessage('Tablatura removida.');
+  }
+
+  async function handleReorderTablatures(orderedIds: string[]) {
+    await reorderTablaturesMutation.mutateAsync({ tablatureIds: orderedIds });
+  }
 
   async function handleSaveCustomization(config: ChartCustomizationConfig) {
     if (!songId) return;
@@ -138,6 +189,9 @@ export function SongChartPage() {
         accidental: prefs.accidental,
         showTabs: prefs.showTabs,
         customizationConfig: includeCustomInPdf ? (customization?.config ?? null) : null,
+        tablatures,
+        includeTablatures: includeTablaturesInPdf,
+        tablaturesOnly: activeTab === 'tabs' && tablatures.length > 0,
       });
     } finally {
       setIsExportingPdf(false);
@@ -206,9 +260,13 @@ export function SongChartPage() {
                 isExporting={isExportingPdf}
                 pdfColumns={prefs.pdfColumns}
                 onPdfColumnsChange={(cols) => updatePref('pdfColumns', cols)}
-                showCustomizationToggle={hasActiveCustom}
+                hideColumnsSelector={activeTab === 'tabs' && tablatures.length > 0}
+                showCustomizationToggle={activeTab === 'chart' && hasActiveCustom}
                 includeCustomizations={includeCustomInPdf}
                 onIncludeCustomizationsChange={setIncludeCustomInPdf}
+                showTablaturesToggle={activeTab === 'chart' && tablatures.length > 0}
+                includeTablatures={includeTablaturesInPdf}
+                onIncludeTablaturesChange={setIncludeTablaturesInPdf}
                 onExport={handleExportPdf}
               />
               <Button
@@ -267,59 +325,99 @@ export function SongChartPage() {
             }}
           />
         ) : !chart ? (
-          <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
-            <Music2 className="h-10 w-10 text-muted" aria-hidden="true" />
-            <div>
-              <h2 className="text-base font-semibold text-ink">
-                Esta música ainda não tem uma cifra própria
-              </h2>
-              <p className="mt-1 max-w-md text-sm text-muted">
-                Crie do zero ou importe a primeira versão por URL, Colar Inteligente ou arquivo{' '}
-                <code>.cho/.txt</code>.
-              </p>
-            </div>
-            <div className="flex flex-wrap justify-center gap-2">
-              <Button
-                onClick={() => {
-                  setImportedDraft(null);
-                  setIsEditing(true);
-                }}
-              >
-                <Edit3 className="h-4 w-4" aria-hidden="true" />
-                <span>Criar do zero</span>
-              </Button>
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setImportInitialTab('url');
-                  setImportModalOpen(true);
-                }}
-              >
-                <Globe className="h-4 w-4" aria-hidden="true" />
-                <span>Importar por URL</span>
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => {
-                  setImportInitialTab('paste');
-                  setImportModalOpen(true);
-                }}
-              >
-                <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
-                <span>Colar cifra</span>
-              </Button>
-              {song.referenceUrl ? (
-                <a
-                  href={song.referenceUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-muted"
-                >
-                  <span>Ouvir referência</span>
-                  <ExternalLink className="h-4 w-4 text-muted" aria-hidden="true" />
-                </a>
-              ) : null}
-            </div>
+          <div className="flex flex-col gap-4">
+            {activeTab === 'tabs' ? (
+              <>
+                <div className="flex items-center justify-between">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setActiveTab('chart')}
+                  >
+                    Voltar para criação da cifra
+                  </Button>
+                </div>
+                <TablatureViewer
+                  tablatures={tablatures}
+                  songOriginalKey={song.defaultKey}
+                  targetKey={activeKey}
+                  capo={activeCapo}
+                  accidental={prefs.accidental}
+                  fontSize={prefs.fontSize}
+                  onAddTablature={() => {
+                    setEditingTablature(null);
+                    setTabEditorOpen(true);
+                  }}
+                  onEditTablature={(tab) => {
+                    setEditingTablature(tab);
+                    setTabEditorOpen(true);
+                  }}
+                  onDeleteTablature={handleDeleteTablature}
+                  onReorderTablatures={handleReorderTablatures}
+                  isMutating={isMutatingTablature}
+                />
+              </>
+            ) : (
+              <div className="flex flex-col items-center gap-4 rounded-xl border border-dashed border-border bg-surface px-6 py-12 text-center">
+                <Music2 className="h-10 w-10 text-muted" aria-hidden="true" />
+                <div>
+                  <h2 className="text-base font-semibold text-ink">
+                    Esta música ainda não tem uma cifra própria
+                  </h2>
+                  <p className="mt-1 max-w-md text-sm text-muted">
+                    Crie do zero ou importe a primeira versão por URL, Colar Inteligente ou arquivo{' '}
+                    <code>.cho/.txt</code>.
+                  </p>
+                </div>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button
+                    onClick={() => {
+                      setImportedDraft(null);
+                      setIsEditing(true);
+                    }}
+                  >
+                    <Edit3 className="h-4 w-4" aria-hidden="true" />
+                    <span>Criar do zero</span>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setImportInitialTab('url');
+                      setImportModalOpen(true);
+                    }}
+                  >
+                    <Globe className="h-4 w-4" aria-hidden="true" />
+                    <span>Importar por URL</span>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setImportInitialTab('paste');
+                      setImportModalOpen(true);
+                    }}
+                  >
+                    <ClipboardPaste className="h-4 w-4" aria-hidden="true" />
+                    <span>Colar cifra</span>
+                  </Button>
+                  <Button variant="outline" onClick={() => setActiveTab('tabs')}>
+                    <Guitar className="h-4 w-4" aria-hidden="true" />
+                    <span>Tablaturas{tablatures.length > 0 ? ` (${tablatures.length})` : ''}</span>
+                  </Button>
+                  {song.referenceUrl ? (
+                    <a
+                      href={song.referenceUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex h-10 items-center justify-center gap-2 rounded-md border border-border bg-surface px-4 text-sm font-medium text-ink transition-colors hover:bg-surface-muted"
+                    >
+                      <span>Ouvir referência</span>
+                      <ExternalLink className="h-4 w-4 text-muted" aria-hidden="true" />
+                    </a>
+                  ) : null}
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <ChartViewer
@@ -331,6 +429,20 @@ export function SongChartPage() {
             onCapoChange={setCapoOverride}
             viewMode={prefs.viewMode}
             onViewModeChange={(mode) => updatePref('viewMode', mode)}
+            activeTab={activeTab}
+            onActiveTabChange={setActiveTab}
+            tablatures={tablatures}
+            onAddTablature={() => {
+              setEditingTablature(null);
+              setTabEditorOpen(true);
+            }}
+            onEditTablature={(tab) => {
+              setEditingTablature(tab);
+              setTabEditorOpen(true);
+            }}
+            onDeleteTablature={handleDeleteTablature}
+            onReorderTablatures={handleReorderTablatures}
+            isMutatingTablature={isMutatingTablature}
             columns={prefs.columns}
             onColumnsChange={(cols) => updatePref('columns', cols)}
             fontSize={prefs.fontSize}
@@ -372,6 +484,22 @@ export function SongChartPage() {
         />
       ) : null}
 
+      {tabEditorOpen ? (
+        <Suspense fallback={null}>
+          <TablatureEditorModal
+            isOpen={tabEditorOpen}
+            initialTablature={editingTablature}
+            defaultBaseKey={chart?.originalKey ?? song.defaultKey}
+            isSaving={createTablatureMutation.isPending || updateTablatureMutation.isPending}
+            onClose={() => {
+              setTabEditorOpen(false);
+              setEditingTablature(null);
+            }}
+            onSave={handleSaveTablature}
+          />
+        </Suspense>
+      ) : null}
+
       {stageModeOpen && chart ? (
         <StageModeView
           items={[
@@ -384,8 +512,10 @@ export function SongChartPage() {
               targetKey: activeKey,
               capo: activeCapo,
               customization: customization ?? null,
+              tablatures,
             },
           ]}
+          initialTab={activeTab}
           viewMode={prefs.viewMode}
           columns={prefs.columns}
           fontSize={Math.max(16, prefs.fontSize)}

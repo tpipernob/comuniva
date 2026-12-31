@@ -92,6 +92,7 @@ describe('pdf-exporter', () => {
               updatedAt: '2026-12-26T12:00:00.000Z',
             },
             customization: null,
+            tablatures: [],
           },
         ],
       },
@@ -266,5 +267,81 @@ describe('pdf-exporter', () => {
 
     const twoColSizes = mockSetFontSize.mock.calls.map((c) => Number(c[0]));
     expect(twoColSizes.some((size) => size >= 10 && size <= 10.5)).toBe(true);
+  });
+
+  it('exports tablatures-only PDF and appends transposed tablatures when includeTablatures is enabled', async () => {
+    const sampleTab = {
+      id: 'tab-1',
+      churchId: 'ch-1',
+      songId: 's-1',
+      instrument: 'GUITAR_6' as const,
+      tuning: 'STANDARD' as const,
+      part: 'INTRO' as const,
+      partLabel: null,
+      baseKey: 'G' as const,
+      notes: 'Delay pontuado',
+      displayOrder: 0,
+      content: {
+        version: 1 as const,
+        columns: [{ type: 'step' as const, notes: { '0': { fret: 3 } } }],
+      },
+      createdByUserId: null,
+      updatedByUserId: null,
+      updatedByName: null,
+      createdAt: '2026-12-31T10:00:00.000Z',
+      updatedAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    mockText.mockClear();
+    mockSave.mockClear();
+    mockAddPage.mockClear();
+
+    const tabOnlyFile = await exportSongChartPdf({
+      title: 'A Casa É Sua',
+      artist: 'Casa Worship',
+      contentChordPro: '[G]Essa casa',
+      originalKey: 'G',
+      targetKey: 'A',
+      capo: 0,
+      bpm: 72,
+      timeSignature: '4/4',
+      viewMode: 'full',
+      columns: 1,
+      accidental: 'sharp',
+      showTabs: true,
+      tablatures: [sampleTab],
+      tablaturesOnly: true,
+    });
+
+    expect(tabOnlyFile).toBe('a-casa-e-sua-a-tablaturas.pdf');
+    expect(mockAddPage).not.toHaveBeenCalled();
+    const tabOnlyTexts = mockText.mock.calls.map((c) => String(c[0]));
+    expect(tabOnlyTexts.some((t) => t.includes('A Casa É Sua — Tablaturas'))).toBe(true);
+    expect(tabOnlyTexts.some((t) => t.includes('e|-5--|'))).toBe(true);
+
+    mockText.mockClear();
+    mockAddPage.mockClear();
+
+    await exportSongChartPdf({
+      title: 'A Casa É Sua',
+      artist: 'Casa Worship',
+      contentChordPro: '[G]Essa casa',
+      originalKey: 'G',
+      targetKey: 'A',
+      capo: 0,
+      bpm: 72,
+      timeSignature: '4/4',
+      viewMode: 'full',
+      columns: 1,
+      accidental: 'sharp',
+      showTabs: true,
+      tablatures: [sampleTab],
+      includeTablatures: true,
+    });
+
+    expect(mockAddPage).toHaveBeenCalledTimes(1);
+    const combinedTexts = mockText.mock.calls.map((c) => String(c[0]));
+    expect(combinedTexts.some((t) => t.includes('Essa casa'))).toBe(true);
+    expect(combinedTexts.some((t) => t.includes('e|-5--|'))).toBe(true);
   });
 });

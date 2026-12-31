@@ -16,6 +16,10 @@ const mockApi = vi.hoisted(() => ({
   importFromUrl: vi.fn(),
   upsertSongChartCustomization: vi.fn(),
   deleteSongChartCustomization: vi.fn(),
+  createSongTablature: vi.fn(),
+  updateSongTablature: vi.fn(),
+  deleteSongTablature: vi.fn(),
+  reorderSongTablatures: vi.fn(),
 }));
 
 vi.mock('./worship-chord-editor-api', () => ({
@@ -286,6 +290,92 @@ describe('SongChartPage', () => {
     await user.click(screen.getByRole('button', { name: 'Restaurar padrão' }));
     await waitFor(() => {
       expect(mockApi.deleteSongChartCustomization).toHaveBeenCalledWith('song-1');
+    });
+  });
+
+  it('switches to Tablaturas tab, transposes with the song key, and creates a new tablature', async () => {
+    const user = userEvent.setup();
+    const existingTab = {
+      id: 'tab-1',
+      churchId: 'church-1',
+      songId: 'song-1',
+      instrument: 'GUITAR_6' as const,
+      tuning: 'STANDARD' as const,
+      part: 'INTRO' as const,
+      partLabel: null,
+      baseKey: 'G' as const,
+      notes: 'Delay 1/8',
+      displayOrder: 0,
+      content: {
+        version: 1 as const,
+        columns: [{ type: 'step' as const, notes: { '0': { fret: 3 } } }],
+      },
+      createdByUserId: 'user-1',
+      updatedByUserId: 'user-1',
+      updatedByName: 'Membro',
+      createdAt: '2026-12-31T10:00:00.000Z',
+      updatedAt: '2026-12-31T10:00:00.000Z',
+    };
+
+    mockApi.getSongChart.mockResolvedValue({
+      song: {
+        id: 'song-1',
+        title: 'A Casa É Sua',
+        artist: 'Casa Worship',
+        defaultKey: 'G',
+        frequentKeys: ['G'],
+        referenceUrl: null,
+      },
+      chart: {
+        id: 'chart-1',
+        churchId: 'church-1',
+        songId: 'song-1',
+        contentChordPro: '[Refrão]\n[G]Essa casa é sua casa',
+        originalKey: 'G',
+        bpm: 72,
+        timeSignature: '4/4',
+        capo: 0,
+        sourceUrl: null,
+        version: 1,
+        updatedByUserId: 'user-1',
+        updatedByName: 'Membro',
+        createdAt: '2026-12-26T12:00:00.000Z',
+        updatedAt: '2026-12-26T12:00:00.000Z',
+      },
+      customization: null,
+      tablatures: [existingTab],
+    });
+
+    mockApi.createSongTablature.mockResolvedValueOnce({
+      ...existingTab,
+      id: 'tab-2',
+      part: 'SOLO',
+      displayOrder: 1,
+    });
+
+    renderPage('/worship/repertoire/songs/song-1/chart?key=A');
+
+    // Chord view stays clean (no tablature notes shown in Completa mode)
+    expect(await screen.findByText(/Essa casa é sua casa/)).toBeInTheDocument();
+    expect(screen.queryByText('Delay 1/8')).not.toBeInTheDocument();
+
+    // Open Tablaturas (1) tab
+    await user.click(screen.getByRole('button', { name: 'Tablaturas (1)' }));
+    expect(screen.getByText('Delay 1/8')).toBeInTheDocument();
+    // Transposed G -> A (+2): fret 3 -> 5
+    expect(screen.getByText(/e\|-5--\|/)).toBeInTheDocument();
+
+    // Transpose +1 semitone (A -> Bb): fret 5 -> 6
+    await user.click(screen.getByRole('button', { name: 'Subir meio tom' }));
+    expect(screen.getByText(/e\|-6--\|/)).toBeInTheDocument();
+
+    // Create a new tablature directly inside the tab
+    await user.click(screen.getByRole('button', { name: /Nova tablatura/i }));
+    expect(await screen.findByRole('dialog', { name: 'Nova tablatura' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Salvar tablatura/i }));
+
+    await waitFor(() => {
+      expect(mockApi.createSongTablature).toHaveBeenCalledTimes(1);
     });
   });
 });

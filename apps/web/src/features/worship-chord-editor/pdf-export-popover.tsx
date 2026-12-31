@@ -10,9 +10,13 @@ export interface PdfExportPopoverProps {
   isExporting: boolean;
   pdfColumns: 1 | 2;
   onPdfColumnsChange: (columns: 1 | 2) => void;
+  hideColumnsSelector?: boolean;
   showCustomizationToggle: boolean;
   includeCustomizations: boolean;
   onIncludeCustomizationsChange: (include: boolean) => void;
+  showTablaturesToggle?: boolean;
+  includeTablatures?: boolean;
+  onIncludeTablaturesChange?: (include: boolean) => void;
   onExport: () => Promise<void> | void;
 }
 
@@ -25,9 +29,13 @@ export function PdfExportPopover({
   isExporting,
   pdfColumns,
   onPdfColumnsChange,
+  hideColumnsSelector = false,
   showCustomizationToggle,
   includeCustomizations,
   onIncludeCustomizationsChange,
+  showTablaturesToggle = false,
+  includeTablatures = false,
+  onIncludeTablaturesChange,
   onExport,
 }: PdfExportPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -140,31 +148,33 @@ export function PdfExportPopover({
                   </div>
                 ) : null}
 
-                <div className="flex flex-col gap-1.5">
-                  <span className="text-xs font-medium text-muted">Colunas no PDF</span>
-                  <div
-                    role="group"
-                    aria-label="Colunas no PDF"
-                    className="grid grid-cols-2 rounded-md border border-border bg-surface-muted p-0.5"
-                  >
-                    {([1, 2] as const).map((col) => (
-                      <button
-                        key={col}
-                        type="button"
-                        aria-pressed={pdfColumns === col}
-                        onClick={() => onPdfColumnsChange(col)}
-                        className={cn(
-                          'rounded px-2 py-1.5 text-xs font-medium transition-colors',
-                          pdfColumns === col
-                            ? 'bg-primary text-primary-fg'
-                            : 'text-ink hover:bg-surface',
-                        )}
-                      >
-                        {col === 1 ? '1 coluna' : '2 colunas'}
-                      </button>
-                    ))}
+                {!hideColumnsSelector ? (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="text-xs font-medium text-muted">Colunas no PDF</span>
+                    <div
+                      role="group"
+                      aria-label="Colunas no PDF"
+                      className="grid grid-cols-2 rounded-md border border-border bg-surface-muted p-0.5"
+                    >
+                      {([1, 2] as const).map((col) => (
+                        <button
+                          key={col}
+                          type="button"
+                          aria-pressed={pdfColumns === col}
+                          onClick={() => onPdfColumnsChange(col)}
+                          className={cn(
+                            'rounded px-2 py-1.5 text-xs font-medium transition-colors',
+                            pdfColumns === col
+                              ? 'bg-primary text-primary-fg'
+                              : 'text-ink hover:bg-surface',
+                          )}
+                        >
+                          {col === 1 ? '1 coluna' : '2 colunas'}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                ) : null}
 
                 {showCustomizationToggle ? (
                   <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
@@ -175,6 +185,18 @@ export function PdfExportPopover({
                       className="h-3.5 w-3.5 accent-primary"
                     />
                     <span>Incluir minhas personalizações no PDF</span>
+                  </label>
+                ) : null}
+
+                {showTablaturesToggle && onIncludeTablaturesChange ? (
+                  <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
+                    <input
+                      type="checkbox"
+                      checked={includeTablatures}
+                      onChange={(e) => onIncludeTablaturesChange(e.target.checked)}
+                      className="h-3.5 w-3.5 accent-primary"
+                    />
+                    <span>Incluir tablaturas no PDF</span>
                   </label>
                 ) : null}
 
