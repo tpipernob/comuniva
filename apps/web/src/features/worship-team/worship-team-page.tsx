@@ -310,11 +310,7 @@ export function WorshipTeamPage() {
 
             {canManage ? (
               <CardContent className="border-t border-border pt-3">
-                <div
-                  role="tablist"
-                  aria-label="Seções do louvor"
-                  className="no-scrollbar flex gap-2 overflow-x-auto"
-                >
+                <div role="tablist" aria-label="Seções do louvor" className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     role="tab"
@@ -322,8 +318,8 @@ export function WorshipTeamPage() {
                     onClick={() => setActiveTab('team')}
                     className={
                       activeTab === 'team'
-                        ? 'shrink-0 whitespace-nowrap rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-fg'
-                        : 'shrink-0 whitespace-nowrap rounded-md border border-border bg-surface px-3.5 py-2 text-sm text-muted hover:text-ink'
+                        ? 'rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-fg'
+                        : 'rounded-md border border-border bg-surface px-3.5 py-2 text-sm text-muted hover:text-ink'
                     }
                   >
                     Equipe
@@ -335,8 +331,8 @@ export function WorshipTeamPage() {
                     onClick={() => setActiveTab('functions')}
                     className={
                       activeTab === 'functions'
-                        ? 'shrink-0 whitespace-nowrap rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-fg'
-                        : 'shrink-0 whitespace-nowrap rounded-md border border-border bg-surface px-3.5 py-2 text-sm text-muted hover:text-ink'
+                        ? 'rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-fg'
+                        : 'rounded-md border border-border bg-surface px-3.5 py-2 text-sm text-muted hover:text-ink'
                     }
                   >
                     Funções e Instrumentos

@@ -305,18 +305,16 @@ export function WorshipRepertoirePage() {
         {feedbackMessage ? <Alert variant="success">{feedbackMessage}</Alert> : null}
         {errorBanner ? <Alert variant="danger">{errorBanner}</Alert> : null}
 
-        <div
-          className="no-scrollbar flex gap-2 overflow-x-auto border-b border-border pb-2"
-          role="tablist"
-        >
+        <div className="grid grid-cols-2 gap-2 border-b border-border pb-2 sm:flex" role="tablist">
           <Button
             role="tab"
             aria-selected={activeTab === 'services'}
             variant={activeTab === 'services' ? 'primary' : 'outline'}
             size="sm"
+            className="whitespace-normal text-center leading-tight sm:whitespace-nowrap"
             onClick={() => setActiveTab('services')}
           >
-            <ListMusic className="h-4 w-4" aria-hidden="true" />
+            <ListMusic className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Repertório dos Cultos</span>
           </Button>
           <Button
@@ -324,9 +322,10 @@ export function WorshipRepertoirePage() {
             aria-selected={activeTab === 'catalog'}
             variant={activeTab === 'catalog' ? 'primary' : 'outline'}
             size="sm"
+            className="whitespace-normal text-center leading-tight sm:whitespace-nowrap"
             onClick={() => setActiveTab('catalog')}
           >
-            <Music className="h-4 w-4" aria-hidden="true" />
+            <Music className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>Catálogo de Músicas</span>
           </Button>
         </div>

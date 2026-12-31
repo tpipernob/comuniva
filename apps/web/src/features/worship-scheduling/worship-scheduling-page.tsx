@@ -588,7 +588,7 @@ export function WorshipSchedulingPage() {
                 <div
                   role="tablist"
                   aria-label="Etapas da escala"
-                  className="no-scrollbar flex gap-1 overflow-x-auto border-b border-border"
+                  className="grid grid-cols-3 border-b border-border sm:flex sm:gap-1"
                 >
                   {[
                     {
@@ -607,9 +607,9 @@ export function WorshipSchedulingPage() {
                       role="tab"
                       aria-selected={activeTab === tab.key}
                       onClick={() => setActiveTab(tab.key)}
-                      className={`min-h-11 shrink-0 whitespace-nowrap border-b-2 px-3 text-sm transition-colors ${
+                      className={`flex min-h-11 cursor-pointer items-center justify-center border-b-2 px-2 py-2 text-center text-xs leading-tight transition-colors sm:px-3 sm:text-sm sm:whitespace-nowrap ${
                         activeTab === tab.key
-                          ? 'border-primary font-medium text-primary'
+                          ? 'border-primary font-semibold text-primary'
                           : 'border-transparent text-muted hover:text-ink'
                       }`}
                     >
