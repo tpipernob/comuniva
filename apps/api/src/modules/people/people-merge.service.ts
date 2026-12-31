@@ -290,6 +290,22 @@ export class PeopleMergeService {
           },
         });
 
+        if (finalUserId && target.isActive) {
+          const mergedFullName = (scalarUpdate.fullName ?? target.fullName).trim().slice(0, 120);
+          const keptUserName =
+            target.user?.id === finalUserId
+              ? target.user.name
+              : source.user?.id === finalUserId
+                ? source.user.name
+                : null;
+          if (mergedFullName && keptUserName !== mergedFullName) {
+            await tx.user.update({
+              where: { id: finalUserId },
+              data: { name: mergedFullName },
+            });
+          }
+        }
+
         // 4. Merge family membership
         await this.mergeFamilyMembershipTx(tx, target, source, familyDecision);
 

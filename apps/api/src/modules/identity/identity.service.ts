@@ -84,7 +84,7 @@ export class IdentityService implements IdentityContextResolver {
       };
     }
 
-    const user = await this.provisionOrLinkUserByEmail(token, email);
+    const user = await this.provisionOrLinkUserByEmail(church.id, token, email);
 
     if (!user.isActive) {
       throw new AppException(
@@ -336,19 +336,27 @@ export class IdentityService implements IdentityContextResolver {
     }
   }
 
-  private async provisionOrLinkUserByEmail(token: VerifiedAuthToken, email: string): Promise<User> {
+  private async provisionOrLinkUserByEmail(
+    churchId: string,
+    token: VerifiedAuthToken,
+    email: string,
+  ): Promise<User> {
     const byEmail = await this.prisma.user.findUnique({
       where: { email },
     });
     if (byEmail) {
-      return this.linkExistingUser(byEmail, token);
+      return this.linkExistingUser(churchId, byEmail, token);
     }
 
+    const existingPerson = await this.findActivePersonByEmail(churchId, email);
     const fallbackName = email.split('@')[0] || 'Membro';
-    const displayName = token.name?.trim().slice(0, 120) || fallbackName;
+    const displayName =
+      existingPerson?.fullName.trim().slice(0, 120) ||
+      token.name?.trim().slice(0, 120) ||
+      fallbackName;
 
     try {
-      return await this.prisma.user.create({
+      const createdUser = await this.prisma.user.create({
         data: {
           authUserId: token.subject,
           email,
@@ -357,6 +365,10 @@ export class IdentityService implements IdentityContextResolver {
           isActive: true,
         },
       });
+      if (existingPerson) {
+        await this.autoLinkPersonToUser(churchId, existingPerson.id, createdUser.id);
+      }
+      return createdUser;
     } catch (error) {
       if (!this.isUniqueConstraintError(error)) {
         throw error;
@@ -368,11 +380,17 @@ export class IdentityService implements IdentityContextResolver {
       if (!racedUser) {
         throw error;
       }
-      return racedUser.authUserId ? racedUser : this.linkExistingUser(racedUser, token);
+      return racedUser.authUserId
+        ? racedUser
+        : this.linkExistingUser(churchId, racedUser, token);
     }
   }
 
-  private async linkExistingUser(existing: User, token: VerifiedAuthToken): Promise<User> {
+  private async linkExistingUser(
+    churchId: string,
+    existing: User,
+    token: VerifiedAuthToken,
+  ): Promise<User> {
     if (!existing.isActive) {
       throw new AppException(
         ErrorCode.USER_INACTIVE,
@@ -393,14 +411,29 @@ export class IdentityService implements IdentityContextResolver {
       return existing;
     }
 
+    const matchedPerson =
+      typeof this.prisma.person?.findFirst === 'function'
+        ? ((await this.prisma.person.findFirst({
+            where: { churchId, userId: existing.id, isActive: true },
+            select: { id: true, userId: true, fullName: true },
+          })) ??
+          (await this.findActivePersonByEmail(churchId, existing.email)))
+        : null;
+    const canonicalName = matchedPerson?.fullName.trim().slice(0, 120) || null;
+
     try {
-      return await this.prisma.user.update({
+      const updated = await this.prisma.user.update({
         where: { id: existing.id },
         data: {
           authUserId: token.subject,
           ...(token.avatarUrl && !existing.avatarUrl ? { avatarUrl: token.avatarUrl } : {}),
+          ...(canonicalName && canonicalName !== existing.name ? { name: canonicalName } : {}),
         },
       });
+      if (matchedPerson && matchedPerson.userId === null) {
+        await this.autoLinkPersonToUser(churchId, matchedPerson.id, updated.id);
+      }
+      return updated;
     } catch (error) {
       if (!this.isUniqueConstraintError(error)) {
         throw error;
@@ -414,6 +447,49 @@ export class IdentityService implements IdentityContextResolver {
         );
       }
       return refetched;
+    }
+  }
+
+  private async findActivePersonByEmail(
+    churchId: string,
+    email: string,
+  ): Promise<{ id: string; userId: string | null; fullName: string } | null> {
+    if (typeof this.prisma.person?.findFirst !== 'function') {
+      return null;
+    }
+    return this.prisma.person.findFirst({
+      where: {
+        churchId,
+        email: normalizeEmail(email),
+        isActive: true,
+        userId: null,
+      },
+      select: { id: true, userId: true, fullName: true },
+    });
+  }
+
+  private async autoLinkPersonToUser(
+    churchId: string,
+    personId: string,
+    userId: string,
+  ): Promise<void> {
+    if (typeof this.prisma.person?.updateMany !== 'function') {
+      return;
+    }
+    try {
+      await this.prisma.person.updateMany({
+        where: {
+          id: personId,
+          churchId,
+          userId: null,
+          isActive: true,
+        },
+        data: { userId },
+      });
+    } catch (error) {
+      if (!this.isUniqueConstraintError(error)) {
+        throw error;
+      }
     }
   }
 

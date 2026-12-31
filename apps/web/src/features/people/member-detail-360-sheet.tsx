@@ -28,7 +28,7 @@ import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/features/auth/auth-context';
-import { CHURCH_ROLE_LABELS } from '@/features/auth/auth-helpers';
+import { CHURCH_ROLE_LABELS, getUserInitials } from '@/features/auth/auth-helpers';
 import { MinistryMembershipSheet } from '@/features/users/ministry-membership-sheet';
 import {
   findMinistryRole,
@@ -113,33 +113,55 @@ export function MemberDetail360Sheet({
     >
       <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl bg-surface p-5 shadow-xl sm:rounded-2xl">
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 id="member-detail-360-title" className="text-lg font-semibold text-ink">
-              {person ? person.fullName : 'Ficha 360º'}
-            </h2>
-            {person?.displayName ? (
-              <p className="text-sm text-muted">{person.displayName}</p>
-            ) : null}
+          <div className="flex min-w-0 items-start gap-3">
             {person ? (
-              <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <Badge variant={person.isActive ? 'primary' : 'warning'}>
-                  {person.isActive ? 'Ativa' : 'Inativa'}
-                </Badge>
-                <Badge
-                  variant={
-                    person.membershipStatus === PersonMembershipStatus.VISITOR
-                      ? 'warning'
-                      : person.membershipStatus === PersonMembershipStatus.MEMBER
-                        ? 'primary'
-                        : 'secondary'
-                  }
+              person.linkedUser?.avatarUrl ? (
+                <img
+                  src={person.linkedUser.avatarUrl}
+                  alt={`Foto de ${person.fullName}`}
+                  width={40}
+                  height={40}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  className="h-10 w-10 shrink-0 rounded-full border border-border object-cover"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary"
                 >
-                  {formatMembershipStatusLabel(person.membershipStatus)}
-                </Badge>
-                {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
-                {person.isBaptized === true ? <Badge variant="success">Batizado(a)</Badge> : null}
-              </div>
+                  {getUserInitials(person.fullName)}
+                </span>
+              )
             ) : null}
+            <div className="min-w-0">
+              <h2 id="member-detail-360-title" className="text-lg font-semibold text-ink">
+                {person ? person.fullName : 'Ficha 360º'}
+              </h2>
+              {person?.displayName ? (
+                <p className="text-sm text-muted">{person.displayName}</p>
+              ) : null}
+              {person ? (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Badge variant={person.isActive ? 'primary' : 'warning'}>
+                    {person.isActive ? 'Ativa' : 'Inativa'}
+                  </Badge>
+                  <Badge
+                    variant={
+                      person.membershipStatus === PersonMembershipStatus.VISITOR
+                        ? 'warning'
+                        : person.membershipStatus === PersonMembershipStatus.MEMBER
+                          ? 'primary'
+                          : 'secondary'
+                    }
+                  >
+                    {formatMembershipStatusLabel(person.membershipStatus)}
+                  </Badge>
+                  {ageLabel ? <Badge variant="secondary">{ageLabel}</Badge> : null}
+                  {person.isBaptized === true ? <Badge variant="success">Batizado(a)</Badge> : null}
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <Button

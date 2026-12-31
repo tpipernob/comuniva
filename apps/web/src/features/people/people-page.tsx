@@ -37,6 +37,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { useAuth } from '@/features/auth/auth-context';
+import { getUserInitials } from '@/features/auth/auth-helpers';
 import { FamiliesTab } from './families-tab';
 import { MemberDetail360Sheet } from './member-detail-360-sheet';
 import {
@@ -763,7 +764,27 @@ export function PeoplePage() {
                 return (
                   <Card key={person.id}>
                     <CardContent className="flex flex-col gap-3 pt-4 sm:flex-row sm:items-start sm:justify-between">
-                      <div className="min-w-0 flex-1 space-y-1.5">
+                      <div className="flex min-w-0 flex-1 items-start gap-3">
+                        {person.linkedUser?.avatarUrl ? (
+                          <img
+                            src={person.linkedUser.avatarUrl}
+                            alt={`Foto de ${person.fullName}`}
+                            width={40}
+                            height={40}
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="h-10 w-10 shrink-0 rounded-full border border-border object-cover"
+                          />
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary"
+                          >
+                            {getUserInitials(person.fullName)}
+                          </span>
+                        )}
+
+                        <div className="min-w-0 flex-1 space-y-1.5">
                         <div className="flex flex-wrap items-center gap-2">
                           <h2 className="text-base font-semibold text-ink">{person.fullName}</h2>
                           {person.displayName ? (
@@ -839,6 +860,7 @@ export function PeoplePage() {
                             {person.notes}
                           </p>
                         ) : null}
+                        </div>
                       </div>
 
                       <div className="flex shrink-0 flex-wrap items-center gap-2">

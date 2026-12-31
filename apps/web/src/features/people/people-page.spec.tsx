@@ -810,4 +810,47 @@ describe('PeoplePage (/people)', () => {
     expect(await within(dialog).findByText('Vínculo de responsável removido.')).toBeInTheDocument();
     expect(deleteMock).toHaveBeenCalledWith(`/people/${child.id}/guardians/${LINK_ID}`);
   });
+
+  it('renders linked user avatar image on person cards when avatarUrl is present', async () => {
+    const fakeAuth = createFakeAuthClient(createMockSupabaseSession());
+    const personWithAvatar = makePerson({
+      fullName: 'Marjorie Teixeira Franco',
+      linkedUser: {
+        id: USER_1_ID,
+        email: 'marjorietfj@gmail.com',
+        name: 'Marjorie Teixeira Franco',
+        avatarUrl: 'https://example.com/marjorie.jpg',
+        isActive: true,
+      },
+    });
+
+    const apiClient: ApiClient = {
+      get: vi.fn(async (url: string) => {
+        if (url === '/auth/me') return createMockAuthSessionDto({ role: ChurchRole.ADMIN });
+        if (url === '/members-overview/summary') {
+          return makeSummary({ totalActive: 1, members: 1 });
+        }
+        if (url.startsWith('/members-overview')) {
+          return makePaginated([personWithAvatar]);
+        }
+        if (url.startsWith('/people/dependent-link-requests')) {
+          return { data: [] };
+        }
+        throw new Error(`Unexpected GET ${url}`);
+      }) as ApiClient['get'],
+      post: vi.fn(),
+      patch: vi.fn(),
+      put: vi.fn(),
+      delete: vi.fn(),
+    };
+
+    renderAuthApp({
+      initialEntries: ['/people'],
+      authClient: fakeAuth.authClient,
+      apiClient,
+    });
+
+    const avatar = await screen.findByRole('img', { name: 'Foto de Marjorie Teixeira Franco' });
+    expect(avatar).toHaveAttribute('src', 'https://example.com/marjorie.jpg');
+  });
 });

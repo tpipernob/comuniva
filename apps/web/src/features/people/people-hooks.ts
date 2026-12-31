@@ -157,6 +157,8 @@ export function useCreatePersonMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });
@@ -173,6 +175,8 @@ export function useUpdatePersonMutation() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
       ]);
     },
   });
@@ -186,7 +190,11 @@ export function useCreateMyProfileMutation() {
     mutationFn: (input: CreateMyPersonProfileInput) => createMyProfile(apiClient, input),
     onSuccess: async (person) => {
       queryClient.setQueryData(peopleKeys.me(), { person });
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+      ]);
     },
   });
 }
@@ -199,7 +207,11 @@ export function useUpdateMyProfileMutation() {
     mutationFn: (input: UpdateMyPersonProfileInput) => updateMyProfile(apiClient, input),
     onSuccess: async (person) => {
       queryClient.setQueryData(peopleKeys.me(), { person });
-      await queryClient.invalidateQueries({ queryKey: peopleKeys.lists() });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: peopleKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
+      ]);
     },
   });
 }
@@ -729,6 +741,7 @@ export function useMergePeopleMutation() {
         queryClient.invalidateQueries({ queryKey: peopleKeys.all }),
         queryClient.invalidateQueries({ queryKey: membersOverviewKeys.all }),
         queryClient.invalidateQueries({ queryKey: ['users'] }),
+        queryClient.invalidateQueries({ queryKey: ['auth', 'me'] }),
         queryClient.invalidateQueries({ queryKey: ['worship-team'] }),
         queryClient.invalidateQueries({ queryKey: ['kids-checkin'] }),
       ]);

@@ -670,4 +670,75 @@ describe('UsersAccessService', () => {
       await service.getUserAccessSummaryByEmailInChurch(CHURCH_ID, 'naoexiste@igreja.com'),
     ).toBeNull();
   });
+
+  it('returns and searches linked active person canonical fullName/displayName in listUsers', async () => {
+    const member = makeMembership({
+      user: makeUser({
+        id: MEMBER_ID,
+        name: 'Carolina Gontijo - Unespar',
+        email: 'carol@igreja.com',
+      }),
+    });
+    prisma.churchMembership.findMany.mockResolvedValueOnce([member]);
+    prisma.person.findMany.mockResolvedValueOnce([
+      {
+        id: PERSON_ID,
+        userId: MEMBER_ID,
+        email: 'carol@igreja.com',
+        isActive: true,
+        fullName: 'Carolina Gontijo',
+        displayName: 'Carolzinha',
+      },
+    ]);
+
+    const result = await service.listUsers(CHURCH_ID, {
+      page: 1,
+      pageSize: 20,
+      search: 'carolzinha',
+    });
+
+    expect(result.data).toHaveLength(1);
+    expect(result.data[0]?.name).toBe('Carolina Gontijo');
+  });
+
+  it('syncs user.name when updateUserMinistries auto-links an unlinked active person', async () => {
+    const member = makeMembership({
+      user: makeUser({
+        id: MEMBER_ID,
+        name: 'Google Display Name',
+        email: 'member@igreja.com',
+      }),
+    });
+    tx.churchMembership.findUnique.mockResolvedValueOnce(member);
+    tx.person.findFirst
+      .mockResolvedValueOnce(null) // by userId
+      .mockResolvedValueOnce({
+        id: PERSON_ID,
+        userId: null,
+        fullName: 'Gabriel Moreira',
+        email: 'member@igreja.com',
+        isActive: true,
+      }); // by email
+    tx.person.update.mockResolvedValueOnce({
+      id: PERSON_ID,
+      userId: MEMBER_ID,
+      fullName: 'Gabriel Moreira',
+      email: 'member@igreja.com',
+      isActive: true,
+    });
+    tx.worshipTeamMember.findUnique
+      .mockResolvedValueOnce(null) // sync
+      .mockResolvedValueOnce({ role: PrismaWorshipTeamRole.MEMBER, isActive: true }); // reload
+    tx.kidsTeamMember.findUnique.mockResolvedValueOnce(null);
+
+    const updated = await service.updateUserMinistries(ACTOR, MEMBER_ID, {
+      worshipRole: 'MEMBER',
+    });
+
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: MEMBER_ID },
+      data: { name: 'Gabriel Moreira' },
+    });
+    expect(updated.name).toBe('Gabriel Moreira');
+  });
 });

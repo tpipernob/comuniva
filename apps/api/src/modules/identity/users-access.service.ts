@@ -45,6 +45,8 @@ type MembershipWithUser = ChurchMembership & {
 
 interface UserMinistryInfo {
   personId: string | null;
+  personFullName?: string | null;
+  personDisplayName?: string | null;
   ministries: UserMinistrySummaryDto[];
 }
 
@@ -93,9 +95,21 @@ export class UsersAccessService {
       }
 
       if (normalizedSearch !== undefined) {
+        const info = ministryMap.get(user.id);
         const matchesName = user.name.toLowerCase().includes(normalizedSearch);
+        const matchesPersonFullName = Boolean(
+          info?.personFullName?.toLowerCase().includes(normalizedSearch),
+        );
+        const matchesPersonDisplayName = Boolean(
+          info?.personDisplayName?.toLowerCase().includes(normalizedSearch),
+        );
         const matchesEmail = user.email.toLowerCase().includes(normalizedSearch);
-        if (!matchesName && !matchesEmail) {
+        if (
+          !matchesName &&
+          !matchesPersonFullName &&
+          !matchesPersonDisplayName &&
+          !matchesEmail
+        ) {
           return false;
         }
       }
@@ -497,6 +511,17 @@ export class UsersAccessService {
           data: { userId: membership.user.id },
           select: { id: true, userId: true, fullName: true, email: true, isActive: true },
         });
+        const normalizedFullName = person.fullName.trim().slice(0, 120);
+        if (
+          normalizedFullName &&
+          membership.user.name !== normalizedFullName &&
+          typeof tx.user?.update === 'function'
+        ) {
+          await tx.user.update({
+            where: { id: membership.user.id },
+            data: { name: normalizedFullName },
+          });
+        }
       }
 
       await this.syncPersonMinistriesTx(
@@ -511,7 +536,15 @@ export class UsersAccessService {
         input,
       );
 
-      const ministryInfo = await this.loadPersonMinistriesInfoTx(tx, actor.churchId, person.id);
+      const loadedMinistryInfo = await this.loadPersonMinistriesInfoTx(
+        tx,
+        actor.churchId,
+        person.id,
+      );
+      const ministryInfo: UserMinistryInfo = {
+        ...loadedMinistryInfo,
+        personFullName: person.fullName,
+      };
       return { membership, ministryInfo };
     });
 
@@ -813,11 +846,23 @@ export class UsersAccessService {
         );
       }
       if (existing.userId === null) {
-        return tx.person.update({
+        const linked = await tx.person.update({
           where: { id: existing.id },
           data: { userId: user.id },
           select: { id: true, userId: true, fullName: true, email: true, isActive: true },
         });
+        const normalizedFullName = linked.fullName.trim().slice(0, 120);
+        if (
+          normalizedFullName &&
+          user.name !== normalizedFullName &&
+          typeof tx.user?.update === 'function'
+        ) {
+          await tx.user.update({
+            where: { id: user.id },
+            data: { name: normalizedFullName },
+          });
+        }
+        return linked;
       }
       return existing;
     }
@@ -1126,7 +1171,14 @@ export class UsersAccessService {
           churchId,
           OR: [{ userId: { in: userIds } }, { email: { in: emails } }],
         },
-        select: { id: true, userId: true, email: true, isActive: true },
+        select: {
+          id: true,
+          userId: true,
+          email: true,
+          isActive: true,
+          fullName: true,
+          displayName: true,
+        },
       }),
       typeof this.prisma.worshipTeamMember?.findMany === 'function'
         ? this.prisma.worshipTeamMember.findMany({
@@ -1142,17 +1194,26 @@ export class UsersAccessService {
         : Promise.resolve([]),
     ]);
 
-    const personByUserId = new Map<string, { id: string; isActive: boolean }>();
-    const personByEmail = new Map<string, { id: string; isActive: boolean }>();
+    const personByUserId = new Map<
+      string,
+      { id: string; isActive: boolean; fullName?: string; displayName?: string | null }
+    >();
+    const personByEmail = new Map<
+      string,
+      { id: string; isActive: boolean; fullName?: string; displayName?: string | null }
+    >();
     for (const person of people) {
+      const entry = {
+        id: person.id,
+        isActive: person.isActive,
+        fullName: person.fullName,
+        displayName: person.displayName ?? null,
+      };
       if (person.userId) {
-        personByUserId.set(person.userId, { id: person.id, isActive: person.isActive });
+        personByUserId.set(person.userId, entry);
       }
       if (person.email) {
-        personByEmail.set(normalizeEmail(person.email), {
-          id: person.id,
-          isActive: person.isActive,
-        });
+        personByEmail.set(normalizeEmail(person.email), entry);
       }
     }
 
@@ -1179,6 +1240,8 @@ export class UsersAccessService {
 
       result.set(membership.user.id, {
         personId: person?.id ?? null,
+        personFullName: person?.isActive ? (person.fullName ?? null) : null,
+        personDisplayName: person?.isActive ? (person.displayName ?? null) : null,
         ministries,
       });
     }
@@ -1275,7 +1338,7 @@ export class UsersAccessService {
     return {
       id: membership.user.id,
       email: membership.user.email,
-      name: membership.user.name,
+      name: ministryInfo?.personFullName?.trim().slice(0, 120) || membership.user.name,
       avatarUrl: membership.user.avatarUrl,
       role: ChurchRole[membership.role],
       isActive: membership.user.isActive,

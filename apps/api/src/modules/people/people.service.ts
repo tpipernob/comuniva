@@ -284,6 +284,16 @@ export class PeopleService {
         },
       });
 
+      const syncedUserName = await this.syncLinkedUserName(
+        updated.userId,
+        updated.fullName,
+        updated.isActive,
+        updated.user?.name,
+      );
+      if (syncedUserName && updated.user) {
+        updated.user = { ...updated.user, name: syncedUserName };
+      }
+
       return this.toPersonDto(updated);
     } catch (error) {
       this.rethrowConflictIfUniqueViolation(error);
@@ -431,6 +441,8 @@ export class PeopleService {
         );
       }
 
+      await this.syncLinkedUserName(actor.userId, claimed.fullName, claimed.isActive);
+
       const family = await this.loadMyFamilySummary(actor.churchId, claimed.id);
       return this.toMyPersonProfileDto(claimed, family);
     }
@@ -473,6 +485,8 @@ export class PeopleService {
           isActive: true,
         },
       });
+
+      await this.syncLinkedUserName(actor.userId, created.fullName, created.isActive);
 
       return this.toMyPersonProfileDto(created, null);
     } catch (error) {
@@ -567,6 +581,10 @@ export class PeopleService {
           : {}),
       },
     });
+
+    if (input.fullName !== undefined) {
+      await this.syncLinkedUserName(actor.userId, updated.fullName, updated.isActive);
+    }
 
     const family = await this.loadMyFamilySummary(actor.churchId, updated.id);
     return this.toMyPersonProfileDto(updated, family);
@@ -1267,6 +1285,10 @@ export class PeopleService {
             : {}),
         },
       });
+
+      if (input.fullName !== undefined && updated.userId && updated.isActive) {
+        await this.syncLinkedUserName(updated.userId, updated.fullName, updated.isActive);
+      }
 
       return this.toPersonSummary(updated);
     } catch (error) {
@@ -2315,7 +2337,7 @@ export class PeopleService {
     }
 
     try {
-      return await this.prisma.person.create({
+      const created = await this.prisma.person.create({
         data: {
           churchId,
           userId: resolvedUserId,
@@ -2353,6 +2375,23 @@ export class PeopleService {
           familyMembership: { include: { family: true } },
         },
       });
+
+      if (created.userId && created.isActive) {
+        const syncedUserName = await this.syncLinkedUserName(
+          created.userId,
+          created.fullName,
+          created.isActive,
+          created.user?.name,
+        );
+        if (syncedUserName && created.user) {
+          return {
+            ...created,
+            user: { ...created.user, name: syncedUserName },
+          };
+        }
+      }
+
+      return created;
     } catch (error) {
       this.rethrowConflictIfUniqueViolation(error);
       throw error;
@@ -2535,7 +2574,7 @@ export class PeopleService {
     }
 
     try {
-      await this.prisma.person.updateMany({
+      const linkResult = await this.prisma.person.updateMany({
         where: {
           id: candidateByEmail.id,
           churchId,
@@ -2544,6 +2583,14 @@ export class PeopleService {
         },
         data: { userId },
       });
+
+      if (linkResult.count > 0) {
+        await this.syncLinkedUserName(
+          userId,
+          candidateByEmail.fullName,
+          candidateByEmail.isActive,
+        );
+      }
     } catch (error) {
       if (!this.isUniqueConstraintError(error)) {
         throw error;
@@ -2643,6 +2690,29 @@ export class PeopleService {
         churchId_userId: { churchId, userId },
       },
     });
+  }
+
+  private async syncLinkedUserName(
+    userId: string | null | undefined,
+    fullName: string,
+    personIsActive = true,
+    currentUserName?: string | null,
+  ): Promise<string | null> {
+    if (!userId || !personIsActive || typeof this.prisma.user?.update !== 'function') {
+      return null;
+    }
+
+    const normalizedName = fullName.trim().slice(0, 120);
+    if (!normalizedName || currentUserName === normalizedName) {
+      return normalizedName || null;
+    }
+
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { name: normalizedName },
+    });
+
+    return normalizedName;
   }
 
   private async resolveAutoLinkUserId(

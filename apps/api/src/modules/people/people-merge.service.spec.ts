@@ -776,4 +776,44 @@ describe('PeopleMergeService', () => {
       }),
     );
   });
+
+  it('syncs kept user name with merged fullName when they diverge', async () => {
+    const { prisma, tx } = createPrismaMock();
+    const service = new PeopleMergeService(prisma);
+
+    const target = makePersonRow({
+      id: TARGET_ID,
+      fullName: 'Marjorie Teixeira Franco',
+      userId: USER_A_ID,
+      user: {
+        id: USER_A_ID,
+        email: 'marjorietfj@gmail.com',
+        name: 'Marjorie Este Ano',
+        avatarUrl: null,
+        isActive: true,
+        authUserId: 'auth-marjorie',
+        memberships: [{ id: 'mem-a', churchId: CHURCH_ID, userId: USER_A_ID, role: PrismaChurchRole.MEMBER }],
+      },
+    });
+    const source = makePersonRow({
+      id: SOURCE_ID,
+      fullName: 'Marjorie',
+      userId: null,
+      user: null,
+    });
+
+    tx.person.findMany.mockResolvedValue([target, source]);
+    tx.person.findUniqueOrThrow.mockResolvedValue(target);
+
+    await service.mergePeople(ADMIN_ACTOR, {
+      targetPersonId: TARGET_ID,
+      sourcePersonId: SOURCE_ID,
+      fieldChoices: { fullName: PersonMergeSide.TARGET },
+    });
+
+    expect(tx.user.update).toHaveBeenCalledWith({
+      where: { id: USER_A_ID },
+      data: { name: 'Marjorie Teixeira Franco' },
+    });
+  });
 });

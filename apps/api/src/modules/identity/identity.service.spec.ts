@@ -514,4 +514,115 @@ describe('IdentityService', () => {
       ).rejects.toMatchObject({ code: ErrorCode.NOT_FOUND });
     });
   });
+
+  describe('canonical name syncing on first login & pre-registration link', () => {
+    it('uses existing active unlinked Person.fullName on first login and auto-links userId', async () => {
+      const { prisma, service } = createMockDependencies();
+      const personMock = {
+        findFirst: jest.fn().mockResolvedValueOnce({
+          id: 'person-1',
+          userId: null,
+          fullName: 'Marjorie Teixeira Franco',
+        }),
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }),
+      };
+      (prisma as unknown as Record<string, unknown>).person = personMock;
+
+      const createdUser = {
+        id: '550e8400-e29b-41d4-a716-446655440099',
+        authUserId: 'sub-marjorie',
+        email: 'marjorietfj@gmail.com',
+        name: 'Marjorie Teixeira Franco',
+        avatarUrl: 'https://example.com/m.png',
+        isActive: true,
+      };
+      prisma.user.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      prisma.user.create.mockResolvedValueOnce(createdUser);
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm-marjorie',
+        churchId: CHURCH.id,
+        userId: createdUser.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-marjorie',
+        email: 'marjorietfj@gmail.com',
+        emailVerified: true,
+        name: 'Marjorie Google',
+        avatarUrl: 'https://example.com/m.png',
+      });
+
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: {
+          authUserId: 'sub-marjorie',
+          email: 'marjorietfj@gmail.com',
+          name: 'Marjorie Teixeira Franco',
+          avatarUrl: 'https://example.com/m.png',
+          isActive: true,
+        },
+      });
+      expect(personMock.updateMany).toHaveBeenCalledWith({
+        where: { id: 'person-1', churchId: CHURCH.id, userId: null, isActive: true },
+        data: { userId: createdUser.id },
+      });
+      expect(context.userProfile?.name).toBe('Marjorie Teixeira Franco');
+    });
+
+    it('syncs user.name to active Person.fullName when linking a pre-registered user', async () => {
+      const { prisma, service } = createMockDependencies();
+      const personMock = {
+        findFirst: jest.fn().mockResolvedValueOnce({
+          id: 'person-2',
+          userId: null,
+          fullName: 'Carolina Gontijo',
+        }),
+        updateMany: jest.fn().mockResolvedValueOnce({ count: 1 }),
+      };
+      (prisma as unknown as Record<string, unknown>).person = personMock;
+
+      const preRegistered = {
+        id: '550e8400-e29b-41d4-a716-446655440098',
+        authUserId: null,
+        email: 'carol@gmail.com',
+        name: 'Carol Google - Unespar',
+        avatarUrl: null,
+        isActive: true,
+      };
+      const linked = {
+        ...preRegistered,
+        authUserId: 'sub-carol',
+        name: 'Carolina Gontijo',
+      };
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(preRegistered);
+      prisma.user.update.mockResolvedValueOnce(linked);
+      prisma.churchMembership.upsert.mockResolvedValueOnce({
+        id: 'm-carol',
+        churchId: CHURCH.id,
+        userId: preRegistered.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+
+      const context = await service.resolveFromVerifiedToken({
+        subject: 'sub-carol',
+        email: 'carol@gmail.com',
+        emailVerified: true,
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: preRegistered.id },
+        data: {
+          authUserId: 'sub-carol',
+          name: 'Carolina Gontijo',
+        },
+      });
+      expect(personMock.updateMany).toHaveBeenCalledWith({
+        where: { id: 'person-2', churchId: CHURCH.id, userId: null, isActive: true },
+        data: { userId: preRegistered.id },
+      });
+      expect(context.userProfile?.name).toBe('Carolina Gontijo');
+    });
+  });
 });

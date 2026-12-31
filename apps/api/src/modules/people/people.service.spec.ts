@@ -186,6 +186,7 @@ function createPrismaMock() {
     },
     user: {
       findUnique: jest.fn(),
+      update: jest.fn().mockResolvedValue({}),
     },
     churchMembership: {
       findUnique: jest.fn(),
@@ -1330,6 +1331,111 @@ describe('PeopleService', () => {
       ).rejects.toMatchObject({
         code: ErrorCode.VALIDATION_ERROR,
         status: HttpStatus.UNPROCESSABLE_ENTITY,
+      });
+    });
+
+    it('syncs linked user name on create, update, createMyProfile, updateMyProfile, and auto-link when active', async () => {
+      // create with linked user
+      const user = makeUser({ name: 'Nome Antigo' });
+      const createdPerson = {
+        ...makePerson({ userId: user.id, fullName: 'Marjorie Teixeira Franco' }),
+        user,
+      };
+      prisma.user.findUnique.mockResolvedValueOnce(user);
+      prisma.churchMembership.findUnique.mockResolvedValueOnce({
+        churchId: CHURCH_ID,
+        userId: user.id,
+        role: PrismaChurchRole.MEMBER,
+      });
+      prisma.person.findUnique.mockResolvedValueOnce(null);
+      prisma.person.create.mockResolvedValueOnce(createdPerson);
+
+      const createdDto = await service.create(CHURCH_ID, {
+        fullName: 'Marjorie Teixeira Franco',
+        email: user.email,
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: user.id },
+        data: { name: 'Marjorie Teixeira Franco' },
+      });
+      expect(createdDto.linkedUser?.name).toBe('Marjorie Teixeira Franco');
+
+      // update when fullName changes
+      prisma.user.update.mockClear();
+      const existing = makePerson({ userId: user.id, fullName: 'Nome Velho' });
+      const updated = {
+        ...makePerson({ userId: user.id, fullName: 'Nome Atualizado' }),
+        user: { ...user, name: 'Nome Velho' },
+      };
+      prisma.person.findFirst.mockResolvedValueOnce(existing);
+      prisma.person.update.mockResolvedValueOnce(updated);
+
+      const updatedDto = await service.update(CHURCH_ID, existing.id, {
+        fullName: 'Nome Atualizado',
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: user.id },
+        data: { name: 'Nome Atualizado' },
+      });
+      expect(updatedDto.linkedUser?.name).toBe('Nome Atualizado');
+
+      // update does NOT sync when person is inactive
+      prisma.user.update.mockClear();
+      prisma.person.findFirst.mockResolvedValueOnce(existing);
+      prisma.person.update.mockResolvedValueOnce({
+        ...updated,
+        isActive: false,
+      });
+      await service.update(CHURCH_ID, existing.id, { isActive: false });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+
+      // createMyProfile new person
+      prisma.user.update.mockClear();
+      prisma.person.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      prisma.person.create.mockResolvedValueOnce(
+        makePerson({ userId: USER_ID, fullName: 'Novo Perfil' }),
+      );
+      await service.createMyProfile(makeActor(), { fullName: 'Novo Perfil' });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: USER_ID },
+        data: { name: 'Novo Perfil' },
+      });
+
+      // updateMyProfile
+      prisma.user.update.mockClear();
+      prisma.person.findUnique.mockResolvedValueOnce(
+        makePerson({ userId: USER_ID, fullName: 'Perfil Antigo' }),
+      );
+      prisma.person.update.mockResolvedValueOnce(
+        makePerson({ userId: USER_ID, fullName: 'Perfil Editado' }),
+      );
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      await service.updateMyProfile(makeActor(), { fullName: 'Perfil Editado' });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: USER_ID },
+        data: { name: 'Perfil Editado' },
+      });
+
+      // getMyProfile: fast path (already linked) does NOT call user.update
+      prisma.user.update.mockClear();
+      prisma.person.findUnique.mockResolvedValueOnce(makePerson({ userId: USER_ID }));
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      await service.getMyProfile(makeActor());
+      expect(prisma.user.update).not.toHaveBeenCalled();
+
+      // getMyProfile: auto-link by email syncs user.name once
+      prisma.user.update.mockClear();
+      const unlinked = makePerson({ userId: null, fullName: 'Marjorie Teixeira Franco' });
+      prisma.person.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(unlinked)
+        .mockResolvedValueOnce({ ...unlinked, userId: USER_ID });
+      prisma.person.updateMany.mockResolvedValueOnce({ count: 1 });
+      prisma.familyMember.findFirst.mockResolvedValueOnce(null);
+      await service.getMyProfile(makeActor());
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: USER_ID },
+        data: { name: 'Marjorie Teixeira Franco' },
       });
     });
   });
