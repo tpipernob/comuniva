@@ -9,8 +9,26 @@ import {
 } from './worship-chord-engine';
 import { WorshipScheduleStatusSchema } from './worship-scheduling';
 import { MusicalKeySchema, WorshipRepertoireMinisterDtoSchema } from './worship-repertoire';
+import {
+  TABLATURE_MAX_ANNOTATION_LENGTH,
+  TABLATURE_MAX_COLUMNS,
+  TABLATURE_MAX_FRET,
+  TABLATURE_MIN_FRET,
+  TAB_TECHNIQUES,
+  WORSHIP_TABLATURE_INSTRUMENTS,
+  WORSHIP_TABLATURE_PARTS,
+  WORSHIP_TABLATURE_TUNINGS,
+  getTablatureStringCount,
+  isTuningAllowedForInstrument,
+  type TabCell,
+  type TabColumn,
+  type TablatureContentV1,
+} from './worship-tablature-engine';
 
 export const MAX_CHART_REVISIONS = 10;
+export const MAX_TABLATURES_PER_SONG = 20;
+export const TABLATURE_MAX_PART_LABEL_LENGTH = 60;
+export const TABLATURE_MAX_NOTES_LENGTH = 300;
 export const CHART_BPM_MIN = 30;
 export const CHART_BPM_MAX = 300;
 export const CHART_CAPO_MIN = 0;
@@ -70,6 +88,244 @@ export const ChartRevisionParamsSchema = z.object({
   songId: z.string().uuid('Identificador de música inválido.'),
   revisionId: z.string().uuid('Identificador de revisão inválido.'),
 });
+
+export const ChartTablatureParamsSchema = z.object({
+  songId: z.string().uuid('Identificador de música inválido.'),
+  tablatureId: z.string().uuid('Identificador de tablatura inválido.'),
+});
+
+// --- Worship Song Tablatures ---
+
+export const WorshipTablatureInstrumentSchema = z.enum(WORSHIP_TABLATURE_INSTRUMENTS);
+export const WorshipTablatureTuningSchema = z.enum(WORSHIP_TABLATURE_TUNINGS);
+export const WorshipTablaturePartSchema = z.enum(WORSHIP_TABLATURE_PARTS);
+export const TabTechniqueSchema = z.enum(TAB_TECHNIQUES);
+
+export const TabCellSchema: z.ZodType<TabCell> = z
+  .object({
+    fret: z
+      .number()
+      .int('A casa deve ser um número inteiro.')
+      .min(
+        TABLATURE_MIN_FRET,
+        `A casa deve ser entre ${TABLATURE_MIN_FRET} e ${TABLATURE_MAX_FRET}.`,
+      )
+      .max(
+        TABLATURE_MAX_FRET,
+        `A casa deve ser entre ${TABLATURE_MIN_FRET} e ${TABLATURE_MAX_FRET}.`,
+      )
+      .nullable(),
+    muted: z.boolean().optional(),
+    technique: TabTechniqueSchema.nullable().optional(),
+  })
+  .superRefine((cell, ctx) => {
+    if (cell.muted) {
+      if (cell.fret !== null) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'Nota abafada (x) não deve ter número de casa.',
+          path: ['fret'],
+        });
+      }
+      return;
+    }
+    if (cell.fret === null) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Informe uma casa válida (0–24) ou marque como abafada (x).',
+        path: ['fret'],
+      });
+    }
+  });
+
+export const TabColumnSchema: z.ZodType<TabColumn, z.ZodTypeDef, unknown> = z.discriminatedUnion(
+  'type',
+  [
+    z.object({
+      type: z.literal('bar'),
+    }),
+    z.object({
+      type: z.literal('step'),
+      notes: z.record(z.string().regex(/^[0-5]$/, 'Índice de corda inválido.'), TabCellSchema),
+      annotation: z.preprocess(
+        emptyToNull,
+        z
+          .string()
+          .max(
+            TABLATURE_MAX_ANNOTATION_LENGTH,
+            `A anotação do passo deve ter no máximo ${TABLATURE_MAX_ANNOTATION_LENGTH} caracteres.`,
+          )
+          .nullable()
+          .optional(),
+      ),
+    }),
+  ],
+);
+
+export const TablatureContentV1Schema: z.ZodType<TablatureContentV1, z.ZodTypeDef, unknown> = z
+  .object({
+    version: z.literal(1),
+    columns: z
+      .array(TabColumnSchema)
+      .min(1, 'A tablatura deve ter ao menos 1 coluna.')
+      .max(
+        TABLATURE_MAX_COLUMNS,
+        `A tablatura pode ter no máximo ${TABLATURE_MAX_COLUMNS} colunas.`,
+      ),
+  })
+  .refine((doc) => doc.columns.some((col) => col.type === 'step'), {
+    message: 'A tablatura deve conter ao menos um passo tocável.',
+    path: ['columns'],
+  });
+
+export function validateTablatureStringIndices(
+  content: TablatureContentV1,
+  instrument: z.infer<typeof WorshipTablatureInstrumentSchema>,
+): boolean {
+  const maxIndex = getTablatureStringCount(instrument) - 1;
+  for (const col of content.columns) {
+    if (col.type !== 'step') continue;
+    for (const key of Object.keys(col.notes)) {
+      const idx = Number.parseInt(key, 10);
+      if (!Number.isInteger(idx) || idx < 0 || idx > maxIndex) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export const CreateWorshipSongTablatureSchema = z
+  .object({
+    instrument: WorshipTablatureInstrumentSchema,
+    tuning: WorshipTablatureTuningSchema.default('STANDARD'),
+    part: WorshipTablaturePartSchema,
+    partLabel: z.preprocess(
+      emptyToNull,
+      z
+        .string()
+        .max(
+          TABLATURE_MAX_PART_LABEL_LENGTH,
+          `O rótulo da parte deve ter no máximo ${TABLATURE_MAX_PART_LABEL_LENGTH} caracteres.`,
+        )
+        .nullable()
+        .optional(),
+    ),
+    baseKey: z.preprocess(emptyToNull, MusicalKeySchema.nullable().optional()),
+    notes: z.preprocess(
+      emptyToNull,
+      z
+        .string()
+        .max(
+          TABLATURE_MAX_NOTES_LENGTH,
+          `As observações devem ter no máximo ${TABLATURE_MAX_NOTES_LENGTH} caracteres.`,
+        )
+        .nullable()
+        .optional(),
+    ),
+    content: TablatureContentV1Schema,
+  })
+  .superRefine((data, ctx) => {
+    if (!isTuningAllowedForInstrument(data.instrument, data.tuning)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Esta afinação não é compatível com o instrumento selecionado.',
+        path: ['tuning'],
+      });
+    }
+    if (data.part === 'CUSTOM' && !data.partLabel) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'Informe o nome da parte personalizada.',
+        path: ['partLabel'],
+      });
+    }
+    if (!validateTablatureStringIndices(data.content, data.instrument)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'A tablatura contém notas em cordas que não existem no instrumento selecionado.',
+        path: ['content'],
+      });
+    }
+  });
+
+export type CreateWorshipSongTablatureInput = z.infer<typeof CreateWorshipSongTablatureSchema>;
+
+export const UpdateWorshipSongTablatureSchema = z.object({
+  instrument: WorshipTablatureInstrumentSchema.optional(),
+  tuning: WorshipTablatureTuningSchema.optional(),
+  part: WorshipTablaturePartSchema.optional(),
+  partLabel: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .max(
+        TABLATURE_MAX_PART_LABEL_LENGTH,
+        `O rótulo da parte deve ter no máximo ${TABLATURE_MAX_PART_LABEL_LENGTH} caracteres.`,
+      )
+      .nullable()
+      .optional(),
+  ),
+  baseKey: z.preprocess(emptyToNull, MusicalKeySchema.nullable().optional()),
+  notes: z.preprocess(
+    emptyToNull,
+    z
+      .string()
+      .max(
+        TABLATURE_MAX_NOTES_LENGTH,
+        `As observações devem ter no máximo ${TABLATURE_MAX_NOTES_LENGTH} caracteres.`,
+      )
+      .nullable()
+      .optional(),
+  ),
+  content: TablatureContentV1Schema.optional(),
+});
+
+export type UpdateWorshipSongTablatureInput = z.infer<typeof UpdateWorshipSongTablatureSchema>;
+
+export const ReorderWorshipSongTablaturesSchema = z
+  .object({
+    tablatureIds: z
+      .array(z.string().uuid('Identificador de tablatura inválido.'))
+      .min(1, 'Informe ao menos uma tablatura para reordenar.')
+      .max(
+        MAX_TABLATURES_PER_SONG,
+        `É possível reordenar no máximo ${MAX_TABLATURES_PER_SONG} tablaturas.`,
+      ),
+  })
+  .refine((data) => new Set(data.tablatureIds).size === data.tablatureIds.length, {
+    message: 'A lista de tablaturas contém identificadores duplicados.',
+    path: ['tablatureIds'],
+  });
+
+export type ReorderWorshipSongTablaturesInput = z.infer<typeof ReorderWorshipSongTablaturesSchema>;
+
+export const WorshipSongTablatureDtoSchema = z.object({
+  id: z.string().uuid(),
+  churchId: z.string().uuid(),
+  songId: z.string().uuid(),
+  instrument: WorshipTablatureInstrumentSchema,
+  tuning: WorshipTablatureTuningSchema,
+  part: WorshipTablaturePartSchema,
+  partLabel: z.string().nullable(),
+  baseKey: MusicalKeySchema.nullable(),
+  notes: z.string().nullable(),
+  displayOrder: z.number().int().min(0),
+  content: TablatureContentV1Schema,
+  createdByUserId: z.string().uuid().nullable(),
+  updatedByUserId: z.string().uuid().nullable(),
+  updatedByName: z.string().nullable(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+});
+
+export type WorshipSongTablatureDto = z.infer<typeof WorshipSongTablatureDtoSchema>;
+
+export const WorshipSongTablaturesResponseSchema = z.object({
+  data: z.array(WorshipSongTablatureDtoSchema),
+});
+
+export type WorshipSongTablaturesResponseDto = z.infer<typeof WorshipSongTablaturesResponseSchema>;
 
 export const UpsertWorshipSongChartSchema = z.object({
   contentChordPro: z
@@ -280,6 +536,7 @@ export const WorshipSongChartDetailResponseSchema = z.object({
   song: WorshipSongChartSongSummarySchema,
   chart: WorshipSongChartDtoSchema.nullable(),
   customization: WorshipSongChartCustomizationDtoSchema.nullable().default(null),
+  tablatures: z.array(WorshipSongTablatureDtoSchema).default([]),
 });
 
 export type WorshipSongChartDetailResponseDto = z.infer<
@@ -323,6 +580,7 @@ export const WorshipServiceChartItemDtoSchema = z.object({
   referenceUrl: z.string().nullable().default(null),
   chart: WorshipSongChartDtoSchema.nullable(),
   customization: WorshipSongChartCustomizationDtoSchema.nullable().default(null),
+  tablatures: z.array(WorshipSongTablatureDtoSchema).default([]),
 });
 
 export type WorshipServiceChartItemDto = z.infer<typeof WorshipServiceChartItemDtoSchema>;

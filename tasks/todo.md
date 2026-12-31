@@ -1,70 +1,82 @@
-# Todo: Atalhos de Chegada, QR Codes e Faixa Rápida do Check-in (`kids-checkin-shortcuts`)
+# Todo: Criador, Editor e Visualizador de Tablaturas (`worship-chord-editor`)
 
-Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-kids-checkin-shortcuts.md](../spec/SPEC-kids-checkin-shortcuts.md)
+Plano técnico: [tasks/plan.md](./plan.md) · Spec aprovada: [spec/SPEC-worship-tablatures.md](../spec/SPEC-worship-tablatures.md)
 
 ---
 
-## Phase 1: Fundação Compartilhada & Login
+## Phase 1: Fundação Compartilhada (`@comuniva/shared`)
 
-### Task 1: Helpers puros de atalho de check-in (`@comuniva/shared`)
+### Task 1: Motor puro de tablaturas (`worship-tablature-engine.ts`)
 
-- [x] Implementar `resolveKidsCheckinShortcutRoom`, `buildKidsCheckinShortcutPath`, `formatKidsCheckinShortcutWhatsAppMessage` em `packages/shared/src/kids-checkin.ts`
-- [x] Adicionar testes Vitest em `packages/shared/src/kids-checkin.spec.ts`
+- [x] Criar `packages/shared/src/worship-tablature-engine.ts` com presets de instrumentos (`GUITAR_6`, `ACOUSTIC_GUITAR_6`, `BASS_4`, `BASS_5`, `UKULELE_4`), afinações permitidas, rótulos `pt-BR`, tipos `TablatureContentV1`, `transposeTablature` (_shape_ + `±12` auto + `-8ª/+8ª` + Capo + transposição de `annotation` acorde), `parseAsciiTablature` (multi-sistema, 2 dígitos, técnicas, `x`, `|`) e `serializeTablatureToAscii` (com quebra por compasso)
+- [x] Reexportar em `packages/shared/src/index.ts`
+- [x] Cobrir cenários completos em `packages/shared/src/worship-tablature-engine.spec.ts`
+- [x] Verificar: `pnpm --filter @comuniva/shared test -- worship-tablature-engine`
+
+### Task 2: Schemas Zod, constantes e DTOs de tablaturas (`@comuniva/shared`)
+
+- [x] Adicionar constantes (`MAX_TABLATURES_PER_SONG = 20`, `TABLATURE_MAX_COLUMNS = 256`, limites de casas/textos), enums/schemas Zod (`CreateWorshipSongTablatureSchema`, `UpdateWorshipSongTablatureSchema`, `ReorderWorshipSongTablaturesSchema`, `WorshipSongTablatureDtoSchema`) e campo aditivo `tablatures` em `WorshipSongChartDetailResponseSchema` e `WorshipServiceChartItemDtoSchema` em `packages/shared/src/worship-chord-editor.ts`
+- [x] Cobrir validações e invariantes em `packages/shared/src/worship-chord-editor.spec.ts`
 - [x] Verificar: `pnpm --filter @comuniva/shared test && pnpm --filter @comuniva/shared build && pnpm --filter @comuniva/shared typecheck`
 
-### Task 2: Preservação de destino no fluxo de login (`apps/web/src/features/auth`)
+---
 
-- [x] Adicionar helpers `savePostAuthRedirect`, `peekPostAuthRedirect`, `consumePostAuthRedirect`, `clearPostAuthRedirect` em `auth-helpers.ts`
-- [x] Atualizar `protected-route.tsx`, `login-page.tsx` (aviso contextual de check-in + consumo de destino), `auth-callback-page.tsx` (redirect preservado) e `auth-context.tsx` (limpar no `signOut`)
-- [x] Cobrir todos os cenários em `auth-flow.spec.tsx` e `login-page.spec.tsx`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- auth`
+## Phase 2: Banco de Dados & API REST (`@comuniva/api`)
+
+### Task 3: Schema Prisma & Migration SQL com RLS
+
+- [x] Adicionar enums `WorshipTablatureInstrument`, `WorshipTablatureTuning`, `WorshipTablaturePart` e modelo `WorshipSongTablature` (e relações inversas em `Church`, `WorshipSong`, `User`) em `apps/api/prisma/schema.prisma`
+- [x] Criar migration SQL em `apps/api/prisma/migrations/<ts>_add_worship_song_tablatures/migration.sql` com `CHECK` constraints, índices, FKs e `ENABLE ROW LEVEL SECURITY`
+- [x] Executar `pnpm --filter @comuniva/api prisma:generate`
+
+### Task 4: Serviço, Controller e Testes da API (`worship-chord-editor`)
+
+- [x] Implementar `createSongTablature`, `updateSongTablature`, `deleteSongTablature`, `reorderSongTablatures` e carregamento em lote (`tablatures[]`) em `getSongChart`, `upsertSongChart`, `restoreSongChartRevision` e `getServiceCharts` em `apps/api/src/modules/worship-chord-editor/worship-chord-editor.service.ts`
+- [x] Expor rotas `POST/PATCH/DELETE /songs/:songId/tablatures` e `PUT /songs/:songId/tablatures/reorder` em `apps/api/src/modules/worship-chord-editor/worship-chord-editor.controller.ts`
+- [x] Cobrir testes unitários em `worship-chord-editor.service.spec.ts` / `worship-chord-editor.controller.spec.ts` e E2E Supertest em `apps/api/test/worship-chord-editor.e2e-spec.ts`
+- [x] Verificar: `pnpm --filter @comuniva/api test -- worship-chord-editor && pnpm --filter @comuniva/api test:e2e -- worship-chord-editor && pnpm --filter @comuniva/api build`
 
 ---
 
-## Phase 2: Fluxo de Chegada (`/checkin` → `/kids`)
+## Phase 3: Aba `Tablaturas` & Editor Híbrido (`@comuniva/web`)
 
-### Task 3: Rota inteligente `KidsCheckinShortcutPage` (`/checkin` e `/checkin/:roomRef`)
+### Task 5: API client, Hooks TanStack Query e `TablatureViewer`
 
-- [x] Criar `apps/web/src/features/kids/kids-checkin-shortcut-page.tsx` e registrar `/checkin` e `/checkin/:roomRef` em `apps/web/src/App.tsx`
-- [x] Cobrir perfis (`canOperateKids`, `MEDIA`, pai/mãe, sem vínculo), sala por `slug`/`id`, sala inexistente e pré-seleção pela escala do dia em `kids-checkin-shortcut-page.spec.tsx`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- kids-checkin-shortcut-page`
+- [x] Adicionar funções CRUD/reorder em `apps/web/src/features/worship-chord-editor/worship-chord-editor-api.ts` e hooks com invalidação em `worship-chord-editor-hooks.ts`
+- [x] Criar `apps/web/src/features/worship-chord-editor/tablature-viewer.tsx` com filtro por instrumento, toggle `Aplicar Capo`, cards com badges (instrumento, parte, afinação, tom exibido, ajuste automático de oitava), controle `-8ª/+8ª`, copiar ASCII, notas livres, ações Subir/Descer/Editar/Excluir e renderização responsiva em blocos por compasso (claro e escuro)
 
-### Task 4: Continuidade de chegada em `KidsPage`
+### Task 6: Editor Híbrido `TablatureEditorModal` & Testes RTL
 
-- [x] Ler intenção de chegada (`location.state` / `?room=&action=checkin`), aplicar filtro de sala, exibir aviso se sala não encontrada, abrir `QuickCheckinSheet` (`batch` vs `registered`) 1x e limpar URL/state
-- [x] Quando não houver culto aberto, exibir card de chegada em destaque com CTA para abrir culto de hoje (com confirmação) ou avulso e abrir o check-in automaticamente após abertura
-- [x] Cobrir em `kids-page.spec.tsx`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- kids-page`
+- [x] Criar `apps/web/src/features/worship-chord-editor/tablature-editor-modal.tsx` (lazy-loadable) com metadados (instrumento, afinação filtrada, parte, rótulo personalizado, tom base, observações), grade visual interativa (teclado desktop + keypad mobile compacto para casas `0..24`, `x`, técnicas `h,p,/,\,b,~` e compassos `|`), modo Colar/Converter ASCII com avisos, e preview transposto ao vivo
+- [x] Criar `apps/web/src/features/worship-chord-editor/tablature-viewer.spec.tsx` cobrindo visualização, transposição, `-8ª/+8ª`, filtro, Capo e editor híbrido
+- [x] Verificar: `pnpm --filter @comuniva/web test -- tablature-viewer`
 
----
+### Task 7: Integração da Aba `Tablaturas` em `ChartViewer` e `SongChartPage`
 
-## Phase 3: Home, PWA & QR Codes / Placas
-
-### Task 5: Faixa de 1 toque na Home (`HomeKidsArrivalBanner`) e Atalho PWA
-
-- [x] Criar `apps/web/src/features/home/home-kids-arrival-banner.tsx` e integrar em `home-page.tsx` (visível em _Minha agenda_ e _Visão liderança_, inclusive para quem tem Louvor, zero queries para não-operadores)
-- [x] Adicionar `shortcuts` em `apps/web/public/site.webmanifest`
-- [x] Cobrir em `home-page.spec.tsx`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- home-page`
-
-### Task 6: Motor QR puro em TypeScript e Exportador de Placas PNG/Impressão
-
-- [x] Criar `apps/web/src/features/kids/qr-code-matrix.ts` (ISO/IEC 18004 Byte Mode, ECC M, versões 1–10) + `qr-code-matrix.spec.ts`
-- [x] Criar `apps/web/src/features/kids/checkin-plaque-exporter.ts` (Canvas 2D placa A5 + impressão de todas as placas) + `checkin-plaque-exporter.spec.ts`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- qr-code-matrix checkin-plaque-exporter`
-
-### Task 7: Modal lazy-loaded "QR Codes e Links" em `/kids` e `/kids/team`
-
-- [x] Criar `apps/web/src/features/kids/kids-checkin-shortcuts-modal.tsx` + `kids-checkin-shortcuts-modal.spec.tsx`
-- [x] Integrar botão **"QR Codes e Links"** em `kids-page.tsx` (`canOperateKids`) e na aba **Salas** de `kids-team-page.tsx` (`canManageKids`)
-- [x] Atualizar `kids-page.spec.tsx` e `kids-team-page.spec.tsx`
-- [x] Verificar: `pnpm --filter @comuniva/web test -- kids-checkin-shortcuts-modal kids-team-page kids-page`
+- [x] Integrar aba **`Tablaturas`** (com badge de contagem) em `apps/web/src/features/worship-chord-editor/chart-viewer.tsx` (preservando `Completa | Compacta | Letra` limpas)
+- [x] Conectar CRUD de tablaturas, `?tab=tabs`, tom/capo/fonte em tempo real e criação mesmo quando a música ainda não tem tablaturas em `apps/web/src/features/worship-chord-editor/song-chart-page.tsx`
+- [x] Atualizar testes em `apps/web/src/features/worship-chord-editor/song-chart-page.spec.tsx`
+- [x] Verificar: `pnpm --filter @comuniva/web test -- song-chart-page tablature-viewer`
 
 ---
 
-## Checkpoint Final
+## Phase 4: Caderno do Culto, Modo Palco, PDF & Fechamento
 
-### Task 8: Verificação completa e fechamento
+### Task 8: Caderno do Culto e Modo Palco
 
-- [x] Executar `pnpm build && pnpm lint && pnpm typecheck && pnpm format:check && pnpm test && pnpm perf:budget`
-- [x] Marcar critérios de sucesso em `spec/SPEC-kids-checkin-shortcuts.md` (`Status: implemented`) e `BL-017` → `Concluído` em `docs/backlog.md`
+- [x] Conectar tablaturas transpostas por música no `apps/web/src/features/worship-chord-editor/service-charts-page.tsx` (aba `Tablaturas` somente leitura com filtro, `-8ª/+8ª`, `Aplicar Capo` e atalho para gerenciar)
+- [x] Adicionar alternador rápido **`Cifra ↔ Tablaturas (N)`** em alto contraste no `apps/web/src/features/worship-chord-editor/stage-mode-view.tsx` (respeitando troca de música e auto-scroll)
+- [x] Atualizar testes em `apps/web/src/features/worship-chord-editor/service-charts-page.spec.tsx`
+- [x] Verificar: `pnpm --filter @comuniva/web test -- service-charts-page`
+
+### Task 9: Exportação PDF de Tablaturas
+
+- [x] Adicionar checkbox opcional `"Incluir tablaturas no PDF"` em `apps/web/src/features/worship-chord-editor/pdf-export-popover.tsx`
+- [x] Estender `apps/web/src/features/worship-chord-editor/pdf-exporter.ts` para renderizar tablaturas transpostas em Courier monoespaçado (exportação direta quando estiver na aba `Tablaturas` e inclusão opcional na cifra individual e no caderno do culto), conectando em `song-chart-page.tsx` e `service-charts-page.tsx`
+- [x] Atualizar `apps/web/src/features/worship-chord-editor/pdf-exporter.spec.ts`
+- [x] Verificar: `pnpm --filter @comuniva/web test -- pdf-exporter`
+
+### Task 10: Verificação Final e Fechamento
+
+- [x] Executar `pnpm build && pnpm lint && pnpm typecheck && pnpm exec prettier --check . && pnpm test && pnpm --filter @comuniva/api test:e2e && pnpm perf:budget`
+- [x] Atualizar `spec/SPEC-worship-tablatures.md` (`Status: implemented` + checklist marcado) e registrar o delta em `spec/SPEC-worship-chord-editor.md`

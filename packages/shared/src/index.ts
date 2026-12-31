@@ -11,4 +11,5 @@ export * from './worship-chord-editor';
 export * from './worship-chord-engine';
 export * from './worship-repertoire';
 export * from './worship-scheduling';
+export * from './worship-tablature-engine';
 export * from './worship-team';

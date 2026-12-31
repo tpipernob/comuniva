@@ -4,9 +4,12 @@ import {
   CHART_CUSTOMIZATION_MAX_NOTE_LENGTH,
   CHART_CUSTOMIZATION_MAX_SECTIONS,
   ChartCustomizationConfigSchema,
+  CreateWorshipSongTablatureSchema,
   DEFAULT_WORSHIP_CHART_PREFERENCES,
   ImportChordChartUrlSchema,
   MAX_CHART_REVISIONS,
+  MAX_TABLATURES_PER_SONG,
+  ReorderWorshipSongTablaturesSchema,
   RestoreWorshipSongChartRevisionSchema,
   TimeSignatureSchema,
   UpdateWorshipChartPreferencesSchema,
@@ -152,6 +155,7 @@ describe('worship-chord-editor schemas', () => {
       chart: null,
     });
     expect(detail.customization).toBeNull();
+    expect(detail.tablatures).toEqual([]);
 
     const serviceItem = WorshipServiceChartItemDtoSchema.parse({
       itemId: '22222222-2222-4222-8222-222222222222',
@@ -165,6 +169,71 @@ describe('worship-chord-editor schemas', () => {
     });
     expect(serviceItem.customization).toBeNull();
     expect(serviceItem.referenceUrl).toBeNull();
+    expect(serviceItem.tablatures).toEqual([]);
+  });
+
+  it('validates CreateWorshipSongTablatureSchema and ReorderWorshipSongTablaturesSchema', () => {
+    expect(MAX_TABLATURES_PER_SONG).toBe(20);
+
+    const parsed = CreateWorshipSongTablatureSchema.parse({
+      instrument: 'GUITAR_6',
+      tuning: 'DROP_D',
+      part: 'SOLO',
+      partLabel: '  Solo final  ',
+      baseKey: 'G',
+      notes: '  Delay pontuado  ',
+      content: {
+        version: 1,
+        columns: [
+          { type: 'step', notes: { '0': { fret: 12, technique: '~' } } },
+          { type: 'bar' },
+          { type: 'step', notes: { '5': { fret: null, muted: true } } },
+        ],
+      },
+    });
+    expect(parsed.partLabel).toBe('Solo final');
+    expect(parsed.notes).toBe('Delay pontuado');
+
+    // Disallows DROP_D on BASS_5
+    expect(
+      CreateWorshipSongTablatureSchema.safeParse({
+        instrument: 'BASS_5',
+        tuning: 'DROP_D',
+        part: 'INTRO',
+        content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 5 } } }] },
+      }).success,
+    ).toBe(false);
+
+    // Requires partLabel when part is CUSTOM
+    expect(
+      CreateWorshipSongTablatureSchema.safeParse({
+        instrument: 'BASS_4',
+        tuning: 'STANDARD',
+        part: 'CUSTOM',
+        partLabel: '   ',
+        content: { version: 1, columns: [{ type: 'step', notes: { '0': { fret: 5 } } }] },
+      }).success,
+    ).toBe(false);
+
+    // Rejects string index out of bounds for BASS_4 (valid 0..3)
+    expect(
+      CreateWorshipSongTablatureSchema.safeParse({
+        instrument: 'BASS_4',
+        tuning: 'STANDARD',
+        part: 'RIFF',
+        content: { version: 1, columns: [{ type: 'step', notes: { '4': { fret: 5 } } }] },
+      }).success,
+    ).toBe(false);
+
+    // Rejects duplicate ids on reorder
+    expect(
+      ReorderWorshipSongTablaturesSchema.safeParse({
+        tablatureIds: [
+          '11111111-1111-4111-8111-111111111111',
+          '11111111-1111-4111-8111-111111111111',
+        ],
+      }).success,
+    ).toBe(false);
   });
 
   it('normalizes worship chart preferences defensively and reports hasStoredPreferences', () => {

@@ -1,61 +1,67 @@
-# Implementation Plan: Atalhos de Chegada, QR Codes e Faixa Rápida do Check-in (`kids-checkin-shortcuts`)
+# Implementation Plan: Criador, Editor e Visualizador de Tablaturas (`worship-chord-editor`)
 
-Source spec: [spec/SPEC-kids-checkin-shortcuts.md](../spec/SPEC-kids-checkin-shortcuts.md) (aprovada em 2026-12-29)  
-Base spec: [spec/SPEC-kids-checkin.md](../spec/SPEC-kids-checkin.md)  
+Source spec: [spec/SPEC-worship-tablatures.md](../spec/SPEC-worship-tablatures.md) (aprovada em 2026-12-31)  
+Base spec: [spec/SPEC-worship-chord-editor.md](../spec/SPEC-worship-chord-editor.md)  
 Task checklist: [tasks/todo.md](./todo.md)
 
 ## Overview
 
-Implementar a **BL-017** para reduzir o caminho da chegada do voluntário do Ministério Infantil (celular pessoal com login individual) até o início do check-in/chamada para 0–1 toque: preservação de destino em todos os métodos de login, rotas curtas `/checkin` e `/checkin/:roomRef`, abertura automática do formulário adequado (ou continuação pós-abertura do culto), faixa de 1 toque na Home, atalho PWA e modal lazy-loaded **"QR Codes e Links"** com placas PNG imprimíveis (Canvas 2D, encoder QR puro em TypeScript, zero novas dependências NPM e zero migrations).
+Implementar tablaturas estruturadas e transponíveis integradas ao módulo `worship-chord-editor`, com tabela própria (`worship_song_tablatures`, RLS), motor puro em `@comuniva/shared` (5 instrumentos de corda, afinações comuns, transposição preservando _shape_ com ajuste automático `±12` + controle manual `-8ª/+8ª` + toggle `Aplicar Capo`, e parser/serializer ASCII estilo Cifra Club), endpoints REST CRUD/reorder em `apps/api`, aba separada **`Tablaturas`** em `ChartViewer`/`SongChartPage` com **editor híbrido** (grade visual interativa + colar/converter ASCII), e suporte completo no **Caderno do Culto**, **Modo Palco** e **Exportação PDF** — mantendo **0 novas dependências NPM** e `pnpm perf:budget ≤ 200.00 kB gzip`.
 
 ## Architecture Decisions
 
-1. **Zero alterações de banco/API e zero novas dependências NPM:** reutiliza integralmente os endpoints existentes de `identity`, `kids-checkin` e `kids-scheduling`. O encoder QR (ISO/IEC 18004 Byte Mode, ECC M, versões 1–10) e o exportador PNG (Canvas 2D) ficam em módulos lazy-loaded sob demanda (`0 kB` no bundle inicial, mantendo `≤ 200.00 kB gzip`).
-2. **Preservação segura de destino pós-login:** persistência em `sessionStorage` (`comuniva:post-auth-redirect`) + leitura de `?next=` em `/auth/callback`, sempre passando por `sanitizeRedirectPath` para bloquear _open redirect_, com limpeza imediata ao consumir ou no `signOut`.
-3. **Estabilidade de QR Codes impressos:** placas impressas codificam `/checkin/<room.id>` no QR Code (imune a renomeações da sala) enquanto exibem e copiam o link humano curto `/checkin/<room.slug>`; a rota `/checkin/:roomRef` aceita ambos (`id` ou `slug`).
-4. **Resolução determinística em `@comuniva/shared`:** helper puro `resolveKidsCheckinShortcutRoom` concentra a lógica de resolução por parâmetro vs. sala única escalada hoje, evitando divergência entre `/checkin` e a faixa na Home.
-5. **Isolamento de queries para não-operadores:** nem `HomePage` nem `KidsCheckinShortcutPage` disparam queries operacionais de salas/sessões/escala para usuários sem `canOperateKids`.
+1. **Entidade independente (`worship_song_tablatures`) ligada a `WorshipSong`:** desacopla completamente o ciclo de vida das tablaturas de `worship_song_charts` — criar/editar/reordenar/excluir tablaturas nunca altera `contentChordPro`, nunca incrementa `chart.version` e nunca dispara conflitos `409` com quem edita a cifra.
+2. **Formato canônico JSONB (`TablatureContentV1`):** sequência ordenada de `TabColumn` (`step` com mapa esparso por corda `{ fret, muted, technique }` + `annotation?` opcional, ou `bar`), permitindo edição direta na grade, transposição exata sem perda de técnicas, quebra responsiva por compasso em telas estreitas (`390px+`) e round-trip ASCII.
+3. **Transposição centrada no _shape_:** reutiliza `getSemitoneDistance` e `transposeChordSymbol` de `worship-chord-engine.ts`; mantém o desenho nas mesmas cordas, aplica `±12` automático quando alguma casa sair de `0..24` (com controle manual `-8ª/+8ª` por card) e ignora `capo` por padrão (opt-in via toggle `Aplicar Capo`).
+4. **Sem quebra nas preferências persistidas:** `user.preferences.worshipCharts.viewMode` continua persistindo `'full' | 'compact' | 'lyrics'` para não prender o músico numa aba vazia ao trocar de música; a aba **`Tablaturas`** atua na navegação da tela (com suporte a `?tab=tabs` na página da música e alternador rápido no Modo Palco).
+5. **Carregamento em 1 único round-trip:** `GET /songs/:songId` e `GET /services/:serviceId` retornam `tablatures[]` de forma aditiva (carregamento em lote por `songId IN (...)` no culto), zero queries extras no cliente.
+6. **Orçamento de bundle protegido:** `TablatureEditorModal` pode ser lazy-loaded ou mantido leve sem dependências externas, e `jspdf` continua 100% dinâmico (`import('jspdf')`), garantindo `≤ 200.00 kB gzip`.
 
 ## Task List
 
-### Phase 1: Fundação Compartilhada & Login
+### Phase 1: Fundação Compartilhada (`@comuniva/shared`)
 
-- [x] **Task 1:** Helpers puros de atalho de check-in em `@comuniva/shared` + testes Vitest
-- [x] **Task 2:** Preservação de destino pós-login (`auth-helpers`, `protected-route`, `login-page`, `auth-callback-page`, `auth-context`) + testes RTL
+- [x] **Task 1:** Motor puro de tablaturas (`worship-tablature-engine.ts`) — catálogo de instrumentos/afinações, AST `TablatureContentV1`, transposição (_shape_ + `±12` auto + `-8ª/+8ª` + Capo) e parser/serializer ASCII + testes Vitest
+- [x] **Task 2:** Schemas Zod, constantes e DTOs de tablaturas em `worship-chord-editor.ts` (+ campos aditivos `tablatures[]` nos DTOs de música e culto) + testes Vitest
 
-### Checkpoint 1: Fundação & Auth
+### Checkpoint 1: Fundação Compartilhada
 
-- [x] `@comuniva/shared` build/test/typecheck/lint passam
-- [x] Testes de auth (`auth-flow.spec.tsx`, `login-page.spec.tsx`) passam
+- [x] `@comuniva/shared` build, test, typecheck e lint passam sem erros
 
-### Phase 2: Fluxo de Chegada (`/checkin` → `/kids`)
+### Phase 2: Banco de Dados & API REST (`@comuniva/api`)
 
-- [x] **Task 3:** Rota inteligente `KidsCheckinShortcutPage` (`/checkin`, `/checkin/:roomRef`) em `App.tsx` + testes RTL
-- [x] **Task 4:** Continuidade de chegada em `KidsPage` (filtro de sala, auto-open `batch`/`registered`, card de chegada antecipada pós-abertura, limpeza de estado) + testes RTL
+- [x] **Task 3:** Enums + modelo Prisma `WorshipSongTablature` + migration SQL (`add_worship_song_tablatures` com `CHECK` constraints, índices, FKs e `ENABLE ROW LEVEL SECURITY`) + `prisma:generate`
+- [x] **Task 4:** Endpoints CRUD/reorder e carregamento em lote em `WorshipChordEditorService` / `WorshipChordEditorController` + testes unitários Jest e E2E Supertest
 
-### Checkpoint 2: Chegada & Check-in
+### Checkpoint 2: Backend & Banco
 
-- [x] Testes de `kids-checkin-shortcut-page.spec.tsx` e `kids-page.spec.tsx` passam
+- [x] `@comuniva/api` build, unit tests, E2E tests e typecheck passam
 
-### Phase 3: Home, PWA & QR Codes / Placas
+### Phase 3: Aba `Tablaturas` & Editor Híbrido (`@comuniva/web`)
 
-- [x] **Task 5:** Faixa de 1 toque `HomeKidsArrivalBanner` na `HomePage` + atalho PWA em `site.webmanifest` + testes RTL
-- [x] **Task 6:** Motor QR puro em TypeScript (`qr-code-matrix.ts`) + renderizador de placa PNG e impressão (`checkin-plaque-exporter.ts`) + testes Vitest
-- [x] **Task 7:** Modal lazy-loaded `KidsCheckinShortcutsModal` integrado em `KidsPage` (`canOperateKids`) e `KidsTeamPage` aba Salas (`canManageKids`) + testes RTL
+- [x] **Task 5:** API client/hooks TanStack Query + componente `TablatureViewer` (filtro por instrumento, toggle `Aplicar Capo`, cards com `-8ª/+8ª`, copiar ASCII, ações Subir/Descer/Editar/Excluir)
+- [x] **Task 6:** Editor híbrido `TablatureEditorModal` (grade visual interativa teclado/toque + técnicas + colar/converter ASCII + preview transposto) + testes RTL (`tablature-viewer.spec.tsx`)
+- [x] **Task 7:** Integração da aba **`Tablaturas`** em `ChartViewer` e `SongChartPage` (`Completa | Compacta | Letra | Tablaturas (N)`, `?tab=tabs`, atualização em tempo real com tom/capo) + testes RTL
 
-### Checkpoint 3: Verificação Final & Fechamento
+### Checkpoint 3: Fluxo Individual Completo
 
-- [x] **Task 8:** `pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm format:check`, `pnpm test`, `pnpm perf:budget`, atualizar `SPEC-kids-checkin-shortcuts.md` → `implemented` e `BL-017` → `Concluído`
+- [x] Testes de `tablature-viewer`, `song-chart-page` e build web passam
+
+### Phase 4: Caderno do Culto, Modo Palco, PDF & Fechamento
+
+- [x] **Task 8:** Integração no **Caderno do Culto** (`ServiceChartsPage`) e alternador rápido **`Cifra ↔ Tablaturas`** no **Modo Palco** (`StageModeView`) + testes RTL
+- [x] **Task 9:** Exportação PDF de tablaturas (`PdfExportPopover` + `pdf-exporter.ts`: exportação direta da aba + checkbox opcional `"Incluir tablaturas no PDF"` na música e no caderno do culto) + testes Vitest
+- [x] **Task 10:** Verificação completa (`pnpm build`, `pnpm lint`, `pnpm typecheck`, `pnpm exec prettier --check .`, `pnpm test`, `pnpm --filter @comuniva/api test:e2e`, `pnpm perf:budget`) e atualização do status da spec (`implemented`)
 
 ## Risks and Mitigations
 
-| Risk                                                             | Impact | Mitigation                                                                                                                                                                                               |
-| ---------------------------------------------------------------- | ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| QR Code gerado manualmente inválido ou ilegível                  | High   | Implementar ISO/IEC 18004 completo (GF(256) Reed-Solomon, 8 máscaras com penalidade padrão, format/version info, quiet zone ≥ 4) e validar com testes unitários rigorosos de matriz e vetores conhecidos |
-| Reabertura indesejada do modal de check-in ao recarregar `/kids` | Med    | Consumir intenção via `ref` uma única vez e limpar `location.state`/query imediatamente com `navigate(..., { replace: true, state: null })`                                                              |
-| Regressão no orçamento de bundle (`200.00 kB gzip`)              | Med    | Lazy-load do modal de QR Codes, encoder QR, exportador PNG e `KidsCheckinShortcutPage`; validar com `pnpm perf:budget`                                                                                   |
-| Open redirect via `?next=` ou `sessionStorage` adulterado        | High   | Sanitização estrita via `sanitizeRedirectPath` em todas as leituras/escritas                                                                                                                             |
+| Risk                                                                                                                        | Impact | Mitigation                                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Parser ASCII falhar em formatos variados do Cifra Club (espaços irregulares, múltiplos blocos, técnicas encadeadas `5h7p5`) | High   | Parser por varredura colunar multi-sistema com detecção de grupos de cordas, suporte a 2 dígitos + técnicas encadeadas e testes cobrindo tablaturas reais do Cifra Club/UG                                                        |
+| Grade visual difícil de editar em celular (`390px`)                                                                         | High   | Células com alvo de toque confortável (`>= 32px`), barra fixa de teclas rápidas (`0-9`, `10+`, `x`, técnicas, limpar, avançar) quando célula selecionada + scroll horizontal suave com rótulos das cordas fixos (`sticky left-0`) |
+| Alteração de instrumento em `PATCH` deixar índices de corda órfãos no `content` (ex.: `GUITAR_6` → `BASS_4`)                | Med    | Validar combinação final `(instrument, tuning, content)` no service e, no editor UI, truncar/avisar explicitamente ao trocar de instrumento com menos cordas                                                                      |
+| Regressão no orçamento de bundle (`200.00 kB gzip`)                                                                         | Med    | Zero novas dependências NPM, lazy-load de `TablatureEditorModal` e `jspdf` mantido sob demanda; validar com `pnpm perf:budget`                                                                                                    |
 
 ## Open Questions
 
-- Nenhuma — todas as decisões foram fechadas na spec aprovada.
+- Nenhuma — todas as decisões estão fechadas em [spec/SPEC-worship-tablatures.md](../spec/SPEC-worship-tablatures.md).
